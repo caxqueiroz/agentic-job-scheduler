@@ -31,6 +31,7 @@ type Querier interface {
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
+	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
@@ -49,8 +50,12 @@ type Querier interface {
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
 	// another namespace is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
+	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
 	InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error)
+	// A run RetryRun starts: the retried run's version and inputs, and, for a
+	// retry from a task, the frozen reuse snapshot. Pending, as InsertRun.
+	InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) (Run, error)
 	// A run the API starts (manual, api, agent or webhook). It is pending until
 	// its workflow start is confirmed.
 	InsertRun(ctx context.Context, arg InsertRunParams) (Run, error)
@@ -61,6 +66,9 @@ type Querier interface {
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
+	// The last @row_limit lines of one task attempt (a fan-out item when
+	// item_index is set), newest first.
+	ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
 	// Synced tombstones deleted since @since, least recently checked first. The

@@ -5,6 +5,27 @@ INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id,
 VALUES (@id, @namespace_id, @job_id, @job_version_id, @inputs, @workflow_id, @triggered_by)
 RETURNING *;
 
+-- name: InsertRetryRun :one
+-- A run RetryRun starts: the retried run's version and inputs, and, for a
+-- retry from a task, the frozen reuse snapshot. Pending, as InsertRun.
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by,
+                  retry_of_run_id, retry_from_task_id, reuse)
+SELECT @id, s.namespace_id, s.job_id, s.job_version_id, s.inputs, @workflow_id, @triggered_by,
+       s.id, sqlc.narg(retry_from_task_id)::text, sqlc.narg(reuse)::jsonb
+FROM runs s
+WHERE s.namespace_id = @namespace_id AND s.id = @retry_of_run_id
+RETURNING *;
+
+-- name: GetFailureSummary :one
+SELECT * FROM run_failure_summaries
+WHERE namespace_id = @namespace_id AND run_id = @run_id AND explanation_hash = @explanation_hash;
+
+-- name: InsertFailureSummary :exec
+INSERT INTO run_failure_summaries (namespace_id, run_id, explanation_hash, summary, provider, model)
+SELECT r.namespace_id, r.id, @explanation_hash, @summary, @provider, @model
+FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
+ON CONFLICT DO NOTHING;
+
 -- name: InsertScheduledRun :execrows
 -- Called by a workflow a Temporal Schedule started: the run is recorded
 -- already running with its workflow's IDs, so the reconciler never starts
@@ -141,15 +162,19 @@ WHERE namespace_id = @namespace_id AND id = @id
 -- attempt status is never replaced. Usage is set, never added to, so a
 -- repeated write cannot count tokens or cost twice.
 INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs,
-                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls)
+                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls,
+                       inputs, reused_from_run_id)
 SELECT r.namespace_id, r.id, @task_id, @attempt, @status, sqlc.narg(started_at)::timestamptz,
        sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text, sqlc.narg(outputs)::jsonb,
        sqlc.narg(error_type)::text, @input_tokens::bigint, @output_tokens::bigint,
        sqlc.narg(cost_pusd)::bigint, @cost_complete::boolean, sqlc.narg(model)::text,
-       sqlc.narg(provider)::text, sqlc.narg(llm_calls)::jsonb
+       sqlc.narg(provider)::text, sqlc.narg(llm_calls)::jsonb, sqlc.narg(inputs)::jsonb,
+       sqlc.narg(reused_from_run_id)::uuid
 FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
+    inputs = COALESCE(task_runs.inputs, EXCLUDED.inputs),
+    reused_from_run_id = COALESCE(task_runs.reused_from_run_id, EXCLUDED.reused_from_run_id),
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
     error = COALESCE(EXCLUDED.error, task_runs.error),

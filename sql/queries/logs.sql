@@ -22,3 +22,13 @@ WHERE namespace_id = @namespace_id AND run_id = @run_id
        (@cursor_task_id::text, @cursor_item_index::integer, @cursor_attempt::integer, @cursor_seq::bigint))
 ORDER BY task_id, COALESCE(item_index, -1), attempt, seq
 LIMIT @row_limit;
+
+-- name: ListLastTaskLogs :many
+-- The last @row_limit lines of one task attempt (a fan-out item when
+-- item_index is set), newest first.
+SELECT * FROM task_logs
+WHERE namespace_id = @namespace_id AND run_id = @run_id AND task_id = @task_id
+  AND item_index IS NOT DISTINCT FROM sqlc.narg(item_index)::integer
+  AND attempt = @attempt
+ORDER BY seq DESC
+LIMIT @row_limit;
