@@ -690,8 +690,7 @@ class _Compiler:
             if types is not None and not _fits(candidate, types):
                 self.problems.add(
                     where,
-                    f"value {candidate!r} cannot match output {output!r} of type "
-                    f"{'/'.join(types)}",
+                    f"value {candidate!r} cannot match output {output!r} of type {'/'.join(types)}",
                 )
                 return None
         out["value"] = operand
@@ -820,8 +819,7 @@ def compile_definition(definition: Definition) -> JSONObject:
         if count > 1:
             problems.add(
                 f"task {task_id!r}",
-                f"id is used {count} times; give each use its own id with "
-                f"{task_id}.with_id('...')",
+                f"id is used {count} times; give each use its own id with {task_id}.with_id('...')",
             )
 
     for node in nodes:

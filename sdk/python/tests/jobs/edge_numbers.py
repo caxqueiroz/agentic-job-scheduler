@@ -15,7 +15,7 @@ AWKWARD = {
     "subnormal": 5e-324,
     "caf\u00e9 \u20ac": "\u00f6\u2028\u2029\u007f",
     "\U0001f600 emoji": "\U0001f600",
-    "\ufb33 dalet": "control \u0001\u001f\b\f\n\r\t \"quoted\" \\",
+    "\ufb33 dalet": 'control \u0001\u001f\b\f\n\r\t "quoted" \\',
 }
 
 
