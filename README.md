@@ -73,6 +73,7 @@ make check-generated  # fail if gen/ differs from what is committed, including n
 make test             # Go tests (with -race) and Python tests
 make lint             # golangci-lint + buf lint, ruff + mypy, eslint
 make build            # Go binaries into bin/
+make smoke            # start the stack on Docker-assigned ports, check every service, stop it
 DATABASE_URL=postgres://ajs:ajs@127.0.0.1:5432/ajs?sslmode=disable make migrate-up
 ```
 
@@ -82,3 +83,9 @@ The Python SDK: `cd sdk/python && uv sync && uv run pytest`.
 CI (`.github/workflows/ci.yml`) runs on every pull request. It runs
 generation and lint and tests for Go, Python and the UI, plus a smoke test
 that starts the compose stack and checks every service answers.
+
+The fixed ports above are for `make dev` only. Tests and CI add
+`deploy/compose.test.yaml`, which lets Docker pick every host port
+(`127.0.0.1::PORT`), and run under a unique compose project name, so several
+runs can share a machine. `deploy/smoke.sh` finds the ports with
+`docker compose port`.

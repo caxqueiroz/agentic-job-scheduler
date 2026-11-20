@@ -1,0 +1,27 @@
+# Overrides for tests and CI: Docker picks every host port (127.0.0.1::PORT)
+# so several runs can share a machine. Use together with compose.yaml:
+#   docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml -p <unique> up
+# Find a mapping with `docker compose ... port <service> <container-port>`.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1::5432"
+    volumes: !reset []
+  temporal:
+    ports: !override
+      - "127.0.0.1::7233"
+  temporal-ui:
+    ports: !override
+      - "127.0.0.1::8080"
+  api:
+    ports: !override
+      - "127.0.0.1::8080"
+  orchestrator:
+    ports: !override
+      - "127.0.0.1::8081"
+  mcp:
+    ports: !override
+      - "127.0.0.1::8082"
+  ui:
+    ports: !override
+      - "127.0.0.1::80"

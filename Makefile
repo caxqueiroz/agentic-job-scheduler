@@ -98,6 +98,12 @@ dev: ## Start the local stack (Temporal, Postgres, API, orchestrator, worker, UI
 down: ## Stop the local stack
 	$(COMPOSE) down
 
+.PHONY: smoke
+smoke: ## Start the stack on Docker-assigned ports, check every service, stop it
+	@export SMOKE_PROJECT="ajs-smoke-$$$$"; \
+	trap 'bash deploy/smoke.sh down' EXIT; \
+	bash deploy/smoke.sh up && bash deploy/smoke.sh check
+
 .PHONY: logs
 logs: ## Follow logs of the local stack
 	$(COMPOSE) logs -f

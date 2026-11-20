@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Smoke test for the compose stack with Docker-assigned host ports.
+# Usage: bash deploy/smoke.sh up|check|logs|down
+# Set SMOKE_PROJECT to a unique compose project name (default: ajs-smoke-$$).
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+project="${SMOKE_PROJECT:-ajs-smoke-$$}"
+compose=(docker compose -f "$here/compose.yaml" -f "$here/compose.test.yaml" -p "$project")
+
+# url_for SERVICE CONTAINER_PORT PATH -> http://127.0.0.1:<host port>PATH
+url_for() {
+  local mapping
+  mapping="$("${compose[@]}" port "$1" "$2")"
+  if [ -z "$mapping" ]; then
+    echo "no host port for $1:$2" >&2
+    return 1
+  fi
+  echo "http://${mapping}$3"
+}
+
+wait_for() {
+  local url="$1"
+  for _ in $(seq 1 60); do
+    if curl -fsS -o /dev/null "$url"; then
+      echo "ok $url"
+      return 0
+    fi
+    sleep 2
+  done
+  echo "timed out waiting for $url" >&2
+  return 1
+}
+
+check() {
+  wait_for "$(url_for api 8080 /healthz)"
+  wait_for "$(url_for orchestrator 8081 /healthz)"
+  wait_for "$(url_for mcp 8082 /healthz)"
+  wait_for "$(url_for temporal-ui 8080 /)"
+  wait_for "$(url_for ui 80 /)"
+
+  curl -fsS -H 'Content-Type: application/json' -d '{}' \
+    "$(url_for api 8080 /ajs.v1.HealthService/Check)"
+  echo
+
+  if [ -z "$("${compose[@]}" ps python-worker --status running --quiet)" ]; then
+    echo "python-worker is not running" >&2
+    return 1
+  fi
+  echo "ok python-worker running"
+}
+
+case "${1:-}" in
+  up) "${compose[@]}" up -d --build ;;
+  check) check ;;
+  logs) "${compose[@]}" logs --no-color ;;
+  down) "${compose[@]}" down -v ;;
+  *) echo "usage: $0 up|check|logs|down" >&2; exit 2 ;;
+esac
