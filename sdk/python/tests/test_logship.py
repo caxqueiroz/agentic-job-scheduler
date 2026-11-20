@@ -273,7 +273,15 @@ def test_api_transport_request() -> None:
 
 @pytest.mark.parametrize(
     ("status", "permanent"),
-    [(400, True), (401, True), (404, True), (408, False), (429, False), (500, False), (503, False)],
+    [
+        (400, True),
+        (401, True),
+        (404, True),
+        (408, False),
+        (429, False),
+        (500, False),
+        (503, False),
+    ],
 )
 def test_api_errors(status: int, permanent: bool) -> None:
     def opener(req: urllib.request.Request, timeout: float) -> FakeResponse:
