@@ -89,44 +89,118 @@ func compile(doc any) (*Schema, error) {
 	return &Schema{s: s}, nil
 }
 
+// Keywords whose values are schemas, by shape. Only these are walked, so
+// data such as default, examples, const and enum, and property names that
+// look like keywords, are never mistaken for schemas.
+var (
+	// keyword -> one schema
+	schemaKeywords = []string{
+		"not", "if", "then", "else", "contains", "additionalItems",
+		"additionalProperties", "propertyNames", "unevaluatedItems",
+		"unevaluatedProperties", "contentSchema",
+	}
+	// keyword -> array of schemas
+	schemaArrayKeywords = []string{"allOf", "anyOf", "oneOf", "prefixItems"}
+	// keyword -> object of name -> schema
+	schemaMapKeywords = []string{"properties", "patternProperties", "$defs", "definitions", "dependentSchemas"}
+)
+
 // checkLocal rejects references outside the schema and unknown meta-schemas.
+// It walks the schema by keyword structure. Keywords it does not know are not
+// walked; the compiler does not follow references in them either, and its
+// loader refuses every URL regardless.
 func checkLocal(v any, path string) error {
-	switch t := v.(type) {
-	case map[string]any:
-		for _, k := range refKeywords {
-			ref, ok := t[k]
-			if !ok {
-				continue
-			}
-			s, isStr := ref.(string)
-			if !isStr || !strings.HasPrefix(s, "#") {
-				return fmt.Errorf("input_schema%s/%s: only local references (\"#...\") are allowed", path, k)
-			}
+	t, ok := v.(map[string]any)
+	if !ok {
+		return nil // boolean schema, or a malformed one the compiler rejects
+	}
+	for _, k := range refKeywords {
+		ref, ok := t[k]
+		if !ok {
+			continue
 		}
-		if ms, ok := t["$schema"]; ok {
-			s, isStr := ms.(string)
-			if !isStr || !slices.Contains(allowedMetaSchemas, strings.TrimSuffix(s, "#")) {
-				return fmt.Errorf("input_schema%s/$schema: unsupported meta-schema; use draft 2020-12, 2019-09 or 07", path)
-			}
+		s, isStr := ref.(string)
+		if !isStr || !strings.HasPrefix(s, "#") {
+			return fmt.Errorf("input_schema%s/%s: only local references (\"#...\") are allowed", path, k)
 		}
-		keys := make([]string, 0, len(t))
-		for k := range t {
-			keys = append(keys, k)
+	}
+	if ms, ok := t["$schema"]; ok {
+		s, isStr := ms.(string)
+		if !isStr || !slices.Contains(allowedMetaSchemas, strings.TrimSuffix(s, "#")) {
+			return fmt.Errorf("input_schema%s/$schema: unsupported meta-schema; use draft 2020-12, 2019-09 or 07", path)
 		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if err := checkLocal(t[k], path+"/"+k); err != nil {
+	}
+	for _, k := range schemaKeywords {
+		if sub, ok := t[k]; ok {
+			if err := checkLocal(sub, path+"/"+k); err != nil {
 				return err
 			}
 		}
-	case []any:
-		for i, e := range t {
-			if err := checkLocal(e, fmt.Sprintf("%s/%d", path, i)); err != nil {
+	}
+	for _, k := range schemaArrayKeywords {
+		if err := checkArray(t[k], path+"/"+k); err != nil {
+			return err
+		}
+	}
+	for _, k := range schemaMapKeywords {
+		if err := checkMap(t[k], path+"/"+k); err != nil {
+			return err
+		}
+	}
+	// items: one schema (2020-12) or an array of schemas (draft-07, 2019-09).
+	if items, ok := t["items"]; ok {
+		if _, isArr := items.([]any); isArr {
+			if err := checkArray(items, path+"/items"); err != nil {
+				return err
+			}
+		} else if err := checkLocal(items, path+"/items"); err != nil {
+			return err
+		}
+	}
+	// dependencies (draft-07): values are schemas or arrays of names.
+	if deps, ok := t["dependencies"].(map[string]any); ok {
+		for _, name := range sortedKeys(deps) {
+			if err := checkLocal(deps[name], path+"/dependencies/"+name); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func checkArray(v any, path string) error {
+	arr, ok := v.([]any)
+	if !ok {
+		return nil
+	}
+	for i, e := range arr {
+		if err := checkLocal(e, fmt.Sprintf("%s/%d", path, i)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkMap(v any, path string) error {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+	for _, name := range sortedKeys(m) {
+		if err := checkLocal(m[name], path+"/"+name); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func sortedKeys(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // ValidationError lists why inputs do not match the schema. Messages name

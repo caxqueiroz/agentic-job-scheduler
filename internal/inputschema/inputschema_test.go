@@ -142,6 +142,82 @@ func TestNoNetworkOrFileAccess(t *testing.T) {
 	}
 }
 
+// TestDataIsNotMistakenForSchemas: property names that look like keywords
+// and $ref-like values in default, examples, const and enum are data, not
+// references, and must not be rejected or fetched.
+func TestDataIsNotMistakenForSchemas(t *testing.T) {
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{"type":"string"}`))
+	}))
+	t.Cleanup(srv.Close)
+	remote := srv.URL + "/s.json"
+
+	spec := `{"input_schema":{
+	  "type":"object",
+	  "properties":{
+	    "$ref":{"type":"string"},
+	    "$schema":{"type":"string"},
+	    "properties":{"type":"object"},
+	    "doc":{"type":"object",
+	      "default":{"$ref":"` + remote + `"},
+	      "examples":[{"$ref":"` + remote + `"},{"$schema":"` + remote + `"}]},
+	    "pinned":{"const":{"$ref":"` + remote + `"}},
+	    "choice":{"enum":[{"$ref":"` + remote + `"},"plain"]}
+	  },
+	  "required":["$ref"],
+	  "patternProperties":{"^\\$":{"type":"string"}}
+	}}`
+	s, err := FromSpec([]byte(spec))
+	if err != nil {
+		t.Fatalf("FromSpec rejected a valid schema: %v", err)
+	}
+	if err := s.Validate([]byte(`{"$ref":"just a value","$schema":"also a value","pinned":{"$ref":"` + remote + `"},"choice":"plain"}`)); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if err := s.Validate([]byte(`{"$ref":1}`)); err == nil {
+		t.Fatal("a wrong type for the property named $ref was accepted")
+	}
+	if n := hits.Load(); n != 0 {
+		t.Fatalf("server received %d requests, want 0", n)
+	}
+}
+
+// TestExternalRefsInEverySchemaKeyword: a remote reference is rejected
+// wherever a subschema can appear.
+func TestExternalRefsInEverySchemaKeyword(t *testing.T) {
+	ref := `{"$ref":"https://example.invalid/s.json"}`
+	for name, schema := range map[string]string{
+		"properties":            `{"properties":{"a":` + ref + `}}`,
+		"patternProperties":     `{"patternProperties":{"^a":` + ref + `}}`,
+		"additionalProperties":  `{"additionalProperties":` + ref + `}`,
+		"items (schema)":        `{"items":` + ref + `}`,
+		"items (array)":         `{"$schema":"http://json-schema.org/draft-07/schema#","items":[{"type":"string"},` + ref + `]}`,
+		"prefixItems":           `{"prefixItems":[` + ref + `]}`,
+		"allOf":                 `{"allOf":[` + ref + `]}`,
+		"anyOf":                 `{"anyOf":[` + ref + `]}`,
+		"oneOf":                 `{"oneOf":[` + ref + `]}`,
+		"not":                   `{"not":` + ref + `}`,
+		"if/then/else":          `{"if":{"type":"object"},"then":{"type":"object"},"else":` + ref + `}`,
+		"contains":              `{"contains":` + ref + `}`,
+		"propertyNames":         `{"propertyNames":` + ref + `}`,
+		"dependentSchemas":      `{"dependentSchemas":{"a":` + ref + `}}`,
+		"dependencies":          `{"$schema":"http://json-schema.org/draft-07/schema#","dependencies":{"a":` + ref + `,"b":["c"]}}`,
+		"$defs":                 `{"$defs":{"x":` + ref + `}}`,
+		"definitions":           `{"definitions":{"x":` + ref + `}}`,
+		"unevaluatedProperties": `{"unevaluatedProperties":` + ref + `}`,
+		"nested deep":           `{"properties":{"a":{"items":{"allOf":[{"not":` + ref + `}]}}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := FromSpec([]byte(`{"input_schema":` + schema + `}`))
+			if err == nil || !strings.Contains(err.Error(), "only local references") {
+				t.Fatalf("err = %v, want a local-references error", err)
+			}
+		})
+	}
+}
+
 func TestInvalidSchemas(t *testing.T) {
 	for name, spec := range map[string]string{
 		"not json":          `{`,
