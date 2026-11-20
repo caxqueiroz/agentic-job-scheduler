@@ -1,0 +1,9 @@
+{
+  "run_id": "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
+  "task_id": "review",
+  "decision": "approve",
+  "status": "submitted",
+  "request_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  "applied": false,
+  "note": "reading the outcome needs scope read"
+}

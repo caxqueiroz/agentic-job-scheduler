@@ -1,0 +1,13 @@
+{
+  "run_id": "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
+  "task_id": "review",
+  "decision": "reject",
+  "status": "rejected",
+  "request_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+  "applied": true,
+  "decided_by": "release bot",
+  "decided_by_token_id": "7d3c1b2a-0e9f-4a8b-9c7d-6e5f4a3b2c1d",
+  "decided_at": "2026-03-04T09:02:00Z",
+  "on_timeout": "reject",
+  "comment": "totals look wrong"
+}
