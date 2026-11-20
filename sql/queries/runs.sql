@@ -77,3 +77,39 @@ RETURNING *;
 SELECT * FROM task_runs
 WHERE namespace_id = @namespace_id AND run_id = @run_id
 ORDER BY created_at, task_id, attempt;
+
+-- name: OrchestratorMarkRunRunning :execrows
+-- The orchestrator's first index write. Moves pending to running; a
+-- cancelling run stays cancelling and a terminal run is left alone.
+UPDATE runs SET
+    status = CASE WHEN status = 'pending' THEN 'running' ELSE status END,
+    started_at = COALESCE(started_at, @started_at::timestamptz)
+WHERE namespace_id = @namespace_id AND id = @id
+  AND status IN ('pending', 'running', 'cancelling');
+
+-- name: OrchestratorFinishRun :execrows
+-- Writes the run's terminal status. A run that is already terminal keeps
+-- its status, so a repeated write never changes the outcome.
+UPDATE runs SET
+    status = @status::text,
+    error = sqlc.narg(error)::text,
+    started_at = COALESCE(started_at, @finished_at::timestamptz),
+    finished_at = @finished_at::timestamptz
+WHERE namespace_id = @namespace_id AND id = @id
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+  AND @status::text IN ('succeeded', 'failed', 'cancelled');
+
+-- name: UpsertTaskRun :exec
+-- Records one task attempt. Repeating a write is harmless, and a terminal
+-- attempt status is never replaced.
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error)
+SELECT r.namespace_id, r.id, @task_id, @attempt, @status, sqlc.narg(started_at)::timestamptz,
+       sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text
+FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
+ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
+    status = EXCLUDED.status,
+    started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
+    finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
+    error = COALESCE(EXCLUDED.error, task_runs.error)
+WHERE task_runs.namespace_id = EXCLUDED.namespace_id
+  AND task_runs.status IN ('pending', 'running');
