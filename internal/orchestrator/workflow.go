@@ -123,6 +123,7 @@ type runner struct {
 
 	failure      string
 	shuttingDown bool
+	scheduling   bool
 }
 
 func (r *runner) run(ctx workflow.Context) (RunResult, error) {
@@ -163,15 +164,22 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	if ctx.Err() != nil {
 		return r.finish(runs.StatusCancelled, "")
 	}
-	r.local(r.bg, ActivityRunStarted, RunUpdate{
-		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, At: workflow.Now(ctx),
-	})
-
+	// The deadline timer starts before the first index write, so a slow or
+	// retrying write never extends the run's time or lets a task start late.
 	r.graphCtx, r.cancelGraph = workflow.WithCancel(ctx)
 	r.results = workflow.NewChannel(r.bg)
 	var deadline workflow.Future
 	if timeout > 0 {
 		deadline = workflow.NewTimer(r.graphCtx, remaining)
+	}
+	r.local(r.bg, ActivityRunStarted, RunUpdate{
+		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, At: workflow.Now(ctx),
+	})
+	switch {
+	case ctx.Err() != nil:
+		return r.shutdown(runs.StatusCancelled, "")
+	case deadline != nil && deadline.IsReady():
+		return r.shutdown(runs.StatusFailed, timeoutMessage(timeout))
 	}
 
 	r.schedule()
@@ -211,15 +219,28 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 
 // schedule starts every ready task. Tasks that finish at once (an empty
 // fan-out, a task that cannot start) may make more tasks ready.
+//
+// schedule is not reentrant: when a task completes while schedule runs,
+// the nested call from complete returns at once and this loop picks up the
+// newly ready tasks. A task is started only while it is still pending, so a
+// stale ready list never starts it twice.
 func (r *runner) schedule() {
+	if r.scheduling {
+		return
+	}
+	r.scheduling = true
+	defer func() { r.scheduling = false }()
 	for !r.shuttingDown && r.failure == "" {
 		ready := r.g.Ready()
 		if len(ready) == 0 {
 			return
 		}
 		for _, id := range ready {
+			if r.g.State(id) != StatePending {
+				continue
+			}
 			r.startTask(id)
-			if r.failure != "" {
+			if r.failure != "" || r.shuttingDown {
 				return
 			}
 		}
@@ -355,8 +376,7 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 	key := ""
 	if mode == "keyed" {
 		key, err = ExpandKey(t.GetIdempotency().GetKey(), KeyParams{
-			RunID: r.in.RunID, TaskID: id, ItemIndex: index,
-			ItemInput: t.GetFanOut().GetItemInput(), Args: args,
+			RunID: r.in.RunID, TaskID: id, ItemIndex: index, Args: args,
 		})
 		if err != nil {
 			fail(temporal.NewNonRetryableApplicationError(err.Error(), ErrTypeIdempotencyKey, nil))
