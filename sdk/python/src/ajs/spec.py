@@ -10,14 +10,18 @@ from dataclasses import dataclass
 from typing import Any
 
 from ajs.jcs import JSONValue, canonical_bytes, canonicalize
+from ajs.normalize import normalize_spec
 
 
 def compute_version(document: Mapping[str, JSONValue]) -> str:
     """Return the version of a spec document: a SHA-256 of its canonical JSON.
 
-    ``version`` itself is left out of the hash.
+    The document is first normalised as Go's protojson round trip does
+    (defaults dropped, enum names, lowerCamelCase field names, protojson
+    durations), and ``version`` itself is left out, so any spelling of the
+    same spec gets the version the Go service computes.
     """
-    body = {key: value for key, value in document.items() if key != "version"}
+    body = normalize_spec({key: value for key, value in document.items() if key != "version"})
     return "sha256:" + hashlib.sha256(canonical_bytes(body)).hexdigest()
 
 

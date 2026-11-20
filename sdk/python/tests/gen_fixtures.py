@@ -33,21 +33,37 @@ JOB_MODULES = {
 }
 
 
-def with_explicit_defaults(spec: dict[str, Any]) -> dict[str, Any]:
-    """Return ``spec`` with default-valued fields spelled out.
+KIND_NUMBERS = {
+    "TASK_KIND_PYTHON": 1,
+    "TASK_KIND_LLM": 2,
+    "TASK_KIND_TOOL": 3,
+    "TASK_KIND_APPROVAL": 4,
+}
 
-    proto3 JSON leaves defaults out, so the Go decoder must treat both forms
-    as the same spec with the same version.
+
+def with_explicit_defaults(spec: dict[str, Any]) -> dict[str, Any]:
+    """Return ``spec`` spelled differently but meaning the same thing.
+
+    Default-valued fields are spelled out, some field names use their proto
+    names, enums use numbers and durations a shorter form. protojson accepts
+    all of these, so Go and Python must give this spec the same version.
     """
     out = copy.deepcopy(spec)
+    out["spec_format"] = out.pop("specFormat")
     out.setdefault("description", "")
+    out.setdefault("edges", [])
     for task in out["tasks"]:
         task.setdefault("config", None)
+        task["kind"] = KIND_NUMBERS[task["kind"]]
+        task.setdefault("inputs", {})
         retry = task.get("retry")
         if isinstance(retry, dict):
             retry.setdefault("maximumAttempts", 0)
             retry.setdefault("backoffCoefficient", 0)
             retry.setdefault("nonRetryableErrors", [])
+            if retry.get("initialInterval") == "1.500s":
+                retry["initial_interval"] = "1.5s"
+                del retry["initialInterval"]
         idempotency = task.get("idempotency")
         if isinstance(idempotency, dict):
             idempotency.setdefault("key", "")

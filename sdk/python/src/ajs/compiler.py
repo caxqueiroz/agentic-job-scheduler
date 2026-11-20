@@ -33,6 +33,7 @@ from ajs.definition import (
 )
 from ajs.errors import SpecError
 from ajs.jcs import MAX_SAFE_INTEGER, JSONValue, canonicalize
+from ajs.normalize import format_duration
 
 SPEC_FORMAT: Final = 1
 
@@ -154,14 +155,6 @@ def duration_nanos(value: object) -> int:
     if nanos > MAX_DURATION_NANOS:
         raise ValueError("must be at most 10 years")
     return nanos
-
-
-def format_duration(nanos: int) -> str:
-    """Format nanoseconds as protojson formats a google.protobuf.Duration."""
-    seconds, rest = divmod(nanos, NANOS_PER_SECOND)
-    text = f"{seconds}.{rest:09d}"
-    text = text.removesuffix("000").removesuffix("000").removesuffix(".000")
-    return text + "s"
 
 
 def _duration(value: object, where: str, name: str, problems: _Problems) -> int | None:

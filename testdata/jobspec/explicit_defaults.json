@@ -26,7 +26,7 @@
     "cron": "0 6 * * MON-FRI",
     "timezone": "Europe/Lisbon"
   },
-  "specFormat": 1,
+  "spec_format": 1,
   "tasks": [
     {
       "config": null,
@@ -43,7 +43,7 @@
           }
         }
       },
-      "kind": "TASK_KIND_PYTHON",
+      "kind": 1,
       "outputs": [
         {
           "name": "text",
@@ -83,7 +83,7 @@
           }
         }
       },
-      "kind": "TASK_KIND_TOOL",
+      "kind": 3,
       "timeouts": {
         "startToClose": "60s"
       }
@@ -109,7 +109,7 @@
           }
         }
       },
-      "kind": "TASK_KIND_LLM",
+      "kind": 2,
       "outputs": [
         {
           "name": "summary",
@@ -120,7 +120,7 @@
       ],
       "retry": {
         "backoffCoefficient": 2.0,
-        "initialInterval": "1.500s",
+        "initial_interval": "1.5s",
         "maximumAttempts": 5,
         "maximumInterval": "60s",
         "nonRetryableErrors": [
