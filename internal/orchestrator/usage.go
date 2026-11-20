@@ -106,11 +106,7 @@ func usageFromError(err error) *Usage {
 }
 
 func usageFromDetails(get func(...any) error) *Usage {
-	d, ok := firstDetail(get)
-	if !ok {
-		return nil
-	}
-	raw, ok := d[usageDetailsKey]
+	raw, ok := detailField(get, usageDetailsKey)
 	if !ok {
 		return nil
 	}
@@ -121,25 +117,62 @@ func usageFromDetails(get func(...any) error) *Usage {
 	return &u
 }
 
-// firstDetail decodes the first error detail as a JSON object. Details
-// decoded from payloads fail with an error on a type mismatch; details that
-// never left the process (tests, local errors) panic in the SDK instead, so
-// both are turned into "no detail".
-func firstDetail(get func(...any) error) (d map[string]json.RawMessage, ok bool) {
+// maxScannedDetails bounds how many error details are searched.
+const maxScannedDetails = 8
+
+// detailField returns the value of key in the first error detail that is a
+// JSON object holding it. Workers add usage as its own detail after any
+// details the task code set, so every detail is searched, not only the
+// first.
+func detailField(get func(...any) error, key string) (json.RawMessage, bool) {
+	for _, d := range detailObjects(get) {
+		if v, ok := d[key]; ok {
+			return v, true
+		}
+	}
+	return nil, false
+}
+
+// detailObjects decodes the error details that are JSON objects. Details
+// decoded from payloads accept any JSON into json.RawMessage; details that
+// never left the process (tests, local errors) only decode into their own
+// type, and the SDK panics on a mismatch, so a map-typed first detail is
+// tried as a fallback and panics count as "no details".
+func detailObjects(get func(...any) error) []map[string]json.RawMessage {
+	raws := make([]json.RawMessage, maxScannedDetails)
+	ptrs := make([]any, maxScannedDetails)
+	for i := range raws {
+		ptrs[i] = &raws[i]
+	}
+	if safeGet(get, ptrs...) {
+		var out []map[string]json.RawMessage
+		for _, r := range raws {
+			var m map[string]json.RawMessage
+			if len(r) > 0 && json.Unmarshal(r, &m) == nil && m != nil {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	var first map[string]any
+	if !safeGet(get, &first) || first == nil {
+		return nil
+	}
+	data, err := json.Marshal(first)
+	var m map[string]json.RawMessage
+	if err != nil || json.Unmarshal(data, &m) != nil {
+		return nil
+	}
+	return []map[string]json.RawMessage{m}
+}
+
+func safeGet(get func(...any) error, ptrs ...any) (ok bool) {
 	defer func() {
 		if recover() != nil {
-			d, ok = nil, false
+			ok = false
 		}
 	}()
-	var m map[string]any
-	if get(&m) != nil || m == nil {
-		return nil, false
-	}
-	data, err := json.Marshal(m)
-	if err != nil || json.Unmarshal(data, &d) != nil {
-		return nil, false
-	}
-	return d, true
+	return get(ptrs...) == nil
 }
 
 // errorType is the type of the application error behind err, if any.

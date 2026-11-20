@@ -104,6 +104,24 @@ func TestUsageOfFailedAndSucceededAttempts(t *testing.T) {
 	}
 }
 
+// A task's own ApplicationError keeps its details; the worker appends usage
+// as a later detail, and it still counts.
+func TestUsageInALaterErrorDetail(t *testing.T) {
+	h := newHarness(t, spec("later", []*ajsv1.TaskSpec{llmTask("a", retry(1, 0))}), map[string]taskFunc{
+		"a": func(context.Context, TaskInput) (map[string]any, error) {
+			return nil, temporal.NewNonRetryableApplicationError("stop", "TaskDecided", nil,
+				"a task detail", map[string]any{"other": 1}, map[string]any{usageDetailsKey: usageMap(9, 4, pusd(55), true)})
+		},
+	})
+	if _, err := h.run(); err == nil {
+		t.Fatal("want failure")
+	}
+	row := h.store.attemptRows("a")[0]
+	if row.InputTokens != 9 || row.OutputTokens != 4 || row.CostPusd.Int64 != 55 || row.ErrorType.String != "TaskDecided" {
+		t.Fatalf("row %+v", row)
+	}
+}
+
 func TestUnknownResultVersionFailsTheTask(t *testing.T) {
 	h := newHarness(t, spec("v", []*ajsv1.TaskSpec{llmTask("a", retry(3, 0))}), map[string]taskFunc{
 		"a": succeed(map[string]any{"$ajs": 2, "outputs": map[string]any{}}),

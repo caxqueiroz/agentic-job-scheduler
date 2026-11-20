@@ -110,12 +110,12 @@ func rateLimited(err error) (bool, time.Duration) {
 	if !app.HasDetails() {
 		return true, 0
 	}
-	raw, ok := firstDetail(app.Details)
+	raw, ok := detailField(app.Details, "retry_after_s")
 	if !ok {
 		return true, 0
 	}
 	var secs float64
-	if json.Unmarshal(raw["retry_after_s"], &secs) != nil || secs <= 0 || math.IsInf(secs, 0) || math.IsNaN(secs) {
+	if json.Unmarshal(raw, &secs) != nil || secs <= 0 || math.IsInf(secs, 0) || math.IsNaN(secs) {
 		return true, 0
 	}
 	secs = min(secs, rateLimitMax.Seconds())
