@@ -1,0 +1,79 @@
+-- name: InsertRun :one
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id)
+VALUES (@id, @namespace_id, @job_id, @job_version_id, @inputs, @workflow_id)
+RETURNING *;
+
+-- name: GetRun :one
+SELECT r.*, j.name AS job_name, v.version AS job_version
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
+WHERE r.namespace_id = @namespace_id AND r.id = @id;
+
+-- name: ListRuns :many
+SELECT r.*, j.name AS job_name, v.version AS job_version
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
+WHERE r.namespace_id = @namespace_id
+  AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
+  AND (cardinality(@statuses::text[]) = 0 OR r.status = ANY(@statuses::text[]))
+  AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
+  AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
+  AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT @row_limit;
+
+-- name: RecordStartAttempt :one
+UPDATE runs SET start_attempts = start_attempts + 1, last_start_attempt_at = now()
+WHERE namespace_id = @namespace_id AND id = @id AND status = 'pending'
+RETURNING start_attempts;
+
+-- name: MarkRunStarted :one
+-- Records the Temporal run ID and moves pending to running. Any other
+-- status (cancelling or terminal) is left as it is.
+UPDATE runs SET
+    temporal_run_id = COALESCE(temporal_run_id, @temporal_run_id::text),
+    status = CASE WHEN status = 'pending' THEN 'running' ELSE status END,
+    started_at = CASE WHEN status = 'pending' THEN COALESCE(started_at, now()) ELSE started_at END
+WHERE namespace_id = @namespace_id AND id = @id
+RETURNING status;
+
+-- name: MarkRunStartFailed :execrows
+-- Only for a start that Temporal definitively rejected.
+UPDATE runs SET status = 'failed', error = @error::text, finished_at = now()
+WHERE namespace_id = @namespace_id AND id = @id AND status = 'pending';
+
+-- name: RequestRunCancel :one
+UPDATE runs SET status = 'cancelling', cancel_requested_at = COALESCE(cancel_requested_at, now())
+WHERE namespace_id = @namespace_id AND id = @id
+  AND status IN ('pending', 'running', 'cancelling')
+RETURNING status;
+
+-- name: MarkRunCancelled :execrows
+-- Reconciler only: a cancel was requested for a run whose workflow start was
+-- never confirmed and is not visible in Temporal after the grace period.
+UPDATE runs SET status = 'cancelled', finished_at = now()
+WHERE namespace_id = @namespace_id AND id = @id
+  AND status = 'cancelling' AND temporal_run_id IS NULL;
+
+-- name: ClaimRunsToReconcile :many
+-- Leases pending and cancelling runs not checked since @checked_before.
+-- SKIP LOCKED plus the lease keeps API replicas from working on the same run.
+UPDATE runs SET last_checked_at = now()
+WHERE id IN (
+    SELECT c.id FROM runs c
+    WHERE c.namespace_id = @namespace_id
+      AND c.status IN ('pending', 'cancelling')
+      AND COALESCE(c.last_checked_at, c.created_at) < @checked_before::timestamptz
+    ORDER BY COALESCE(c.last_checked_at, c.created_at)
+    LIMIT @row_limit
+    FOR UPDATE SKIP LOCKED
+)
+AND namespace_id = @namespace_id
+RETURNING *;
+
+-- name: ListTaskRuns :many
+SELECT * FROM task_runs
+WHERE namespace_id = @namespace_id AND run_id = @run_id
+ORDER BY created_at, task_id, attempt;

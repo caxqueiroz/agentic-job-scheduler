@@ -1,0 +1,141 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.temporal.io/sdk/client"
+	temporallog "go.temporal.io/sdk/log"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
+)
+
+// Config is the API's runtime configuration, read from the environment.
+type Config struct {
+	DatabaseURL       string        // DATABASE_URL (required)
+	Migrate           bool          // AJS_MIGRATE=up applies migrations at start
+	TemporalAddress   string        // TEMPORAL_ADDRESS, default localhost:7233
+	TemporalNamespace string        // TEMPORAL_NAMESPACE, default "default"
+	TaskQueue         string        // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
+	MetricsPort       string        // METRICS_PORT, default 9090
+	ReconcileInterval time.Duration // AJS_RECONCILE_INTERVAL, default 30s
+}
+
+// ConfigFromEnv reads Config from environment variables.
+func ConfigFromEnv() (Config, error) {
+	c := Config{
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		Migrate:           os.Getenv("AJS_MIGRATE") == "up",
+		TemporalAddress:   envOr("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace: envOr("TEMPORAL_NAMESPACE", "default"),
+		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
+		MetricsPort:       envOr("METRICS_PORT", "9090"),
+		ReconcileInterval: 30 * time.Second,
+	}
+	if c.DatabaseURL == "" {
+		return Config{}, errors.New("DATABASE_URL is not set")
+	}
+	if v := os.Getenv("AJS_RECONCILE_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid AJS_RECONCILE_INTERVAL %q", v)
+		}
+		c.ReconcileInterval = d
+	}
+	return c, nil
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+// Setup builds the API from the environment for app.Service: telemetry,
+// migrations (opt-in), the database pool, the Temporal client, the
+// services, the run reconciler and the metrics listener.
+func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func(), error) {
+	cfg, err := ConfigFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	tel, err := telemetry.Setup(ctx, "ajs-api")
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Migrate {
+		v, err := migrate.Up(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return nil, err
+		}
+		logger.Info("migrations applied", "version", v)
+	}
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("open database pool: %w", err)
+	}
+	tc, err := client.NewLazyClient(client.Options{
+		HostPort:  cfg.TemporalAddress,
+		Namespace: cfg.TemporalNamespace,
+		Logger:    temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+	})
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("create temporal client: %w", err)
+	}
+	svc := runs.NewService(db.New(pool), runs.NewTemporalLauncher(tc, cfg.TaskQueue), logger, runs.Config{})
+	if err := Register(mux, Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+		tc.Close()
+		pool.Close()
+		return nil, err
+	}
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", server.Addr(cfg.MetricsPort, "9090"))
+	if err != nil {
+		tc.Close()
+		pool.Close()
+		return nil, fmt.Errorf("listen for metrics: %w", err)
+	}
+	metricsMux := http.NewServeMux()
+	metricsMux.Handle("/metrics", tel.Metrics)
+	metricsDone := make(chan struct{})
+	go func() {
+		defer close(metricsDone)
+		if err := server.Run(ctx, logger.With("listener", "metrics"), ln, metricsMux); err != nil {
+			logger.Error("metrics server stopped", "error", err)
+		}
+	}()
+
+	reconcilerDone := make(chan struct{})
+	go func() {
+		defer close(reconcilerDone)
+		svc.RunReconciler(ctx, cfg.ReconcileInterval)
+	}()
+	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
+		"metrics_addr", ln.Addr().String(), "traces_exported", tel.TracesExported)
+
+	return func() {
+		<-reconcilerDone
+		<-metricsDone
+		tc.Close()
+		pool.Close()
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := tel.Shutdown(shutdownCtx); err != nil {
+			logger.Warn("telemetry shutdown failed", "error", err)
+		}
+	}, nil
+}

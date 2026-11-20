@@ -16,6 +16,7 @@ services:
   api:
     ports: !override
       - "127.0.0.1::8080"
+      - "127.0.0.1::9090"
   orchestrator:
     ports: !override
       - "127.0.0.1::8081"

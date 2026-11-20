@@ -39,8 +39,26 @@ check() {
   wait_for "$(url_for temporal-ui 8080 /)"
   wait_for "$(url_for ui 80 /)"
 
-  curl -fsS -H 'Content-Type: application/json' -d '{}' \
-    "$(url_for api 8080 /ajs.v1.HealthService/Check)"
+  wait_for "$(url_for api 9090 /metrics)"
+
+  # Every API call needs a token: without one the API answers 401.
+  local check status token
+  check="$(url_for api 8080 /ajs.v1.HealthService/Check)"
+  status="$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{}' "$check")"
+  if [ "$status" != "401" ]; then
+    echo "HealthService/Check without a token: HTTP $status, want 401" >&2
+    return 1
+  fi
+  echo "ok $check rejects requests without a token"
+
+  # Mint a read token with the bootstrap path, then call the API with it.
+  token="$("${compose[@]}" run --rm -T ajs token create --bootstrap \
+    --namespace smoke --name smoke --scopes read | awk '/^token:/ {print $2}')"
+  if [ -z "$token" ]; then
+    echo "ajs token create --bootstrap printed no token" >&2
+    return 1
+  fi
+  curl -fsS -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d '{}' "$check"
   echo
 
   if [ -z "$("${compose[@]}" ps python-worker --status running --quiet)" ]; then
