@@ -5,7 +5,7 @@ import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { redact, redacted } from "./redact";
 import { graphOf, layout, parseSpec, scheduleOf } from "./spec";
-import { latestAttempts } from "./status";
+import { aggregateStatus, baseTaskId, instanceIndex, latestAttempts, summarizeTasks, summaryLabel } from "./status";
 import { specJSON, t0, taskRun } from "./test/backend";
 import { timeline } from "./timeline";
 
@@ -133,6 +133,45 @@ describe("latestAttempts", () => {
     ]);
     expect(m.get("a")?.attempt).toBe(2);
     expect(m.get("b")?.status).toBe(TaskRunStatus.RUNNING);
+  });
+});
+
+describe("fan-out rows", () => {
+  it.each([
+    ["fetch", "fetch", null],
+    ["summarize[0]", "summarize", 0],
+    ["summarize[12]", "summarize", 12],
+    ["odd[x]", "odd[x]", null],
+  ])("%s belongs to %s", (row, base, index) => {
+    expect(baseTaskId(row)).toBe(base);
+    expect(instanceIndex(row)).toBe(index);
+  });
+
+  it.each([
+    ["no instances", [], null],
+    ["all succeeded", [TaskRunStatus.SUCCEEDED, TaskRunStatus.SUCCEEDED], TaskRunStatus.SUCCEEDED],
+    ["one still running", [TaskRunStatus.FAILED, TaskRunStatus.RUNNING], TaskRunStatus.RUNNING],
+    ["one pending", [TaskRunStatus.SUCCEEDED, TaskRunStatus.PENDING], TaskRunStatus.PENDING],
+    ["a failure", [TaskRunStatus.SUCCEEDED, TaskRunStatus.FAILED], TaskRunStatus.FAILED],
+    ["a cancellation", [TaskRunStatus.SUCCEEDED, TaskRunStatus.CANCELLED], TaskRunStatus.CANCELLED],
+    ["succeeded and skipped", [TaskRunStatus.SUCCEEDED, TaskRunStatus.SKIPPED], TaskRunStatus.SUCCEEDED],
+    ["all skipped", [TaskRunStatus.SKIPPED], TaskRunStatus.SKIPPED],
+  ])("aggregates %s", (_name, statuses, want) => {
+    expect(aggregateStatus(statuses)).toBe(want);
+  });
+
+  it("summarizes the latest attempt of each instance", () => {
+    const s = summarizeTasks([
+      taskRun("a", 1, TaskRunStatus.SUCCEEDED, 0, 1),
+      taskRun("b[0]", 1, TaskRunStatus.FAILED, 0, 1),
+      taskRun("b[0]", 2, TaskRunStatus.SUCCEEDED, 1, 2),
+      taskRun("b[1]", 1, TaskRunStatus.RUNNING, 1),
+    ]);
+    expect(s.get("a")).toEqual({ status: TaskRunStatus.SUCCEEDED, instances: 1, done: 1 });
+    expect(s.get("b")).toEqual({ status: TaskRunStatus.RUNNING, instances: 2, done: 1 });
+    expect(summaryLabel(s.get("b"), true)).toEqual(["running (1/2)", "info"]);
+    expect(summaryLabel(s.get("a"), false)).toEqual(["succeeded", "ok"]);
+    expect(summaryLabel(undefined, true)).toEqual(["not started", "neutral"]);
   });
 });
 

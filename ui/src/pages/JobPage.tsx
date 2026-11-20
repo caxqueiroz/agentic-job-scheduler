@@ -1,8 +1,10 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
+import { errorMessage } from "../api";
 import { ErrorBox, Facts, Loading, Section } from "../components";
 import { formatTime } from "../format";
+import type { JobVersion } from "../gen/ajs/v1/job_pb";
 import { GraphView } from "../GraphView";
 import { useClients } from "../useSession";
 import { graphOf, parseSpec, scheduleOf } from "../spec";
@@ -14,7 +16,6 @@ export function JobPage() {
   const [params, setParams] = useSearchParams();
   const { jobs, runs } = useClients();
 
-  const versions = useQuery(`versions:${name}`, () => jobs.listJobVersions({ jobName: name, pageSize: 50 }));
   const wanted = Number(params.get("version") ?? "0") || 0;
   const version = useQuery(`version:${name}:${wanted}`, () => jobs.getJobVersion({ jobName: name, version: wanted }));
   const recent = useQuery(`recent:${name}`, () => runs.listRuns({ jobName: name, pageSize: 10 }), {
@@ -33,26 +34,16 @@ export function JobPage() {
       </p>
       <h1>{name}</h1>
       {spec?.description && <p>{spec.description}</p>}
-      <ErrorBox message={versions.error ?? version.error} />
+      <ErrorBox message={version.error} />
 
       <div className="grid">
         <Section title="Versions">
-          <Loading show={versions.loading && !versions.data} />
-          <ul className="versions">
-            {versions.data?.versions.map((ver) => (
-              <li key={ver.version}>
-                <button
-                  type="button"
-                  className={ver.version === v?.version ? "link active" : "link"}
-                  aria-current={ver.version === v?.version ? "true" : undefined}
-                  onClick={() => setParams({ version: String(ver.version) })}
-                >
-                  v{ver.version}
-                </button>{" "}
-                <span className="muted">{formatTime(ver.createdAt)}</span>
-              </li>
-            ))}
-          </ul>
+          <VersionList
+            key={name}
+            name={name}
+            selected={v?.version}
+            onSelect={(n) => setParams({ version: String(n) })}
+          />
         </Section>
 
         <Section title={v ? `Version ${v.version}` : "Version"}>
@@ -82,6 +73,72 @@ export function JobPage() {
           <Link to={`/runs?job=${encodeURIComponent(name)}`}>All runs of {name}</Link>
         </p>
       </Section>
+    </>
+  );
+}
+
+const versionPageSize = 50;
+
+type VersionPages = { versions: JobVersion[]; next: string; loading: boolean; error: string | null };
+
+// VersionList shows a job's versions, newest first, a page at a time.
+function VersionList({
+  name,
+  selected,
+  onSelect,
+}: {
+  name: string;
+  selected: number | undefined;
+  onSelect: (version: number) => void;
+}) {
+  const { jobs } = useClients();
+  const [state, setState] = useState<VersionPages>({ versions: [], next: "", loading: true, error: null });
+
+  const load = useCallback(
+    async (pageToken: string) => {
+      setState((s) => ({ ...s, loading: true, error: null }));
+      try {
+        const res = await jobs.listJobVersions({ jobName: name, pageSize: versionPageSize, pageToken });
+        setState((s) => ({
+          versions: pageToken ? [...s.versions, ...res.versions] : res.versions,
+          next: res.nextPageToken,
+          loading: false,
+          error: null,
+        }));
+      } catch (err) {
+        setState((s) => ({ ...s, loading: false, error: errorMessage(err) }));
+      }
+    },
+    [jobs, name],
+  );
+  useEffect(() => {
+    void load("");
+  }, [load]);
+
+  return (
+    <>
+      <ErrorBox message={state.error} />
+      <ul className="versions">
+        {state.versions.map((ver) => (
+          <li key={ver.version}>
+            <button
+              type="button"
+              className={ver.version === selected ? "link active" : "link"}
+              aria-current={ver.version === selected ? "true" : undefined}
+              onClick={() => onSelect(ver.version)}
+            >
+              v{ver.version}
+            </button>{" "}
+            <span className="muted">{formatTime(ver.createdAt)}</span>
+          </li>
+        ))}
+      </ul>
+      <Loading show={state.loading} />
+      {state.next && !state.loading && (
+        <button type="button" onClick={() => void load(state.next)}>
+          Older versions
+        </button>
+      )}
     </>
   );
 }

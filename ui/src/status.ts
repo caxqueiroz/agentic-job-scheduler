@@ -57,7 +57,74 @@ export function canCancel(s: RunStatus): boolean {
   return s === RunStatus.PENDING || s === RunStatus.RUNNING;
 }
 
-// latestAttempts returns, per task, its attempt with the highest number.
+// A fan-out task runs once per item; the orchestrator records each instance
+// under "<task id>[<item index>]" (internal/orchestrator taskRowID).
+const instanceRow = /^(.*)\[(\d+)\]$/;
+
+// baseTaskId returns the spec task a task-run row belongs to.
+export function baseTaskId(rowId: string): string {
+  return instanceRow.exec(rowId)?.[1] ?? rowId;
+}
+
+// instanceIndex returns the fan-out item index of a row, or null.
+export function instanceIndex(rowId: string): number | null {
+  const m = instanceRow.exec(rowId);
+  return m ? Number(m[2]) : null;
+}
+
+// aggregateStatus combines the latest attempts of a task's instances: any
+// instance still running or pending keeps the task so, then a failure wins,
+// then a cancellation; the task succeeded only when no instance did worse.
+export function aggregateStatus(statuses: readonly TaskRunStatus[]): TaskRunStatus | null {
+  if (statuses.length === 0) {
+    return null;
+  }
+  for (const s of [TaskRunStatus.RUNNING, TaskRunStatus.PENDING, TaskRunStatus.FAILED, TaskRunStatus.CANCELLED]) {
+    if (statuses.includes(s)) {
+      return s;
+    }
+  }
+  if (statuses.includes(TaskRunStatus.SUCCEEDED)) {
+    return TaskRunStatus.SUCCEEDED;
+  }
+  return statuses.every((s) => s === TaskRunStatus.SKIPPED) ? TaskRunStatus.SKIPPED : TaskRunStatus.UNSPECIFIED;
+}
+
+export type TaskSummary = {
+  status: TaskRunStatus;
+  // Rows (one per fan-out instance, or one for a plain task).
+  instances: number;
+  done: number;
+};
+
+// summarizeTasks groups the latest attempt of every row by spec task.
+export function summarizeTasks(taskRuns: readonly TaskRun[]): Map<string, TaskSummary> {
+  const byTask = new Map<string, TaskRunStatus[]>();
+  for (const tr of latestAttempts(taskRuns).values()) {
+    const id = baseTaskId(tr.taskId);
+    byTask.set(id, [...(byTask.get(id) ?? []), tr.status]);
+  }
+  const out = new Map<string, TaskSummary>();
+  for (const [id, statuses] of byTask) {
+    out.set(id, {
+      status: aggregateStatus(statuses) ?? TaskRunStatus.UNSPECIFIED,
+      instances: statuses.length,
+      done: statuses.filter((s) => s !== TaskRunStatus.RUNNING && s !== TaskRunStatus.PENDING).length,
+    });
+  }
+  return out;
+}
+
+// summaryLabel describes a task's status, with instance progress for fan-outs.
+export function summaryLabel(s: TaskSummary | undefined, fanOut: boolean): [string, Tone] {
+  if (!s) {
+    return ["not started", "neutral"];
+  }
+  const [label, tone] = taskStatus(s.status);
+  return fanOut || s.instances > 1 ? [`${label} (${s.done}/${s.instances})`, tone] : [label, tone];
+}
+
+// latestAttempts returns, per task-run row, its attempt with the highest number.
 export function latestAttempts(taskRuns: readonly TaskRun[]): Map<string, TaskRun> {
   const out = new Map<string, TaskRun>();
   for (const tr of taskRuns) {

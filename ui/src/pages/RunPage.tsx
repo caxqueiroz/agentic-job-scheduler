@@ -11,11 +11,11 @@ import { graphOf, parseSpec } from "../spec";
 import {
   canCancel,
   isTerminal,
-  latestAttempts,
   pollWhileRunning,
   runPollMs,
   runStatus,
-  taskStatus,
+  summarizeTasks,
+  summaryLabel,
   type Tone,
 } from "../status";
 import { TimelineView } from "../TimelineView";
@@ -38,15 +38,16 @@ export function RunPage() {
     return spec ? graphOf(spec) : null;
   }, [version.data]);
 
-  const latest = useMemo(() => latestAttempts(taskRuns), [taskRuns]);
+  // Fan-out instances ("task[0]", "task[1]", ...) roll up to their spec task.
+  const summaries = useMemo(() => summarizeTasks(taskRuns), [taskRuns]);
   const statusOf = useCallback(
-    (taskId: string): [string, Tone] => {
-      const tr = latest.get(taskId);
-      return tr ? taskStatus(tr.status) : ["not started", "neutral"];
-    },
-    [latest],
+    (taskId: string): [string, Tone] =>
+      summaryLabel(summaries.get(taskId), graph?.tasks.find((t) => t.id === taskId)?.fanOut ?? false),
+    [summaries, graph],
   );
-  const linkFor = useCallback((taskId: string) => `/runs/${id}/tasks/${encodeURIComponent(taskId)}`, [id]);
+  // The graph links to spec tasks, the timeline to the instance of a fan-out
+  // ("task[2]"); the task page resolves both to the spec task.
+  const linkFor = useCallback((rowId: string) => `/runs/${id}/tasks/${encodeURIComponent(rowId)}`, [id]);
 
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);

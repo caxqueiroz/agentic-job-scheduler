@@ -1,3 +1,4 @@
+import type { JsonObject } from "@bufbuild/protobuf";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -209,5 +210,77 @@ describe("task page", () => {
   it("says when a task has not started", async () => {
     renderApp(backend(), `/runs/${runID}/tasks/publish`);
     expect(await screen.findByText("This task has not started.")).toBeInTheDocument();
+  });
+});
+
+// A job whose summarize task fans out over the fetched items.
+const fanOutSpec: JsonObject = {
+  tasks: [
+    { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" },
+    { id: "summarize", kind: "TASK_KIND_LLM", function: "digest:summarize", fanOut: { itemInput: "doc" } },
+  ],
+  edges: [{ from: "fetch", to: "summarize" }],
+};
+
+function fanOutBackend() {
+  return backend({
+    versions: [version("digest", 2, fanOutSpec)],
+    taskRuns: [
+      taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
+      taskRun("summarize[0]", 1, TaskRunStatus.SUCCEEDED, 5, 9),
+      taskRun("summarize[1]", 1, TaskRunStatus.FAILED, 5, 7, "RateLimitError: slow down"),
+      taskRun("summarize[1]", 2, TaskRunStatus.RUNNING, 8),
+    ],
+  });
+}
+
+describe("fan-out tasks", () => {
+  it("rolls instance attempts up to the spec task on the run page", async () => {
+    renderApp(fanOutBackend(), `/runs/${runID}`);
+    const tasks = await screen.findByRole("list", { name: "Tasks" });
+    await waitFor(() =>
+      expect(within(tasks).getByRole("link", { name: "summarize" }).closest("li")).toHaveTextContent("running (1/2)"),
+    );
+    expect(within(tasks).getByRole("link", { name: "fetch" }).closest("li")).toHaveTextContent("succeeded");
+
+    const gantt = screen.getByRole("table", { name: "Timeline of attempts" });
+    const links = within(gantt).getAllByRole("link", { name: "summarize[1]" });
+    expect(links[0]).toHaveAttribute("href", `/runs/${runID}/tasks/${encodeURIComponent("summarize[1]")}`);
+  });
+
+  it("shows every instance on the task page with the spec task's settings", async () => {
+    renderApp(fanOutBackend(), `/runs/${runID}/tasks/summarize`);
+    expect(await screen.findByRole("heading", { name: /Task summarize running \(1\/2\)/ })).toBeInTheDocument();
+    expect(await screen.findByText("digest:summarize")).toBeInTheDocument();
+    expect(screen.getByText("Instances").nextSibling).toHaveTextContent("2");
+    const rows = screen.getAllByRole("row").filter((r) => within(r).queryByText(/^#\d$/));
+    expect(rows).toHaveLength(3);
+    expect(screen.getByRole("columnheader", { name: "Instance" })).toBeInTheDocument();
+  });
+
+  it("shows one instance when opened from the timeline", async () => {
+    renderApp(fanOutBackend(), `/runs/${runID}/tasks/${encodeURIComponent("summarize[1]")}`);
+    expect(await screen.findByRole("heading", { name: /Task summarize\[1\] running/ })).toBeInTheDocument();
+    expect(await screen.findByText("digest:summarize")).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").filter((r) => within(r).queryByText(/^#\d$/));
+    expect(rows).toHaveLength(2);
+    expect(screen.getByText("RateLimitError: slow down", { selector: "td" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "All instances" })).toHaveAttribute("href", `/runs/${runID}/tasks/summarize`);
+  });
+});
+
+describe("job versions", () => {
+  it("pages through more versions than fit on one page", async () => {
+    const versions = Array.from({ length: 60 }, (_, i) => version("digest", 60 - i));
+    renderApp(backend({ jobs: [job("digest", 60)], versions }), "/jobs/digest");
+    expect(await screen.findByRole("button", { name: "v60" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "v11" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "v10" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Older versions" }));
+    await userEvent.click(await screen.findByRole("button", { name: "v1" }));
+    expect(await screen.findByRole("heading", { name: "Version 1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "v1" })).toHaveAttribute("aria-current", "true");
+    expect(screen.queryByRole("button", { name: "Older versions" })).not.toBeInTheDocument();
   });
 });

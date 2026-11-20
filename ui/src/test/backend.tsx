@@ -149,7 +149,12 @@ export function transportFor(b: Backend) {
           },
           listJobVersions(req, ctx) {
             authed(ctx.requestHeader);
-            return { versions: b.versions.filter((v) => v.jobName === req.jobName) };
+            // Pages like the API: the token is the offset of the next page.
+            const all = b.versions.filter((v) => v.jobName === req.jobName);
+            const from = Number(req.pageToken || "0");
+            const size = req.pageSize > 0 ? req.pageSize : 50;
+            const next = from + size < all.length ? String(from + size) : "";
+            return { versions: all.slice(from, from + size), nextPageToken: next };
           },
           getJobVersion(req, ctx) {
             authed(ctx.requestHeader);
