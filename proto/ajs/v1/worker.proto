@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "ajs/v1/run.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// WorkerService is what Python task workers call. Every call works in the
+// namespace of the caller's token and requires scope run.
+service WorkerService {
+  // GetTaskQueue returns the Temporal task queue the worker of a job polls.
+  rpc GetTaskQueue(GetTaskQueueRequest) returns (GetTaskQueueResponse) {}
+  // AppendTaskLogs stores log lines of one task attempt. Lines already
+  // stored (same attempt and seq) are ignored, so retrying a call is safe.
+  rpc AppendTaskLogs(AppendTaskLogsRequest) returns (AppendTaskLogsResponse) {}
+}
+
+message GetTaskQueueRequest {
+  string job_name = 1;
+}
+
+message GetTaskQueueResponse {
+  string task_queue = 1;
+}
+
+message AppendTaskLogsRequest {
+  string run_id = 1;
+  string task_id = 2;
+  // The fan-out item, unset for a task that does not fan out.
+  optional int32 item_index = 3;
+  // 1 for the first attempt.
+  int32 attempt = 4;
+  // At most 500 lines and 1 MiB of messages per call. Messages longer than
+  // 8 KiB are truncated.
+  repeated LogLine lines = 5;
+}
+
+message AppendTaskLogsResponse {
+  // Lines stored by this call (lines already stored are not counted).
+  int32 appended = 1;
+}
