@@ -28,6 +28,17 @@ stopped (acknowledged the cancel, finished, or timed out), tasks that never
 started are recorded as skipped, and only then is the run's final status
 written.
 
+### Runs started by a schedule
+
+A Temporal Schedule starts `RunJob` with the namespace and job version but no
+run ID (`trigger: "schedule"`). The workflow's first activity,
+`ajs.CreateScheduledRun`, records the run: its ID is a UUID derived from the
+workflow ID, it is `running` from the start with the workflow's own IDs and
+empty inputs, and a retry finds the same row. The run is never `pending`, so
+the API's reconciler never starts it. Then the run proceeds as any other. If
+the run cannot be recorded (the version is not in the namespace), the
+workflow fails without writing the index.
+
 ## Task activities (the contract with the Python worker)
 
 Each task runs as an activity whose **type is the task's `function`**
