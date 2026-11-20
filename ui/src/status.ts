@@ -91,37 +91,101 @@ export function aggregateStatus(statuses: readonly TaskRunStatus[]): TaskRunStat
 }
 
 export type TaskSummary = {
-  status: TaskRunStatus;
-  // Rows (one per fan-out instance, or one for a plain task).
-  instances: number;
-  done: number;
+  // Latest attempt of the row recorded under the task's own id. For a plain
+  // task that is its status; for a fan-out it is task-level evidence (the
+  // orchestrator writes it when the whole task is skipped or fails before
+  // any item starts).
+  task?: TaskRunStatus;
+  // Latest attempt of each fan-out instance recorded so far ("id[i]").
+  instances: TaskRunStatus[];
 };
 
 // summarizeTasks groups the latest attempt of every row by spec task.
 export function summarizeTasks(taskRuns: readonly TaskRun[]): Map<string, TaskSummary> {
-  const byTask = new Map<string, TaskRunStatus[]>();
+  const out = new Map<string, TaskSummary>();
   for (const tr of latestAttempts(taskRuns).values()) {
     const id = baseTaskId(tr.taskId);
-    byTask.set(id, [...(byTask.get(id) ?? []), tr.status]);
-  }
-  const out = new Map<string, TaskSummary>();
-  for (const [id, statuses] of byTask) {
-    out.set(id, {
-      status: aggregateStatus(statuses) ?? TaskRunStatus.UNSPECIFIED,
-      instances: statuses.length,
-      done: statuses.filter((s) => s !== TaskRunStatus.RUNNING && s !== TaskRunStatus.PENDING).length,
-    });
+    const s = out.get(id) ?? { instances: [] };
+    if (instanceIndex(tr.taskId) === null) {
+      s.task = tr.status;
+    } else {
+      s.instances.push(tr.status);
+    }
+    out.set(id, s);
   }
   return out;
 }
 
-// summaryLabel describes a task's status, with instance progress for fan-outs.
-export function summaryLabel(s: TaskSummary | undefined, fanOut: boolean): [string, Tone] {
-  if (!s) {
-    return ["not started", "neutral"];
+function isDone(s: TaskRunStatus): boolean {
+  return s !== TaskRunStatus.RUNNING && s !== TaskRunStatus.PENDING;
+}
+
+// Evidence that no more instances of a fan-out will be recorded.
+export type Completion = {
+  // The run has finished: every dispatched item is recorded.
+  runFinished: boolean;
+  // The run succeeded, so every task completed (or was skipped, which is
+  // recorded under the task's own id).
+  runSucceeded: boolean;
+  // A task downstream of this one has started, which needs this one done.
+  downstreamStarted: boolean;
+};
+
+// fanOutFinished reports whether the evidence shows a fan-out task has
+// finished, so its recorded instances are all of them. Without any instance
+// rows only a succeeded run or a started successor proves that (an empty
+// fan-out); a failed run may simply never have reached the task.
+export function fanOutFinished(s: TaskSummary | undefined, c: Completion | undefined): boolean {
+  if (s?.task !== undefined || (c?.downstreamStarted ?? false)) {
+    return true;
   }
-  const [label, tone] = taskStatus(s.status);
-  return fanOut || s.instances > 1 ? [`${label} (${s.done}/${s.instances})`, tone] : [label, tone];
+  return (s?.instances.length ?? 0) > 0 ? (c?.runFinished ?? false) : (c?.runSucceeded ?? false);
+}
+
+// summaryLabel describes a task's status. A fan-out records its instances as
+// they are dispatched (at most max_parallel at a time) and never records how
+// many items it has, so its total is shown only once something proves the
+// task finished; until then it is "running" with the instances done so far.
+export function summaryLabel(s: TaskSummary | undefined, fanOut: boolean, c?: Completion): [string, Tone] {
+  if (s?.task !== undefined && (!fanOut || s.instances.length === 0)) {
+    return taskStatus(s.task);
+  }
+  const instances = s?.instances ?? [];
+  if (!fanOut) {
+    return instances.length > 0 ? taskStatus(aggregateStatus(instances) ?? TaskRunStatus.UNSPECIFIED) : ["not started", "neutral"];
+  }
+  const finished = fanOutFinished(s, c);
+  if (instances.length === 0) {
+    return finished ? ["succeeded (no items)", "ok"] : ["not started", "neutral"];
+  }
+  const done = instances.filter(isDone).length;
+  if (finished) {
+    const [label, tone] = taskStatus(s?.task ?? aggregateStatus(instances) ?? TaskRunStatus.UNSPECIFIED);
+    return [`${label} (${done}/${instances.length})`, tone];
+  }
+  // Still dispatching: more items may follow. A failed instance fails the task.
+  const failing = instances.includes(TaskRunStatus.FAILED);
+  return [`${failing ? "failing" : "running"} (${done} done so far)`, failing ? "bad" : "info"];
+}
+
+// completionOf collects the evidence for task id from its graph and the run.
+export function completionOf(
+  id: string,
+  edges: readonly { from: string; to: string }[],
+  summaries: ReadonlyMap<string, TaskSummary>,
+  run: RunStatus | undefined,
+): Completion {
+  return {
+    runFinished: run !== undefined && isTerminal(run),
+    runSucceeded: run === RunStatus.SUCCEEDED,
+    downstreamStarted: edges.some((e) => {
+      if (e.from !== id) return false;
+      const d = summaries.get(e.to);
+      // A skipped successor is not evidence: skips spread without this task finishing.
+      const started = [...(d?.instances ?? []), ...(d?.task !== undefined ? [d.task] : [])];
+      return started.some((st) => st !== TaskRunStatus.SKIPPED);
+    }),
+  };
 }
 
 // latestAttempts returns, per task-run row, its attempt with the highest number.

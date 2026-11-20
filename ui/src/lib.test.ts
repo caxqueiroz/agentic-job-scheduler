@@ -2,10 +2,20 @@ import { describe, expect, it } from "vitest";
 
 import { formatDuration } from "./format";
 import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
-import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
+import { RunStatus, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { redact, redacted } from "./redact";
 import { graphOf, layout, parseSpec, scheduleOf } from "./spec";
-import { aggregateStatus, baseTaskId, instanceIndex, latestAttempts, summarizeTasks, summaryLabel } from "./status";
+import {
+  aggregateStatus,
+  baseTaskId,
+  completionOf,
+  instanceIndex,
+  latestAttempts,
+  summarizeTasks,
+  summaryLabel,
+  type Completion,
+  type TaskSummary,
+} from "./status";
 import { specJSON, t0, taskRun } from "./test/backend";
 import { timeline } from "./timeline";
 
@@ -160,18 +170,56 @@ describe("fan-out rows", () => {
     expect(aggregateStatus(statuses)).toBe(want);
   });
 
-  it("summarizes the latest attempt of each instance", () => {
+  it("summarizes the latest attempt of each row, keeping the task's own row apart", () => {
     const s = summarizeTasks([
       taskRun("a", 1, TaskRunStatus.SUCCEEDED, 0, 1),
       taskRun("b[0]", 1, TaskRunStatus.FAILED, 0, 1),
       taskRun("b[0]", 2, TaskRunStatus.SUCCEEDED, 1, 2),
       taskRun("b[1]", 1, TaskRunStatus.RUNNING, 1),
     ]);
-    expect(s.get("a")).toEqual({ status: TaskRunStatus.SUCCEEDED, instances: 1, done: 1 });
-    expect(s.get("b")).toEqual({ status: TaskRunStatus.RUNNING, instances: 2, done: 1 });
-    expect(summaryLabel(s.get("b"), true)).toEqual(["running (1/2)", "info"]);
+    expect(s.get("a")).toEqual({ task: TaskRunStatus.SUCCEEDED, instances: [] });
+    expect(s.get("b")).toEqual({ instances: [TaskRunStatus.SUCCEEDED, TaskRunStatus.RUNNING] });
     expect(summaryLabel(s.get("a"), false)).toEqual(["succeeded", "ok"]);
-    expect(summaryLabel(undefined, true)).toEqual(["not started", "neutral"]);
+    expect(summaryLabel(undefined, false)).toEqual(["not started", "neutral"]);
+  });
+});
+
+describe("fan-out completion", () => {
+  const none = { runFinished: false, runSucceeded: false, downstreamStarted: false };
+  const one = (...instances: TaskRunStatus[]): TaskSummary => ({ instances });
+
+  it.each<[string, TaskSummary | undefined, Completion, string]>([
+    // max_parallel: between batches only some instances are recorded.
+    ["first batch done, run still going", one(TaskRunStatus.SUCCEEDED), none, "running (1 done so far)"],
+    ["an instance failed, more may follow", one(TaskRunStatus.FAILED), none, "failing (1 done so far)"],
+    ["one running", one(TaskRunStatus.SUCCEEDED, TaskRunStatus.RUNNING), none, "running (1 done so far)"],
+    ["a successor started", one(TaskRunStatus.SUCCEEDED), { ...none, downstreamStarted: true }, "succeeded (1/1)"],
+    ["the run finished", one(TaskRunStatus.SUCCEEDED, TaskRunStatus.FAILED), { ...none, runFinished: true }, "failed (2/2)"],
+    // Empty fan-outs record no rows at all.
+    ["empty, run still going", undefined, none, "not started"],
+    ["empty, run failed (maybe never reached)", undefined, { ...none, runFinished: true }, "not started"],
+    ["empty, run succeeded", undefined, { runFinished: true, runSucceeded: true, downstreamStarted: false }, "succeeded (no items)"],
+    ["empty, successor started", undefined, { ...none, downstreamStarted: true }, "succeeded (no items)"],
+    // A row under the task's own id is task-level evidence.
+    ["the whole task was skipped", { task: TaskRunStatus.SKIPPED, instances: [] }, none, "skipped"],
+  ])("%s", (_name, s, c, want) => {
+    expect(summaryLabel(s, true, c)[0]).toBe(want);
+  });
+
+  it("takes only a started, not skipped, successor as evidence", () => {
+    const edges = [
+      { from: "fan", to: "next" },
+      { from: "other", to: "next" },
+    ];
+    const skipped = new Map<string, TaskSummary>([["next", { task: TaskRunStatus.SKIPPED, instances: [] }]]);
+    expect(completionOf("fan", edges, skipped, RunStatus.RUNNING).downstreamStarted).toBe(false);
+    const started = new Map<string, TaskSummary>([["next", { task: TaskRunStatus.RUNNING, instances: [] }]]);
+    expect(completionOf("fan", edges, started, RunStatus.RUNNING).downstreamStarted).toBe(true);
+    expect(completionOf("other", [], started, RunStatus.SUCCEEDED)).toEqual({
+      runFinished: true,
+      runSucceeded: true,
+      downstreamStarted: false,
+    });
   });
 });
 

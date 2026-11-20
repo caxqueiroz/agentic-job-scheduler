@@ -10,6 +10,7 @@ import { useClients, useSession } from "../useSession";
 import { graphOf, parseSpec } from "../spec";
 import {
   canCancel,
+  completionOf,
   isTerminal,
   pollWhileRunning,
   runPollMs,
@@ -40,10 +41,15 @@ export function RunPage() {
 
   // Fan-out instances ("task[0]", "task[1]", ...) roll up to their spec task.
   const summaries = useMemo(() => summarizeTasks(taskRuns), [taskRuns]);
+  const runState = res.data?.run?.status;
   const statusOf = useCallback(
     (taskId: string): [string, Tone] =>
-      summaryLabel(summaries.get(taskId), graph?.tasks.find((t) => t.id === taskId)?.fanOut ?? false),
-    [summaries, graph],
+      summaryLabel(
+        summaries.get(taskId),
+        graph?.tasks.find((t) => t.id === taskId)?.fanOut ?? false,
+        completionOf(taskId, graph?.edges ?? [], summaries, runState),
+      ),
+    [summaries, graph, runState],
   );
   // The graph links to spec tasks, the timeline to the instance of a fan-out
   // ("task[2]"); the task page resolves both to the spec task.

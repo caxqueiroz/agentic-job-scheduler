@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RunStatus, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
-import { backend, job, renderApp, run, taskRun, validToken, version } from "./test/backend";
+import { backend, job, renderApp, run, taskRun, validToken, version, type Backend } from "./test/backend";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -214,15 +214,20 @@ describe("task page", () => {
 });
 
 // A job whose summarize task fans out over the fetched items.
+// summarize fans out over the fetched items, two at a time; publish follows it.
 const fanOutSpec: JsonObject = {
   tasks: [
     { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" },
-    { id: "summarize", kind: "TASK_KIND_LLM", function: "digest:summarize", fanOut: { itemInput: "doc" } },
+    { id: "publish", kind: "TASK_KIND_TOOL", function: "digest:publish" },
+    { id: "summarize", kind: "TASK_KIND_LLM", function: "digest:summarize", fanOut: { itemInput: "doc", maxParallel: 2 } },
   ],
-  edges: [{ from: "fetch", to: "summarize" }],
+  edges: [
+    { from: "fetch", to: "summarize" },
+    { from: "summarize", to: "publish" },
+  ],
 };
 
-function fanOutBackend() {
+function fanOutBackend(over: Partial<Backend> = {}) {
   return backend({
     versions: [version("digest", 2, fanOutSpec)],
     taskRuns: [
@@ -231,15 +236,69 @@ function fanOutBackend() {
       taskRun("summarize[1]", 1, TaskRunStatus.FAILED, 5, 7, "RateLimitError: slow down"),
       taskRun("summarize[1]", 2, TaskRunStatus.RUNNING, 8),
     ],
+    ...over,
   });
 }
 
+async function taskLine(name: string) {
+  const tasks = await screen.findByRole("list", { name: "Tasks" });
+  return within(tasks).getByRole("link", { name }).closest("li")!;
+}
+
 describe("fan-out tasks", () => {
+  it("does not claim a total while instances are still being dispatched", async () => {
+    // max_parallel: the first item finished, the next batch is not recorded yet.
+    renderApp(
+      fanOutBackend({
+        taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize[0]", 1, TaskRunStatus.SUCCEEDED, 5, 9)],
+      }),
+      `/runs/${runID}`,
+    );
+    await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent("running (1 done so far)"));
+    expect(await taskLine("summarize")).not.toHaveTextContent("succeeded");
+  });
+
+  it("shows the total once a downstream task has started", async () => {
+    renderApp(
+      fanOutBackend({
+        taskRuns: [
+          taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
+          taskRun("summarize[0]", 1, TaskRunStatus.SUCCEEDED, 5, 9),
+          taskRun("summarize[1]", 1, TaskRunStatus.SUCCEEDED, 9, 12),
+          taskRun("publish", 1, TaskRunStatus.RUNNING, 12),
+        ],
+      }),
+      `/runs/${runID}`,
+    );
+    await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent("succeeded (2/2)"));
+  });
+
+  it.each([
+    ["the run is still going", RunStatus.RUNNING, [], "not started"],
+    ["a downstream task started", RunStatus.RUNNING, [taskRun("publish", 1, TaskRunStatus.RUNNING, 6)], "succeeded (no items)"],
+    ["the run succeeded", RunStatus.SUCCEEDED, [taskRun("publish", 1, TaskRunStatus.SUCCEEDED, 6, 7)], "succeeded (no items)"],
+  ])("shows an empty fan-out when %s", async (_name, status, more, want) => {
+    renderApp(
+      fanOutBackend({ runs: [run({ status })], taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), ...more] }),
+      `/runs/${runID}`,
+    );
+    await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent(want));
+  });
+
+  it("says an empty fan-out ran no attempts on its task page", async () => {
+    renderApp(
+      fanOutBackend({ runs: [run({ status: RunStatus.SUCCEEDED })], taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5)] }),
+      `/runs/${runID}/tasks/summarize`,
+    );
+    expect(await screen.findByText("This fan-out had no items, so no attempts ran.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Task summarize succeeded \(no items\)/ })).toBeInTheDocument();
+  });
+
   it("rolls instance attempts up to the spec task on the run page", async () => {
     renderApp(fanOutBackend(), `/runs/${runID}`);
     const tasks = await screen.findByRole("list", { name: "Tasks" });
     await waitFor(() =>
-      expect(within(tasks).getByRole("link", { name: "summarize" }).closest("li")).toHaveTextContent("running (1/2)"),
+      expect(within(tasks).getByRole("link", { name: "summarize" }).closest("li")).toHaveTextContent("running (1 done so far)"),
     );
     expect(within(tasks).getByRole("link", { name: "fetch" }).closest("li")).toHaveTextContent("succeeded");
 
@@ -250,9 +309,10 @@ describe("fan-out tasks", () => {
 
   it("shows every instance on the task page with the spec task's settings", async () => {
     renderApp(fanOutBackend(), `/runs/${runID}/tasks/summarize`);
-    expect(await screen.findByRole("heading", { name: /Task summarize running \(1\/2\)/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Task summarize running \(1 done so far\)/ })).toBeInTheDocument();
     expect(await screen.findByText("digest:summarize")).toBeInTheDocument();
-    expect(screen.getByText("Instances").nextSibling).toHaveTextContent("2");
+    expect(screen.getByText("Instances").nextSibling).toHaveTextContent("2 so far (total not known yet)");
+    expect(screen.getByText("Finished", { selector: "dt" }).nextSibling).toHaveTextContent("—");
     const rows = screen.getAllByRole("row").filter((r) => within(r).queryByText(/^#\d$/));
     expect(rows).toHaveLength(3);
     expect(screen.getByRole("columnheader", { name: "Instance" })).toBeInTheDocument();

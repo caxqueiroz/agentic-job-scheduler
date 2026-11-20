@@ -4,9 +4,11 @@ import { Link, useParams } from "react-router";
 import { Badge, ErrorBox, Facts, Loading, NotReported, Section } from "../components";
 import { durationBetween, formatDuration, formatTime, none } from "../format";
 import { useClients } from "../useSession";
-import { kindLabel, parseSpec } from "../spec";
+import { graphOf, kindLabel, parseSpec } from "../spec";
 import {
   baseTaskId,
+  completionOf,
+  fanOutFinished,
   instanceIndex,
   isTerminal,
   latestAttempts,
@@ -35,7 +37,9 @@ export function TaskPage() {
   const version = useQuery(`run-version:${versionKey}`, async () =>
     run ? jobs.getJobVersion({ jobName: run.jobName, version: run.jobVersion }) : null,
   );
-  const task = parseSpec(version.data?.version?.spec)?.tasks.find((t) => t.id === taskId);
+  const spec = parseSpec(version.data?.version?.spec);
+  const task = spec?.tasks.find((t) => t.id === taskId);
+  const edges = spec ? graphOf(spec).edges : [];
 
   const attempts = (res.data?.taskRuns ?? [])
     .filter((tr) => baseTaskId(tr.taskId) === taskId && (only === null || instanceIndex(tr.taskId) === only))
@@ -45,15 +49,20 @@ export function TaskPage() {
     );
   const fanOut = task?.fanOut !== undefined || attempts.some((a) => instanceIndex(a.taskId) !== null);
   const summary = summarizeTasks(attempts).get(taskId);
+  const completion = completionOf(taskId, edges, summarizeTasks(res.data?.taskRuns ?? []), run?.status);
+  // A fan-out's total is known only once it has finished (see fanOutFinished).
+  const wholeFanOut = fanOut && only === null;
+  const finished = wholeFanOut ? fanOutFinished(summary, completion) : true;
   const latest = [...latestAttempts(attempts).values()];
   const errors = latest.filter((a) => a.error !== "");
   const starts = attempts.map((a) => ms(a.startedAt)).filter((x) => x !== null);
   const startMs = starts.length > 0 ? Math.min(...starts) : null;
-  const open = summary === undefined || latest.some((a) => a.finishedAt === undefined);
+  const open = !finished || summary === undefined || latest.some((a) => a.finishedAt === undefined);
   const finishes = latest.map((a) => ms(a.finishedAt)).filter((x) => x !== null);
   const finishMs = !open && finishes.length > 0 ? Math.max(...finishes) : null;
   const nowMs = Date.now();
-  const [label, tone] = summaryLabel(summary, fanOut);
+  const [label, tone] = summaryLabel(summary, wholeFanOut, completion);
+  const recorded = summary?.instances.length ?? 0;
 
   return (
     <>
@@ -62,7 +71,7 @@ export function TaskPage() {
       </p>
       <h1>
         Task <span className="mono">{only === null ? taskId : param}</span>{" "}
-        {summary && <Badge label={label} tone={tone} />}
+        {(summary || (wholeFanOut && finished)) && <Badge label={label} tone={tone} />}
       </h1>
       {only !== null && (
         <p>
@@ -79,7 +88,9 @@ export function TaskPage() {
             ["Kind", task ? kindLabel(task.kind) : none],
             ["Function", task?.function ? <span className="mono">{task.function}</span> : none],
             ["Max attempts", task?.retry?.maximumAttempts ? String(task.retry.maximumAttempts) : none],
-            ...(fanOut ? [["Instances", summary ? String(summary.instances) : "0"] as [string, string]] : []),
+            ...(wholeFanOut
+              ? [["Instances", finished ? String(recorded) : `${recorded} so far (total not known yet)`] as [string, string]]
+              : []),
             ["Started", startMs === null ? none : new Date(startMs).toLocaleString()],
             ["Finished", finishMs === null ? none : new Date(finishMs).toLocaleString()],
             ["Duration", startMs === null ? none : formatDuration((finishMs ?? nowMs) - startMs)],
@@ -100,7 +111,9 @@ export function TaskPage() {
 
       <Section title="Attempts">
         {attempts.length === 0 ? (
-          <p className="muted">This task has not started.</p>
+          <p className="muted">
+            {wholeFanOut && finished ? "This fan-out had no items, so no attempts ran." : "This task has not started."}
+          </p>
         ) : (
           <table className="table">
             <thead>
