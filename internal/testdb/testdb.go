@@ -44,12 +44,18 @@ var (
 
 // Main runs the tests and removes the container afterwards.
 func Main(m *testing.M) {
+	os.Exit(Run(m))
+}
+
+// Run is Main for packages with more to clean up: it runs the tests, removes
+// the container and returns the exit code.
+func Run(m *testing.M) int {
 	code := m.Run()
 	if containerID != "" {
 		// Best effort: the container was started with --rm.
 		_ = exec.Command("docker", "stop", "--time", "1", containerID).Run() //nolint:noctx // cleanup after tests
 	}
-	os.Exit(code)
+	return code
 }
 
 // New returns the URL of a new, empty database with every migration applied.

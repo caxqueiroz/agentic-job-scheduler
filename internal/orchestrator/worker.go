@@ -1,0 +1,20 @@
+package orchestrator
+
+import (
+	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+)
+
+// Register adds RunJob and the orchestrator's own activities to r (a worker
+// or a test environment). Task activities run on the jobs' Python workers,
+// not here.
+func Register(r worker.Registry, a *Activities) {
+	r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
+	r.RegisterActivityWithOptions(a.LoadRun, activity.RegisterOptions{Name: ActivityLoadRun})
+	r.RegisterActivityWithOptions(a.IndexRunStarted, activity.RegisterOptions{Name: ActivityRunStarted})
+	r.RegisterActivityWithOptions(a.IndexTaskAttempt, activity.RegisterOptions{Name: ActivityTaskAttempt})
+	r.RegisterActivityWithOptions(a.IndexRunFinished, activity.RegisterOptions{Name: ActivityRunFinished})
+}

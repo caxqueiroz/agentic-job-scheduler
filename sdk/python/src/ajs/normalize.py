@@ -70,6 +70,7 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "tasks": (REPEATED, "TaskSpec"),
         "edges": (REPEATED, "Edge"),
         "version": (SCALAR, ""),
+        "run_timeout": (DURATION, ""),
     },
     "Schedule": {"cron": (SCALAR, ""), "timezone": (SCALAR, "")},
     "TaskSpec": {
@@ -83,6 +84,8 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "idempotency": (MESSAGE, "Idempotency"),
         "outputs": (REPEATED, "TaskOutput"),
         "config": (STRUCT, ""),
+        # A bool: SCALAR drops the default (false) like protojson does.
+        "optional": (SCALAR, ""),
     },
     "InputBinding": {
         "job_input": (MESSAGE, "JobInputRef"),

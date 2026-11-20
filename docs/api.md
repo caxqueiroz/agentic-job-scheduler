@@ -70,7 +70,8 @@ and versions.
 **RunService.** `StartRun` validates the inputs against the version's
 input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on
-the `ajs-orchestrator` task queue with workflow ID `run-<run id>`.
+the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
+[orchestrator.md](orchestrator.md) for what the workflow does).
 `ListRuns` filters by job, statuses and creation time, newest first.
 `GetRun` returns the run with its task attempts. `CancelRun` asks Temporal to
 cancel the workflow.

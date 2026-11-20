@@ -20,6 +20,9 @@ option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv
 //     one of its outputs receives a list of the per-item values, ordered by
 //     item index. An empty list runs the task zero times; dependents still run
 //     and receive an empty list.
+//   - A failed task fails the run unless the task is optional. When an
+//     optional task fails, its downstream tasks are skipped and the run goes
+//     on.
 message JobSpec {
   // Version of this format. The current format is 1.
   uint32 spec_format = 1;
@@ -39,6 +42,10 @@ message JobSpec {
   // JSON of this spec in proto3 JSON form, with version cleared and default
   // values omitted.
   string version = 8;
+  // Maximum wall time of a run, counted from the start of its workflow. When
+  // it passes, running tasks are cancelled and the run fails. Unset means the
+  // orchestrator's default.
+  google.protobuf.Duration run_timeout = 9;
 }
 
 // Schedule runs a job on a cron expression.
@@ -80,6 +87,9 @@ message TaskSpec {
   repeated TaskOutput outputs = 9;
   // Kind-specific settings (for example an approval message or a model name).
   google.protobuf.Struct config = 10;
+  // When true, a failure of this task does not fail the run: the tasks
+  // downstream of it are skipped and the rest of the graph goes on.
+  bool optional = 11;
 }
 
 // InputBinding is the source of one task argument.

@@ -1,0 +1,51 @@
+package orchestrator
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"go.temporal.io/sdk/worker"
+	"go.temporal.io/sdk/workflow"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+)
+
+// replayShapes are the histories that must exist: each graph shape the
+// workflow supports. Record them again with
+//
+//	go test ./internal/orchestrator -run TestDevServer -args -record-histories
+//
+// after a change to RunJob, and keep the old ones in a subdirectory if they
+// describe runs that may still be in flight.
+var replayShapes = []string{
+	"linear", "fan_out_in", "conditional", "retry_then_success", "retry_then_failure",
+	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure",
+}
+
+// TestReplayRecordedHistories replays histories recorded on a real Temporal
+// server. A non-deterministic change to RunJob fails here.
+func TestReplayRecordedHistories(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(historiesDir, "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[string]bool{}
+	for _, f := range files {
+		have[strings.TrimSuffix(filepath.Base(f), ".json")] = true
+	}
+	for _, name := range replayShapes {
+		if !have[name] {
+			t.Errorf("missing recorded history %s.json", name)
+		}
+	}
+	for _, f := range files {
+		t.Run(filepath.Base(f), func(t *testing.T) {
+			r := worker.NewWorkflowReplayer()
+			r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
+			if err := r.ReplayWorkflowHistoryFromJSONFile(quietLogger(), f); err != nil {
+				t.Fatalf("replay: %v", err)
+			}
+		})
+	}
+}
