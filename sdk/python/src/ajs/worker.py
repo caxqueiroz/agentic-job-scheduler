@@ -235,13 +235,17 @@ async def run_task(
         ctx.logger.exception("task failed")
         raise ApplicationError(runtime.error_message(exc), type=type(exc).__name__) from exc
     finally:
-        if beater is not None:
-            beater.cancel()
-        runtime.reset_current(token)
-        if shipper is not None:
-            ident = ctx.log_identity
-            await asyncio.to_thread(shipper.flush, ident, log_flush_timeout)
-            shipper.finish(ident)
+        # Flush while the heartbeats go on: a slow or unavailable log API
+        # must not make a finished task miss its heartbeat timeout.
+        try:
+            if shipper is not None:
+                ident = ctx.log_identity
+                await asyncio.to_thread(shipper.flush, ident, log_flush_timeout)
+                shipper.finish(ident)
+        finally:
+            if beater is not None:
+                beater.cancel()
+            runtime.reset_current(token)
 
 
 def make_activity(name: str, fn: TaskFunction, cfg: Config, shipper: LogShipper | None) -> Activity:

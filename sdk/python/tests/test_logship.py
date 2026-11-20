@@ -1,3 +1,4 @@
+import email.message
 import io
 import json
 import logging
@@ -107,6 +108,39 @@ def test_sustained_failure_is_bounded() -> None:
     assert time.monotonic() - start < 0.5
     assert unsent >= 1000 - 1
     assert t.calls >= 1
+
+
+def test_sustained_failure_across_many_attempts_is_bounded() -> None:
+    # A long outage while thousands of tasks run and end: neither lines nor
+    # the bookkeeping per task attempt grow without limit.
+    t = FakeTransport(failing=True)
+    s = shipper(t, max_lines=100, max_finished=20)
+    attempts = 3000
+    for i in range(attempts):
+        ident = LogIdentity("run-1", f"task-{i}", None, 1)
+        s.emit(ident, "info", "first")
+        s.emit(ident, "info", "second")
+        s.finish(ident)
+        # At most max_finished ended attempts, plus one batch in flight.
+        assert s.tracked() <= 22, (i, s.tracked())
+    assert s.pending() <= 100 + 2
+    assert s.dropped_total >= 2 * attempts - 2 * 22
+    assert s.close(0.1) >= 2 * attempts - 2
+
+
+def test_ended_attempts_keep_their_lines_while_under_the_limit() -> None:
+    t = FakeTransport(failing=True)
+    s = shipper(t, max_finished=5)
+    idents = [LogIdentity("run-1", f"task-{i}", None, 1) for i in range(5)]
+    for ident in idents:
+        s.emit(ident, "info", "kept")
+        s.finish(ident)
+    t.failing = False
+    for ident in idents:
+        assert s.flush(ident, 2)
+        assert [line.message for line in t.lines(ident)] == ["kept"]
+    assert s.tracked() == 0
+    s.close(1)
 
 
 def test_recovers_after_failures_and_reports_drops() -> None:
@@ -286,7 +320,8 @@ def test_api_transport_request() -> None:
 def test_api_errors(status: int, permanent: bool) -> None:
     def opener(req: urllib.request.Request, timeout: float) -> FakeResponse:
         body = io.BytesIO(b'{"code": "x", "message": "nope"}')
-        raise urllib.error.HTTPError(req.full_url, status, "err", {}, body)  # type: ignore[arg-type]
+        headers = email.message.Message()
+        raise urllib.error.HTTPError(req.full_url, status, "err", headers, body)
 
     with pytest.raises(APIError) as info:
         Client("http://api.test", "t", opener=opener).get_task_queue("daily")

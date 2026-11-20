@@ -130,7 +130,9 @@ ajs worker my_jobs.daily
   `ajs.current_task().logger` or any other logger) is stored with the task
   attempt through the API (`RunService/ListTaskLogs` reads it). Lines are
   sent in batches from a bounded buffer (10 000 lines, 8 MiB; the oldest are
-  dropped first and a "dropped N log lines" line takes their place). A task
+  dropped first and a "dropped N log lines" line takes their place; at most
+  1 000 ended task attempts keep unsent lines). Heartbeats go on while a
+  task waits for its lines. A task
   waits at most `AJS_LOG_FLUSH_TIMEOUT` (default 2 s) for its lines when it
   ends, and the worker at most 5 s at shutdown. Logging never fails a task.
   Do not log secrets.

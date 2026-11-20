@@ -7,6 +7,10 @@ is bounded:
 - the queue holds at most ``max_lines`` lines and ``max_bytes`` bytes; when
   it is full, the oldest lines are dropped and a "dropped N log lines" line
   is sent in their place;
+- at most ``max_finished`` ended task attempts keep unsent lines; beyond
+  that, the oldest one's lines are dropped. An ended attempt whose lines
+  were all dropped is forgotten (its drop count stays in ``dropped_total``),
+  so a long API outage never grows the shipper's bookkeeping;
 - each request has a timeout, and a failed request is retried with capped
   exponential backoff;
 - at the end of a task the worker waits a bounded time for that task's
@@ -116,6 +120,7 @@ class LogShipper:
         interval: float = 1.0,
         initial_backoff: float = 1.0,
         max_backoff: float = 30.0,
+        max_finished: int = 1000,
         logger: logging.Logger | None = None,
     ) -> None:
         self._transport = transport
@@ -126,6 +131,7 @@ class LogShipper:
         self.interval = interval
         self.initial_backoff = initial_backoff
         self.max_backoff = max_backoff
+        self.max_finished = max_finished
         self._logger = logger or logging.getLogger("ajs.worker")
 
         self._cond = threading.Condition()
@@ -133,7 +139,8 @@ class LogShipper:
         self._next_seq: dict[LogIdentity, int] = {}
         self._dropped: dict[LogIdentity, int] = {}
         self._inflight: dict[LogIdentity, int] = {}
-        self._finished: set[LogIdentity] = set()
+        #: Ended attempts with unsent lines, oldest first.
+        self._finished: dict[LogIdentity, None] = {}
         self._lines = 0
         self._bytes = 0
         self._order = 0
@@ -187,8 +194,17 @@ class LogShipper:
     def finish(self, ident: LogIdentity) -> None:
         """Forget ``ident`` once its lines are sent (its task has ended)."""
         with self._cond:
-            self._finished.add(ident)
+            self._finished[ident] = None
             self._forget_if_done(ident)
+            while len(self._finished) > self.max_finished:
+                if not self._evict_oldest_finished():
+                    break
+
+    def tracked(self) -> int:
+        """Task attempts the shipper keeps any state for."""
+        with self._cond:
+            keys = set(self._queues) | set(self._next_seq) | set(self._dropped)
+            return len(keys | set(self._inflight) | set(self._finished))
 
     def pending(self, ident: LogIdentity | None = None) -> int:
         """Lines not sent yet, for one task attempt or in total."""
@@ -348,9 +364,40 @@ class LogShipper:
         if item.reports_dropped:
             # A requeued "dropped N" line: report its N again later.
             self._dropped[ident] = self._dropped.get(ident, 0) + item.reports_dropped
+        else:
+            self._dropped[ident] = self._dropped.get(ident, 0) + 1
+            self.dropped_total += 1
+        self._forget_if_lost(ident)
+
+    def _forget_if_lost(self, ident: LogIdentity) -> None:
+        """Forget an ended attempt none of whose lines are left to send.
+
+        Its "dropped N" line is not sent; N stays in ``dropped_total``.
+        """
+        if ident not in self._finished or self._inflight.get(ident):
             return
-        self._dropped[ident] = self._dropped.get(ident, 0) + 1
-        self.dropped_total += 1
+        if not self._queues.get(ident):
+            self._forget(ident)
+
+    def _evict_oldest_finished(self) -> bool:
+        """Drop the unsent lines of the oldest ended attempt not in flight."""
+        for ident in self._finished:
+            if self._inflight.get(ident):
+                continue
+            for item in self._queues.pop(ident, deque()):
+                self._lines -= 1
+                self._bytes -= item.size
+                if not item.reports_dropped:
+                    self.dropped_total += 1
+            self._forget(ident)
+            return True
+        return False
+
+    def _forget(self, ident: LogIdentity) -> None:
+        self._finished.pop(ident, None)
+        self._next_seq.pop(ident, None)
+        self._dropped.pop(ident, None)
+        self._queues.pop(ident, None)
 
     def _oldest_ident(self) -> LogIdentity | None:
         best = None
@@ -378,9 +425,7 @@ class LogShipper:
 
     def _forget_if_done(self, ident: LogIdentity) -> None:
         if ident in self._finished and self._pending(ident) == 0:
-            self._finished.discard(ident)
-            self._next_seq.pop(ident, None)
-            self._dropped.pop(ident, None)
+            self._forget(ident)
 
     def _warn(self, message: str, error: BaseException, items: list[_Queued]) -> None:
         """Log a shipping problem, at most every 30 seconds, without content."""

@@ -161,6 +161,45 @@ def test_shared_function_heartbeats_per_invocation() -> None:
     assert slow <= 3, slow
 
 
+class StalledTransport:
+    """A log API that never answers in time."""
+
+    def append(self, ident: LogIdentity, lines: Sequence[LogLine]) -> None:
+        time.sleep(0.5)
+        raise APIError("timed out")
+
+
+def test_heartbeats_continue_while_logs_flush() -> None:
+    # A task that succeeds quickly, a 0.3 s heartbeat timeout and a log API
+    # that never answers: the 1 s log flush must not starve the heartbeats.
+    shipper = LogShipper(StalledTransport(), interval=0.01, initial_backoff=0.05)
+    shipper.start()
+    router = TaskLogRouter(shipper)
+    root = logging.getLogger()
+    root.addHandler(router)
+    old_level = root.level
+    root.setLevel(logging.INFO)
+
+    def quick() -> dict[str, str]:
+        ajs.current_task().logger.info("done")
+        return {"ok": "yes"}
+
+    try:
+        env, beats = env_with(0.3)
+        cfg = dataclasses.replace(CFG, log_flush_timeout=1.0)
+        act = worker.make_activity("tests:t", quick, cfg, shipper)
+        start = time.monotonic()
+        assert asyncio.run(env.run(act, payload())) == {"ok": "yes"}
+        elapsed = time.monotonic() - start
+    finally:
+        root.removeHandler(router)
+        root.setLevel(old_level)
+        shipper.close(0.1)
+    assert elapsed >= 0.9, elapsed  # it did wait for the flush
+    # A heartbeat at least every 75 ms throughout the wait.
+    assert len(beats) >= 0.9 / 0.075 - 2, len(beats)
+
+
 def test_task_context() -> None:
     seen: dict[str, Any] = {}
 
