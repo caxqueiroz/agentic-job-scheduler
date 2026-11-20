@@ -76,6 +76,36 @@ lint-python:
 lint-ui:
 	cd $(UIDIR) && npm run lint
 
+## ---- dependency vulnerability checks ---------------------------------------
+# Each check exits non-zero on a finding, so CI fails the PR. The *_DIR variables
+# let scripts/vuln-selftest.sh point a check at a synthetic project.
+GO_DIR         ?= .
+UI_DIR         ?= $(UIDIR)
+PY_DIR         ?= $(PYDIR)
+PIP_AUDIT      := pip-audit==2.10.1
+VULN_TMP       ?= $(or $(RUNNER_TEMP),$(TMPDIR),/tmp)
+
+.PHONY: vuln
+vuln: vuln-go vuln-ui vuln-python ## Check Go, UI and Python dependencies for known vulnerabilities
+
+.PHONY: vuln-go
+vuln-go: ## govulncheck (pinned in tools/go.mod) on reachable Go code
+	$(GOTOOL) govulncheck -C $(GO_DIR) ./...
+
+.PHONY: vuln-ui
+vuln-ui: ## npm audit of the UI's runtime dependencies (high or critical fails)
+	cd $(UI_DIR) && npm audit --omit=dev --audit-level=high
+
+.PHONY: vuln-python
+vuln-python: ## pip-audit of the SDK's locked runtime dependencies (any finding fails)
+	@req="$$(mktemp "$(VULN_TMP)/ajs-req.XXXXXX")"; trap 'rm -f "$$req"' EXIT; \
+	cd $(PY_DIR) && uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$$req" > /dev/null && \
+	uvx $(PIP_AUDIT) --strict --disable-pip --no-deps -r "$$req"
+
+.PHONY: vuln-selftest
+vuln-selftest: ## Prove each vuln-* check fails on a synthetic vulnerable project
+	bash scripts/vuln-selftest.sh
+
 ## ---- database ---------------------------------------------------------------
 
 .PHONY: migrate-up
