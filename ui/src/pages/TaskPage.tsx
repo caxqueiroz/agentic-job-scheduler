@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { Badge, ErrorBox, Facts, Loading, NotReported, Section } from "../components";
 import { durationBetween, formatDuration, formatTime, none } from "../format";
+import { redactText } from "../redact";
 import { useClients } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
 import {
@@ -103,7 +104,7 @@ export function TaskPage() {
           {errors.map((a) => (
             <div key={a.taskId}>
               {fanOut && <p className="mono">{a.taskId}</p>}
-              <pre className="json error-text">{a.error}</pre>
+              <pre className="json error-text">{redactText(a.error)}</pre>
             </div>
           ))}
         </Section>
@@ -142,11 +143,19 @@ export function TaskPage() {
                     <td data-label="Attempt">#{a.attempt}</td>
                     <td data-label="Status">
                       <Badge label={label} tone={tone} />
+                      {a.reusedFromRunId && (
+                        <>
+                          {" "}
+                          <Link to={`/runs/${a.reusedFromRunId}`} title="Outputs reused from the retried run">
+                            <Badge label="reused" tone="info" />
+                          </Link>
+                        </>
+                      )}
                     </td>
                     <td data-label="Started">{formatTime(a.startedAt)}</td>
                     <td data-label="Finished">{formatTime(a.finishedAt)}</td>
                     <td data-label="Duration">{durationBetween(a.startedAt, a.finishedAt, nowMs)}</td>
-                    <td data-label="Error">{a.error || none}</td>
+                    <td data-label="Error">{a.error ? redactText(a.error) : none}</td>
                   </tr>
                 );
               })}
@@ -163,9 +172,30 @@ export function TaskPage() {
           <NotReported />
         </Section>
       </div>
-      <Section title="Logs">
-        <NotReported />
+      <Section title="Logs" id="logs">
+        <TaskLogs runId={id} taskId={taskId} item={only} />
       </Section>
     </>
+  );
+}
+
+// TaskLogs shows the stored log lines of a task (or one fan-out instance),
+// oldest first, with secrets in them redacted.
+function TaskLogs({ runId, taskId, item }: { runId: string; taskId: string; item: number | null }) {
+  const { runs } = useClients();
+  const res = useQuery(`logs:${runId}:${taskId}:${item ?? ""}`, () =>
+    runs.listTaskLogs({ runId, taskId, itemIndex: item ?? undefined, pageSize: 500 }),
+  );
+  const logs = res.data?.logs ?? [];
+  if (res.error) {
+    return <ErrorBox message={res.error} />;
+  }
+  if (logs.length === 0) {
+    return <p className="muted">{res.loading ? "Loading…" : "No log lines were stored for this task."}</p>;
+  }
+  return (
+    <pre className="logs" aria-label="Task logs">
+      {logs.map((l) => `${l.taskRowId}#${l.attempt} ${redactText(l.line?.message ?? "")}`).join("\n")}
+    </pre>
   );
 }

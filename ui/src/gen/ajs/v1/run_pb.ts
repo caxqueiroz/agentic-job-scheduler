@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/run.proto.
  */
 export const file_ajs_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEivAIKCEFwcHJvdmFsEg8KB3Rhc2tfaWQYASABKAkSJgoGc3RhdHVzGAIgASgOMhYuYWpzLnYxLkFwcHJvdmFsU3RhdHVzEg8KB21lc3NhZ2UYAyABKAkSMAoMcmVxdWVzdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpvbl90aW1lb3V0GAYgASgJEhIKCmRlY2lkZWRfYnkYByABKAkSGwoTZGVjaWRlZF9ieV90b2tlbl9pZBgIIAEoCRIuCgpkZWNpZGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdjb21tZW50GAogASgJIkIKDkFwcHJvdmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg8KB2NvbW1lbnQYAyABKAkiJQoPQXBwcm92ZVJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkiQQoNUmVqZWN0UmVxdWVzdBIOCgZydW5faWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIPCgdjb21tZW50GAMgASgJIiQKDlJlamVjdFJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkicAoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgDEhUKDW91dHB1dF90b2tlbnMYAiABKAMSEQoJY29zdF9wdXNkGAMgASgDEhAKCGNvc3RfdXNkGAQgASgJEhUKDWNvc3RfY29tcGxldGUYBSABKAgilwMKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciK/AgoHVGFza1J1bhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKAUSJQoGc3RhdHVzGAMgASgOMhUuYWpzLnYxLlRhc2tSdW5TdGF0dXMSLgoKc3RhcnRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAYgASgJEigKB291dHB1dHMYByABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhIKCmVycm9yX3R5cGUYCCABKAkSHAoFdXNhZ2UYCSABKAsyDS5hanMudjEuVXNhZ2USDQoFbW9kZWwYCiABKAkSEAoIcHJvdmlkZXIYCyABKAkiggEKD1N0YXJ0UnVuUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEicKBmlucHV0cxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSIwoHdHJpZ2dlchgEIAEoDjISLmFqcy52MS5SdW5UcmlnZ2VyIiwKEFN0YXJ0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biL8AQoPTGlzdFJ1bnNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEiMKCHN0YXR1c2VzGAIgAygOMhEuYWpzLnYxLlJ1blN0YXR1cxIxCg1jcmVhdGVkX2FmdGVyGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5jcmVhdGVkX2JlZm9yZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAkSJAoIdHJpZ2dlcnMYByADKA4yEi5hanMudjEuUnVuVHJpZ2dlciJGChBMaXN0UnVuc1Jlc3BvbnNlEhkKBHJ1bnMYASADKAsyCy5hanMudjEuUnVuEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIfCg1HZXRSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSKRAQoOR2V0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1bhIiCgl0YXNrX3J1bnMYAiADKAsyDy5hanMudjEuVGFza1J1bhIcCgV1c2FnZRgDIAEoCzINLmFqcy52MS5Vc2FnZRIjCglhcHByb3ZhbHMYBCADKAsyEC5hanMudjEuQXBwcm92YWwiIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biJyCgdMb2dMaW5lEgsKA3NlcRgBIAEoAxIoCgR0aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIfCgVsZXZlbBgDIAEoDjIQLmFqcy52MS5Mb2dMZXZlbBIPCgdtZXNzYWdlGAQgASgJIocBCgdUYXNrTG9nEg8KB3Rhc2tfaWQYASABKAkSFwoKaXRlbV9pbmRleBgCIAEoBUgAiAEBEg8KB2F0dGVtcHQYAyABKAUSEwoLdGFza19yb3dfaWQYBCABKAkSHQoEbGluZRgFIAEoCzIPLmFqcy52MS5Mb2dMaW5lQg0KC19pdGVtX2luZGV4IpYBChNMaXN0VGFza0xvZ3NSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIPCgdhdHRlbXB0GAQgASgFEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg0KC19pdGVtX2luZGV4Ik4KFExpc3RUYXNrTG9nc1Jlc3BvbnNlEh0KBGxvZ3MYASADKAsyDy5hanMudjEuVGFza0xvZxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqyAEKDkFwcHJvdmFsU3RhdHVzEh8KG0FQUFJPVkFMX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF0FQUFJPVkFMX1NUQVRVU19XQUlUSU5HEAESHAoYQVBQUk9WQUxfU1RBVFVTX0FQUFJPVkVEEAISHAoYQVBQUk9WQUxfU1RBVFVTX1JFSkVDVEVEEAMSHQoZQVBQUk9WQUxfU1RBVFVTX1RJTUVEX09VVBAEEh0KGUFQUFJPVkFMX1NUQVRVU19DQU5DRUxMRUQQBSq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBiqgAQoKUnVuVHJpZ2dlchIbChdSVU5fVFJJR0dFUl9VTlNQRUNJRklFRBAAEhYKElJVTl9UUklHR0VSX01BTlVBTBABEhgKFFJVTl9UUklHR0VSX1NDSEVEVUxFEAISFwoTUlVOX1RSSUdHRVJfV0VCSE9PSxADEhUKEVJVTl9UUklHR0VSX0FHRU5UEAQSEwoPUlVOX1RSSUdHRVJfQVBJEAUq/gEKDVRhc2tSdW5TdGF0dXMSHwobVEFTS19SVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19SVU5fU1RBVFVTX1BFTkRJTkcQARIbChdUQVNLX1JVTl9TVEFUVVNfUlVOTklORxACEh0KGVRBU0tfUlVOX1NUQVRVU19TVUNDRUVERUQQAxIaChZUQVNLX1JVTl9TVEFUVVNfRkFJTEVEEAQSHQoZVEFTS19SVU5fU1RBVFVTX0NBTkNFTExFRBAFEhsKF1RBU0tfUlVOX1NUQVRVU19TS0lQUEVEEAYSGwoXVEFTS19SVU5fU1RBVFVTX1dBSVRJTkcQByp3CghMb2dMZXZlbBIZChVMT0dfTEVWRUxfVU5TUEVDSUZJRUQQABITCg9MT0dfTEVWRUxfREVCVUcQARISCg5MT0dfTEVWRUxfSU5GTxACEhIKDkxPR19MRVZFTF9XQVJOEAMSEwoPTE9HX0xFVkVMX0VSUk9SEAQy0wMKClJ1blNlcnZpY2USPwoIU3RhcnRSdW4SFy5hanMudjEuU3RhcnRSdW5SZXF1ZXN0GhguYWpzLnYxLlN0YXJ0UnVuUmVzcG9uc2UiABI/CghMaXN0UnVucxIXLmFqcy52MS5MaXN0UnVuc1JlcXVlc3QaGC5hanMudjEuTGlzdFJ1bnNSZXNwb25zZSIAEjkKBkdldFJ1bhIVLmFqcy52MS5HZXRSdW5SZXF1ZXN0GhYuYWpzLnYxLkdldFJ1blJlc3BvbnNlIgASQgoJQ2FuY2VsUnVuEhguYWpzLnYxLkNhbmNlbFJ1blJlcXVlc3QaGS5hanMudjEuQ2FuY2VsUnVuUmVzcG9uc2UiABJLCgxMaXN0VGFza0xvZ3MSGy5hanMudjEuTGlzdFRhc2tMb2dzUmVxdWVzdBocLmFqcy52MS5MaXN0VGFza0xvZ3NSZXNwb25zZSIAEjwKB0FwcHJvdmUSFi5hanMudjEuQXBwcm92ZVJlcXVlc3QaFy5hanMudjEuQXBwcm92ZVJlc3BvbnNlIgASOQoGUmVqZWN0EhUuYWpzLnYxLlJlamVjdFJlcXVlc3QaFi5hanMudjEuUmVqZWN0UmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEivAIKCEFwcHJvdmFsEg8KB3Rhc2tfaWQYASABKAkSJgoGc3RhdHVzGAIgASgOMhYuYWpzLnYxLkFwcHJvdmFsU3RhdHVzEg8KB21lc3NhZ2UYAyABKAkSMAoMcmVxdWVzdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpvbl90aW1lb3V0GAYgASgJEhIKCmRlY2lkZWRfYnkYByABKAkSGwoTZGVjaWRlZF9ieV90b2tlbl9pZBgIIAEoCRIuCgpkZWNpZGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdjb21tZW50GAogASgJIkIKDkFwcHJvdmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg8KB2NvbW1lbnQYAyABKAkiJQoPQXBwcm92ZVJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkiQQoNUmVqZWN0UmVxdWVzdBIOCgZydW5faWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIPCgdjb21tZW50GAMgASgJIiQKDlJlamVjdFJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkicAoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgDEhUKDW91dHB1dF90b2tlbnMYAiABKAMSEQoJY29zdF9wdXNkGAMgASgDEhAKCGNvc3RfdXNkGAQgASgJEhUKDWNvc3RfY29tcGxldGUYBSABKAgizAMKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlchIXCg9yZXRyeV9vZl9ydW5faWQYDSABKAkSGgoScmV0cnlfZnJvbV90YXNrX2lkGA4gASgJItsCCgdUYXNrUnVuEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoBRIlCgZzdGF0dXMYAyABKA4yFS5hanMudjEuVGFza1J1blN0YXR1cxIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYBiABKAkSKAoHb3V0cHV0cxgHIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEgoKZXJyb3JfdHlwZRgIIAEoCRIcCgV1c2FnZRgJIAEoCzINLmFqcy52MS5Vc2FnZRINCgVtb2RlbBgKIAEoCRIQCghwcm92aWRlchgLIAEoCRIaChJyZXVzZWRfZnJvbV9ydW5faWQYDCABKAkiggEKD1N0YXJ0UnVuUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEicKBmlucHV0cxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSIwoHdHJpZ2dlchgEIAEoDjISLmFqcy52MS5SdW5UcmlnZ2VyIiwKEFN0YXJ0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biL8AQoPTGlzdFJ1bnNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEiMKCHN0YXR1c2VzGAIgAygOMhEuYWpzLnYxLlJ1blN0YXR1cxIxCg1jcmVhdGVkX2FmdGVyGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5jcmVhdGVkX2JlZm9yZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAkSJAoIdHJpZ2dlcnMYByADKA4yEi5hanMudjEuUnVuVHJpZ2dlciJGChBMaXN0UnVuc1Jlc3BvbnNlEhkKBHJ1bnMYASADKAsyCy5hanMudjEuUnVuEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIfCg1HZXRSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSKRAQoOR2V0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1bhIiCgl0YXNrX3J1bnMYAiADKAsyDy5hanMudjEuVGFza1J1bhIcCgV1c2FnZRgDIAEoCzINLmFqcy52MS5Vc2FnZRIjCglhcHByb3ZhbHMYBCADKAsyEC5hanMudjEuQXBwcm92YWwiIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biJyCgdMb2dMaW5lEgsKA3NlcRgBIAEoAxIoCgR0aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIfCgVsZXZlbBgDIAEoDjIQLmFqcy52MS5Mb2dMZXZlbBIPCgdtZXNzYWdlGAQgASgJIocBCgdUYXNrTG9nEg8KB3Rhc2tfaWQYASABKAkSFwoKaXRlbV9pbmRleBgCIAEoBUgAiAEBEg8KB2F0dGVtcHQYAyABKAUSEwoLdGFza19yb3dfaWQYBCABKAkSHQoEbGluZRgFIAEoCzIPLmFqcy52MS5Mb2dMaW5lQg0KC19pdGVtX2luZGV4IpYBChNMaXN0VGFza0xvZ3NSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIPCgdhdHRlbXB0GAQgASgFEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg0KC19pdGVtX2luZGV4Ik4KFExpc3RUYXNrTG9nc1Jlc3BvbnNlEh0KBGxvZ3MYASADKAsyDy5hanMudjEuVGFza0xvZxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki0AIKFUZhaWxlZFRhc2tFeHBsYW5hdGlvbhITCgt0YXNrX3Jvd19pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIQCghhdHRlbXB0cxgEIAEoBRINCgVlcnJvchgFIAEoCRISCgplcnJvcl90eXBlGAYgASgJEiwKDmNsYXNzaWZpY2F0aW9uGAcgASgOMhQuYWpzLnYxLkZhaWx1cmVDbGFzcxIXCg9zdWdnZXN0ZWRfc3RlcHMYCCADKAkSIAoHaGlzdG9yeRgJIAMoCzIPLmFqcy52MS5UYXNrUnVuEiIKCWxhc3RfbG9ncxgKIAMoCzIPLmFqcy52MS5Mb2dMaW5lEicKBmlucHV0cxgLIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RCDQoLX2l0ZW1faW5kZXgizgMKEkZhaWx1cmVFeHBsYW5hdGlvbhIOCgZydW5faWQYASABKAkSEAoIam9iX25hbWUYAiABKAkSEwoLam9iX3ZlcnNpb24YAyABKAUSIQoGc3RhdHVzGAQgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIPCgdzdW1tYXJ5GAUgASgJEiwKDmNsYXNzaWZpY2F0aW9uGAYgASgOMhQuYWpzLnYxLkZhaWx1cmVDbGFzcxIXCg9zdWdnZXN0ZWRfc3RlcHMYByADKAkSEQoJcnVuX2Vycm9yGAggASgJEjIKC2ZhaWxlZF90YXNrGAkgASgLMh0uYWpzLnYxLkZhaWxlZFRhc2tFeHBsYW5hdGlvbhIMCgRwYXRoGAogAygJEjkKEm90aGVyX2ZhaWxlZF90YXNrcxgLIAMoCzIdLmFqcy52MS5GYWlsZWRUYXNrRXhwbGFuYXRpb24SKwoKcnVuX2lucHV0cxgMIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLbGxtX3N1bW1hcnkYDSABKAkSNAoSbGxtX3N1bW1hcnlfc3RhdHVzGA4gASgOMhguYWpzLnYxLkxsbVN1bW1hcnlTdGF0dXMiRAoVRXhwbGFpbkZhaWx1cmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIbChNpbmNsdWRlX2xsbV9zdW1tYXJ5GAIgASgIIkkKFkV4cGxhaW5GYWlsdXJlUmVzcG9uc2USLwoLZXhwbGFuYXRpb24YASABKAsyGi5hanMudjEuRmFpbHVyZUV4cGxhbmF0aW9uIlwKD1JldHJ5UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkSFAoMZnJvbV90YXNrX2lkGAIgASgJEiMKB3RyaWdnZXIYAyABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBSZXRyeVJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4qyAEKDkFwcHJvdmFsU3RhdHVzEh8KG0FQUFJPVkFMX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF0FQUFJPVkFMX1NUQVRVU19XQUlUSU5HEAESHAoYQVBQUk9WQUxfU1RBVFVTX0FQUFJPVkVEEAISHAoYQVBQUk9WQUxfU1RBVFVTX1JFSkVDVEVEEAMSHQoZQVBQUk9WQUxfU1RBVFVTX1RJTUVEX09VVBAEEh0KGUFQUFJPVkFMX1NUQVRVU19DQU5DRUxMRUQQBSq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBiqgAQoKUnVuVHJpZ2dlchIbChdSVU5fVFJJR0dFUl9VTlNQRUNJRklFRBAAEhYKElJVTl9UUklHR0VSX01BTlVBTBABEhgKFFJVTl9UUklHR0VSX1NDSEVEVUxFEAISFwoTUlVOX1RSSUdHRVJfV0VCSE9PSxADEhUKEVJVTl9UUklHR0VSX0FHRU5UEAQSEwoPUlVOX1RSSUdHRVJfQVBJEAUq/gEKDVRhc2tSdW5TdGF0dXMSHwobVEFTS19SVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19SVU5fU1RBVFVTX1BFTkRJTkcQARIbChdUQVNLX1JVTl9TVEFUVVNfUlVOTklORxACEh0KGVRBU0tfUlVOX1NUQVRVU19TVUNDRUVERUQQAxIaChZUQVNLX1JVTl9TVEFUVVNfRkFJTEVEEAQSHQoZVEFTS19SVU5fU1RBVFVTX0NBTkNFTExFRBAFEhsKF1RBU0tfUlVOX1NUQVRVU19TS0lQUEVEEAYSGwoXVEFTS19SVU5fU1RBVFVTX1dBSVRJTkcQByp3CghMb2dMZXZlbBIZChVMT0dfTEVWRUxfVU5TUEVDSUZJRUQQABITCg9MT0dfTEVWRUxfREVCVUcQARISCg5MT0dfTEVWRUxfSU5GTxACEhIKDkxPR19MRVZFTF9XQVJOEAMSEwoPTE9HX0xFVkVMX0VSUk9SEAQqhgIKDEZhaWx1cmVDbGFzcxIdChlGQUlMVVJFX0NMQVNTX1VOU1BFQ0lGSUVEEAASGQoVRkFJTFVSRV9DTEFTU19USU1FT1VUEAESHAoYRkFJTFVSRV9DTEFTU19SQVRFX0xJTUlUEAISHAoYRkFJTFVSRV9DTEFTU19UT09MX0VSUk9SEAMSHwobRkFJTFVSRV9DTEFTU19NT0RFTF9SRUZVU0FMEAQSIAocRkFJTFVSRV9DTEFTU19JTlZBTElEX09VVFBVVBAFEiAKHEZBSUxVUkVfQ0xBU1NfQ09ERV9FWENFUFRJT04QBhIbChdGQUlMVVJFX0NMQVNTX0NBTkNFTExFRBAHKpYBChBMbG1TdW1tYXJ5U3RhdHVzEiIKHkxMTV9TVU1NQVJZX1NUQVRVU19VTlNQRUNJRklFRBAAEh8KG0xMTV9TVU1NQVJZX1NUQVRVU19ESVNBQkxFRBABEhkKFUxMTV9TVU1NQVJZX1NUQVRVU19PSxACEiIKHkxMTV9TVU1NQVJZX1NUQVRVU19VTkFWQUlMQUJMRRADMucECgpSdW5TZXJ2aWNlEj8KCFN0YXJ0UnVuEhcuYWpzLnYxLlN0YXJ0UnVuUmVxdWVzdBoYLmFqcy52MS5TdGFydFJ1blJlc3BvbnNlIgASPwoITGlzdFJ1bnMSFy5hanMudjEuTGlzdFJ1bnNSZXF1ZXN0GhguYWpzLnYxLkxpc3RSdW5zUmVzcG9uc2UiABI5CgZHZXRSdW4SFS5hanMudjEuR2V0UnVuUmVxdWVzdBoWLmFqcy52MS5HZXRSdW5SZXNwb25zZSIAEkIKCUNhbmNlbFJ1bhIYLmFqcy52MS5DYW5jZWxSdW5SZXF1ZXN0GhkuYWpzLnYxLkNhbmNlbFJ1blJlc3BvbnNlIgASSwoMTGlzdFRhc2tMb2dzEhsuYWpzLnYxLkxpc3RUYXNrTG9nc1JlcXVlc3QaHC5hanMudjEuTGlzdFRhc2tMb2dzUmVzcG9uc2UiABI8CgdBcHByb3ZlEhYuYWpzLnYxLkFwcHJvdmVSZXF1ZXN0GhcuYWpzLnYxLkFwcHJvdmVSZXNwb25zZSIAEjkKBlJlamVjdBIVLmFqcy52MS5SZWplY3RSZXF1ZXN0GhYuYWpzLnYxLlJlamVjdFJlc3BvbnNlIgASUQoORXhwbGFpbkZhaWx1cmUSHS5hanMudjEuRXhwbGFpbkZhaWx1cmVSZXF1ZXN0Gh4uYWpzLnYxLkV4cGxhaW5GYWlsdXJlUmVzcG9uc2UiABI/CghSZXRyeVJ1bhIXLmFqcy52MS5SZXRyeVJ1blJlcXVlc3QaGC5hanMudjEuUmV0cnlSdW5SZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Approval is the approval step of an approval task.
@@ -286,6 +286,20 @@ export type Run = Message<"ajs.v1.Run"> & {
    * @generated from field: ajs.v1.RunTrigger trigger = 12;
    */
   trigger: RunTrigger;
+
+  /**
+   * Set on a run started by RetryRun: the run it retries.
+   *
+   * @generated from field: string retry_of_run_id = 13;
+   */
+  retryOfRunId: string;
+
+  /**
+   * Set when the retry started from a task: that task's id.
+   *
+   * @generated from field: string retry_from_task_id = 14;
+   */
+  retryFromTaskId: string;
 };
 
 /**
@@ -363,6 +377,14 @@ export type TaskRun = Message<"ajs.v1.TaskRun"> & {
    * @generated from field: string provider = 11;
    */
   provider: string;
+
+  /**
+   * Set when the attempt did not run: its outputs were reused from this
+   * run (a retry from a later task).
+   *
+   * @generated from field: string reused_from_run_id = 12;
+   */
+  reusedFromRunId: string;
 };
 
 /**
@@ -751,6 +773,280 @@ export const ListTaskLogsResponseSchema: GenMessage<ListTaskLogsResponse> = /*@_
   messageDesc(file_ajs_v1_run, 19);
 
 /**
+ * FailedTaskExplanation explains one failed task (or fan-out item).
+ *
+ * @generated from message ajs.v1.FailedTaskExplanation
+ */
+export type FailedTaskExplanation = Message<"ajs.v1.FailedTaskExplanation"> & {
+  /**
+   * The task as the run index names it: "<task_id>[<item_index>]" for a
+   * fan-out item, else the task id.
+   *
+   * @generated from field: string task_row_id = 1;
+   */
+  taskRowId: string;
+
+  /**
+   * The task id in the job spec.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * The fan-out item, unset for a task that does not fan out.
+   *
+   * @generated from field: optional int32 item_index = 3;
+   */
+  itemIndex?: number | undefined;
+
+  /**
+   * @generated from field: int32 attempts = 4;
+   */
+  attempts: number;
+
+  /**
+   * The last attempt's error, with secrets redacted.
+   *
+   * @generated from field: string error = 5;
+   */
+  error: string;
+
+  /**
+   * @generated from field: string error_type = 6;
+   */
+  errorType: string;
+
+  /**
+   * @generated from field: ajs.v1.FailureClass classification = 7;
+   */
+  classification: FailureClass;
+
+  /**
+   * @generated from field: repeated string suggested_steps = 8;
+   */
+  suggestedSteps: string[];
+
+  /**
+   * Every attempt, oldest first. Errors are redacted.
+   *
+   * @generated from field: repeated ajs.v1.TaskRun history = 9;
+   */
+  history: TaskRun[];
+
+  /**
+   * The last log lines of the last attempt, oldest first, redacted.
+   *
+   * @generated from field: repeated ajs.v1.LogLine last_logs = 10;
+   */
+  lastLogs: LogLine[];
+
+  /**
+   * The task's resolved inputs, redacted. Unset when they were not recorded.
+   *
+   * @generated from field: google.protobuf.Struct inputs = 11;
+   */
+  inputs?: JsonObject | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.FailedTaskExplanation.
+ * Use `create(FailedTaskExplanationSchema)` to create a new message.
+ */
+export const FailedTaskExplanationSchema: GenMessage<FailedTaskExplanation> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 20);
+
+/**
+ * FailureExplanation says why a run failed.
+ *
+ * @generated from message ajs.v1.FailureExplanation
+ */
+export type FailureExplanation = Message<"ajs.v1.FailureExplanation"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string job_name = 2;
+   */
+  jobName: string;
+
+  /**
+   * @generated from field: int32 job_version = 3;
+   */
+  jobVersion: number;
+
+  /**
+   * @generated from field: ajs.v1.RunStatus status = 4;
+   */
+  status: RunStatus;
+
+  /**
+   * One plain sentence on what failed.
+   *
+   * @generated from field: string summary = 5;
+   */
+  summary: string;
+
+  /**
+   * The classification of the failure that ended the run.
+   *
+   * @generated from field: ajs.v1.FailureClass classification = 6;
+   */
+  classification: FailureClass;
+
+  /**
+   * @generated from field: repeated string suggested_steps = 7;
+   */
+  suggestedSteps: string[];
+
+  /**
+   * The run-level error, redacted.
+   *
+   * @generated from field: string run_error = 8;
+   */
+  runError: string;
+
+  /**
+   * The task whose failure ended the run. Unset when no task failed (a run
+   * timeout, a cancel, or a run that did not fail).
+   *
+   * @generated from field: ajs.v1.FailedTaskExplanation failed_task = 9;
+   */
+  failedTask?: FailedTaskExplanation | undefined;
+
+  /**
+   * Task ids from a first task to the failed task, along edges that ran.
+   *
+   * @generated from field: repeated string path = 10;
+   */
+  path: string[];
+
+  /**
+   * Other tasks whose last attempt failed (optional tasks, other fan-out
+   * items).
+   *
+   * @generated from field: repeated ajs.v1.FailedTaskExplanation other_failed_tasks = 11;
+   */
+  otherFailedTasks: FailedTaskExplanation[];
+
+  /**
+   * The run's inputs, redacted.
+   *
+   * @generated from field: google.protobuf.Struct run_inputs = 12;
+   */
+  runInputs?: JsonObject | undefined;
+
+  /**
+   * @generated from field: string llm_summary = 13;
+   */
+  llmSummary: string;
+
+  /**
+   * @generated from field: ajs.v1.LlmSummaryStatus llm_summary_status = 14;
+   */
+  llmSummaryStatus: LlmSummaryStatus;
+};
+
+/**
+ * Describes the message ajs.v1.FailureExplanation.
+ * Use `create(FailureExplanationSchema)` to create a new message.
+ */
+export const FailureExplanationSchema: GenMessage<FailureExplanation> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 21);
+
+/**
+ * @generated from message ajs.v1.ExplainFailureRequest
+ */
+export type ExplainFailureRequest = Message<"ajs.v1.ExplainFailureRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * Ask for a language model summary. Ignored unless the server enables it.
+   *
+   * @generated from field: bool include_llm_summary = 2;
+   */
+  includeLlmSummary: boolean;
+};
+
+/**
+ * Describes the message ajs.v1.ExplainFailureRequest.
+ * Use `create(ExplainFailureRequestSchema)` to create a new message.
+ */
+export const ExplainFailureRequestSchema: GenMessage<ExplainFailureRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 22);
+
+/**
+ * @generated from message ajs.v1.ExplainFailureResponse
+ */
+export type ExplainFailureResponse = Message<"ajs.v1.ExplainFailureResponse"> & {
+  /**
+   * @generated from field: ajs.v1.FailureExplanation explanation = 1;
+   */
+  explanation?: FailureExplanation | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.ExplainFailureResponse.
+ * Use `create(ExplainFailureResponseSchema)` to create a new message.
+ */
+export const ExplainFailureResponseSchema: GenMessage<ExplainFailureResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 23);
+
+/**
+ * @generated from message ajs.v1.RetryRunRequest
+ */
+export type RetryRunRequest = Message<"ajs.v1.RetryRunRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * Empty retries the whole run. Otherwise a task id of the run's job spec:
+   * the tasks that succeeded upstream of it are reused.
+   *
+   * @generated from field: string from_task_id = 2;
+   */
+  fromTaskId: string;
+
+  /**
+   * As for StartRun: MANUAL, AGENT or API. Unset means API.
+   *
+   * @generated from field: ajs.v1.RunTrigger trigger = 3;
+   */
+  trigger: RunTrigger;
+};
+
+/**
+ * Describes the message ajs.v1.RetryRunRequest.
+ * Use `create(RetryRunRequestSchema)` to create a new message.
+ */
+export const RetryRunRequestSchema: GenMessage<RetryRunRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 24);
+
+/**
+ * @generated from message ajs.v1.RetryRunResponse
+ */
+export type RetryRunResponse = Message<"ajs.v1.RetryRunResponse"> & {
+  /**
+   * @generated from field: ajs.v1.Run run = 1;
+   */
+  run?: Run | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.RetryRunResponse.
+ * Use `create(RetryRunResponseSchema)` to create a new message.
+ */
+export const RetryRunResponseSchema: GenMessage<RetryRunResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 25);
+
+/**
  * ApprovalStatus is the state of an approval step.
  *
  * @generated from enum ajs.v1.ApprovalStatus
@@ -996,6 +1292,113 @@ export const LogLevelSchema: GenEnum<LogLevel> = /*@__PURE__*/
   enumDesc(file_ajs_v1_run, 4);
 
 /**
+ * FailureClass is what kind of failure a task error is.
+ *
+ * @generated from enum ajs.v1.FailureClass
+ */
+export enum FailureClass {
+  /**
+   * No error was recorded.
+   *
+   * @generated from enum value: FAILURE_CLASS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * The task, a tool or the run took longer than its timeout.
+   *
+   * @generated from enum value: FAILURE_CLASS_TIMEOUT = 1;
+   */
+  TIMEOUT = 1,
+
+  /**
+   * A model provider or a tool refused calls because of a rate limit.
+   *
+   * @generated from enum value: FAILURE_CLASS_RATE_LIMIT = 2;
+   */
+  RATE_LIMIT = 2,
+
+  /**
+   * A tool call failed or was called with invalid arguments.
+   *
+   * @generated from enum value: FAILURE_CLASS_TOOL_ERROR = 3;
+   */
+  TOOL_ERROR = 3,
+
+  /**
+   * The model refused to answer.
+   *
+   * @generated from enum value: FAILURE_CLASS_MODEL_REFUSAL = 4;
+   */
+  MODEL_REFUSAL = 4,
+
+  /**
+   * The task's outputs (or the model's answer) did not match what the job
+   * declares.
+   *
+   * @generated from enum value: FAILURE_CLASS_INVALID_OUTPUT = 5;
+   */
+  INVALID_OUTPUT = 5,
+
+  /**
+   * The task's code raised an error.
+   *
+   * @generated from enum value: FAILURE_CLASS_CODE_EXCEPTION = 6;
+   */
+  CODE_EXCEPTION = 6,
+
+  /**
+   * The task or the run was cancelled.
+   *
+   * @generated from enum value: FAILURE_CLASS_CANCELLED = 7;
+   */
+  CANCELLED = 7,
+}
+
+/**
+ * Describes the enum ajs.v1.FailureClass.
+ */
+export const FailureClassSchema: GenEnum<FailureClass> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 5);
+
+/**
+ * LlmSummaryStatus says whether an explanation has a language model summary.
+ *
+ * @generated from enum ajs.v1.LlmSummaryStatus
+ */
+export enum LlmSummaryStatus {
+  /**
+   * @generated from enum value: LLM_SUMMARY_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Not asked for, or the server's setting is off (the default).
+   *
+   * @generated from enum value: LLM_SUMMARY_STATUS_DISABLED = 1;
+   */
+  DISABLED = 1,
+
+  /**
+   * @generated from enum value: LLM_SUMMARY_STATUS_OK = 2;
+   */
+  OK = 2,
+
+  /**
+   * Asked for and enabled, but the summary could not be made in time.
+   *
+   * @generated from enum value: LLM_SUMMARY_STATUS_UNAVAILABLE = 3;
+   */
+  UNAVAILABLE = 3,
+}
+
+/**
+ * Describes the enum ajs.v1.LlmSummaryStatus.
+ */
+export const LlmSummaryStatusSchema: GenEnum<LlmSummaryStatus> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 6);
+
+/**
  * RunService starts, lists, describes and cancels runs. Every call works in
  * the namespace of the caller's token.
  *
@@ -1076,6 +1479,33 @@ export const RunService: GenService<{
     methodKind: "unary";
     input: typeof RejectRequestSchema;
     output: typeof RejectResponseSchema;
+  },
+  /**
+   * ExplainFailure says why a run failed: the failed task and the path that
+   * led to it, the classified error with suggested next steps, the retry
+   * history, the last log lines and the inputs, with secrets redacted.
+   * Requires scope read.
+   *
+   * @generated from rpc ajs.v1.RunService.ExplainFailure
+   */
+  explainFailure: {
+    methodKind: "unary";
+    input: typeof ExplainFailureRequestSchema;
+    output: typeof ExplainFailureResponseSchema;
+  },
+  /**
+   * RetryRun starts a new run of a failed or cancelled run's job version
+   * with the same inputs. With from_task_id, the new run reuses the outputs
+   * of the tasks that succeeded upstream of that task, read from the run's
+   * Temporal history, and runs that task and everything after it again.
+   * Requires scope run.
+   *
+   * @generated from rpc ajs.v1.RunService.RetryRun
+   */
+  retryRun: {
+    methodKind: "unary";
+    input: typeof RetryRunRequestSchema;
+    output: typeof RetryRunResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_run, 0);

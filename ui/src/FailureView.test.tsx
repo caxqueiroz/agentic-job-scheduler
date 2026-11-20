@@ -1,0 +1,139 @@
+import { create } from "@bufbuild/protobuf";
+import { Code, ConnectError } from "@connectrpc/connect";
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { FailureClass, LlmSummaryStatus, RunStatus, RunTrigger, TaskLogSchema } from "./gen/ajs/v1/run_pb";
+import { Scope } from "./gen/ajs/v1/token_pb";
+import { redactText } from "./redact";
+import { backend, failedRunBackend, renderApp, run, taskRun } from "./test/backend";
+import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const runID = "11111111-2222-3333-4444-555555555555";
+
+describe("failure view", () => {
+  it("leads a failed run's page with the explanation, links and redacted evidence", async () => {
+    const b = failedRunBackend();
+    renderApp(b, `/runs/${runID}`);
+    const view = await screen.findByRole("region", { name: "Failure explanation" });
+    expect(await within(view).findByText(/classified as rate limit/)).toBeInTheDocument();
+    expect(within(view).getAllByText("rate limit", { selector: ".badge" }).length).toBeGreaterThan(0);
+    // It comes before the run's summary section.
+    const summary = screen.getByRole("heading", { name: "Summary" });
+    expect(view.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // Links to the failed task and its logs, and the path to it.
+    const taskLinks = within(view).getAllByRole("link", { name: "summarize" });
+    expect(taskLinks[0]).toHaveAttribute("href", `/runs/${runID}/tasks/summarize`);
+    expect(within(view).getByRole("link", { name: "Logs" })).toHaveAttribute("href", `/runs/${runID}/tasks/summarize#logs`);
+    expect(within(view).getByRole("link", { name: "fetch" })).toHaveAttribute("href", `/runs/${runID}/tasks/fetch`);
+
+    expect(within(view).getByRole("list", { name: "Next steps" })).toHaveTextContent("rate limit window");
+    expect(within(view).getByRole("table", { name: "Retry history" }).querySelectorAll("tbody tr")).toHaveLength(2);
+    expect(within(view).getByLabelText("Last log lines")).toHaveTextContent("calling the provider");
+    expect(view).not.toHaveTextContent("should-not-show");
+    expect(view).toHaveTextContent('"api_key": "••••"');
+    expect(within(view).queryByLabelText("Model summary")).not.toBeInTheDocument();
+    expect(b.explainFailure).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, includeLlmSummary: true }));
+  });
+
+  it("shows the model summary when the server made one", async () => {
+    const b = failedRunBackend();
+    b.explanation!.llmSummary = "The provider rate limited summarize.";
+    b.explanation!.llmSummaryStatus = LlmSummaryStatus.OK;
+    renderApp(b, `/runs/${runID}`);
+    expect(await screen.findByLabelText("Model summary")).toHaveTextContent("The provider rate limited summarize.");
+  });
+
+  it("retries the whole run and opens the new run", async () => {
+    const b = failedRunBackend();
+    renderApp(b, `/runs/${runID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry run" }));
+    await waitFor(() =>
+      expect(b.retryRun).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, fromTaskId: "", trigger: RunTrigger.MANUAL })),
+    );
+    expect(await screen.findByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
+    expect(screen.getByText("Retry of").nextSibling).not.toHaveTextContent("from task");
+  });
+
+  it("retries from the failed task", async () => {
+    const b = failedRunBackend();
+    renderApp(b, `/runs/${runID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry from failed task" }));
+    await waitFor(() => expect(b.retryRun).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, fromTaskId: "summarize" })));
+    expect(await screen.findByText("Retry of")).toBeInTheDocument();
+    expect(screen.getByText("Retry of").nextSibling).toHaveTextContent("from task summarize");
+  });
+
+  it("shows why a retry was refused", async () => {
+    const b = failedRunBackend({
+      retryError: new ConnectError("the run's history is no longer available; use Retry run", Code.FailedPrecondition),
+    });
+    renderApp(b, `/runs/${runID}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry from failed task" }));
+    expect(await screen.findByText(/history is no longer available/)).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Failure explanation" })).toBeInTheDocument();
+  });
+
+  it("hides the retry buttons without scope run", async () => {
+    renderApp(failedRunBackend({ scopes: [Scope.READ] }), `/runs/${runID}`);
+    await screen.findByText(/classified as rate limit/);
+    expect(screen.queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
+  });
+
+  it("is not shown for a run that did not fail", async () => {
+    const b = backend({ runs: [run({ status: RunStatus.SUCCEEDED })] });
+    renderApp(b, `/runs/${runID}`);
+    await screen.findByRole("list", { name: "Tasks" });
+    expect(screen.queryByRole("region", { name: "Failure explanation" })).not.toBeInTheDocument();
+    expect(b.explainFailure).not.toHaveBeenCalled();
+  });
+
+  it("names other failed tasks with their class", async () => {
+    const b = failedRunBackend();
+    b.explanation!.otherFailedTasks = [
+      { ...b.explanation!.failedTask!, taskRowId: "publish", taskId: "publish", classification: FailureClass.TOOL_ERROR },
+    ];
+    renderApp(b, `/runs/${runID}`);
+    expect(await screen.findByText(/Other failed tasks/)).toBeInTheDocument();
+    expect(screen.getByText("(tool error)")).toBeInTheDocument();
+  });
+});
+
+describe("task logs and reuse", () => {
+  it("shows a task's stored log lines, redacted, under #logs", async () => {
+    const b = failedRunBackend({
+      logs: [
+        create(TaskLogSchema, { taskId: "summarize", taskRowId: "summarize", attempt: 2, line: { seq: 0n, message: "token=should-not-show here" } }),
+      ],
+    });
+    renderApp(b, `/runs/${runID}/tasks/summarize`);
+    const logs = await screen.findByLabelText("Task logs");
+    expect(logs).toHaveTextContent("summarize#2 token=•••• here");
+    expect(logs.closest("section")).toHaveAttribute("id", "logs");
+  });
+
+  it("marks reused attempts", async () => {
+    const reused = taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 0);
+    reused.reusedFromRunId = "00000000-0000-4000-8000-0000000000aa";
+    renderApp(backend({ taskRuns: [reused] }), `/runs/${runID}/tasks/fetch`);
+    const badge = await screen.findByText("reused");
+    expect(badge.closest("a")).toHaveAttribute("href", "/runs/00000000-0000-4000-8000-0000000000aa");
+  });
+});
+
+describe("redactText", () => {
+  it.each([
+    ["Authorization: Bearer abcdefghijkl", "Authorization: ••••"],
+    ["password=hunter2 host=db", "password=•••• host=db"],
+    ["key ajs_abcdefgh12345678 used", "key •••• used"],
+    ["plain text (HTTP 500)", "plain text (HTTP 500)"],
+  ])("%s", (input, want) => {
+    expect(redactText(input)).toBe(want);
+  });
+});
