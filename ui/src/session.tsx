@@ -1,0 +1,63 @@
+import type { Interceptor, Transport } from "@connectrpc/connect";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+
+import { bearer, errorMessage, makeClients, tokenStore } from "./api";
+import { SessionContext, type Session } from "./useSession";
+
+type Props = {
+  makeTransport: (interceptor: Interceptor) => Transport;
+  children: (state: { ready: boolean; session: Session | null }) => ReactNode;
+};
+
+// SessionProvider holds the API token and the caller's namespace. A stored
+// token is checked with WhoAmI on load; a rejected token signs the user out.
+export function SessionProvider({ makeTransport, children }: Props) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [ready, setReady] = useState(() => tokenStore.get() === null);
+  const signOutRef = useRef<() => void>(() => {});
+
+  const clients = useMemo(
+    () => makeClients(makeTransport(bearer(tokenStore.get, () => signOutRef.current()))),
+    [makeTransport],
+  );
+
+  const signOut = useCallback(() => {
+    tokenStore.clear();
+    setSession(null);
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    signOutRef.current = signOut;
+  }, [signOut]);
+
+  const whoAmI = useCallback(async () => {
+    const res = await clients.auth.whoAmI({});
+    setSession({ namespace: res.namespace, scopes: res.scopes });
+  }, [clients]);
+
+  useEffect(() => {
+    if (tokenStore.get() === null) {
+      return;
+    }
+    whoAmI()
+      .catch(() => tokenStore.clear())
+      .finally(() => setReady(true));
+  }, [whoAmI]);
+
+  const signIn = useCallback(
+    async (token: string): Promise<string | null> => {
+      tokenStore.set(token);
+      try {
+        await whoAmI();
+        return null;
+      } catch (err) {
+        tokenStore.clear();
+        return errorMessage(err);
+      }
+    },
+    [whoAmI],
+  );
+
+  const value = useMemo(() => ({ clients, session, signIn, signOut }), [clients, session, signIn, signOut]);
+  return <SessionContext.Provider value={value}>{children({ ready, session })}</SessionContext.Provider>;
+}

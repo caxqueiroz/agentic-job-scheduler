@@ -60,20 +60,34 @@ jobs:
         run: uv run pytest
 
   ui:
-    name: UI (eslint, build)
+    name: UI (generate, eslint, test, build)
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: ui
     steps:
       - uses: actions/checkout@v5
+      # buf runs from tools/go.mod; protoc-gen-es from ui/node_modules.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: tools/go.sum
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
       - name: Install (from package-lock.json)
         run: npm ci
+      - name: Generate code (buf with local protoc-gen-es)
+        run: npm run generate
+      - name: Check generated code is committed
+        working-directory: .
+        run: make check-generated-ui
       - name: Lint
         run: npm run lint
+      - name: Test
+        run: npm test
       - name: Build
         run: npm run build
 
@@ -112,6 +126,16 @@ jobs:
       SMOKE_PROJECT: ajs-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install UI test tools
+        working-directory: ui
+        run: |
+          npm ci
+          npm run e2e:install -- --with-deps
       - name: Validate compose files
         run: |
           docker compose -f deploy/compose.yaml config --quiet
@@ -120,6 +144,8 @@ jobs:
         run: bash deploy/smoke.sh up
       - name: Check services
         run: bash deploy/smoke.sh check
+      - name: UI flow (Playwright)
+        run: bash deploy/smoke.sh e2e
       - name: Show logs
         if: always()
         run: bash deploy/smoke.sh logs

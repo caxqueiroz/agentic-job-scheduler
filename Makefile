@@ -28,6 +28,16 @@ generate-proto:
 	$(GOTOOL) buf lint
 	$(GOTOOL) buf generate
 
+.PHONY: generate-ui
+generate-ui: ## Generate the UI's TypeScript code from protos (needs npm install in ui/)
+	cd $(UIDIR) && npm run generate
+
+.PHONY: check-generated-ui
+check-generated-ui: ## Fail if the UI's generated code differs from what is committed
+	@git diff --exit-code -- $(UIDIR)/src/gen || { echo "UI generated code is out of date: run make generate-ui"; exit 1; }
+	@untracked="$$(git status --porcelain --untracked-files=all -- $(UIDIR)/src/gen)"; \
+	if [ -n "$$untracked" ]; then echo "uncommitted generated files:"; echo "$$untracked"; exit 1; fi
+
 .PHONY: generate-sql
 generate-sql:
 	@if compgen -G "sql/queries/*.sql" > /dev/null; then \
@@ -71,6 +81,10 @@ lint-go:
 .PHONY: lint-python
 lint-python:
 	cd $(PYDIR) && uv run ruff check . && uv run ruff format --check . && uv run mypy src
+
+.PHONY: test-ui
+test-ui: ## Run the UI component tests (Vitest)
+	cd $(UIDIR) && npm test
 
 .PHONY: lint-ui
 lint-ui:
@@ -133,6 +147,12 @@ smoke: ## Start the stack on Docker-assigned ports, check every service, stop it
 	@export SMOKE_PROJECT="ajs-smoke-$$$$"; \
 	trap 'bash deploy/smoke.sh down' EXIT; \
 	bash deploy/smoke.sh up && bash deploy/smoke.sh check
+
+.PHONY: e2e
+e2e: ## Start the stack on Docker-assigned ports, run the UI's Playwright flow, stop it
+	@export SMOKE_PROJECT="ajs-e2e-$$$$"; \
+	trap 'bash deploy/smoke.sh down' EXIT; \
+	bash deploy/smoke.sh up && bash deploy/smoke.sh e2e
 
 .PHONY: logs
 logs: ## Follow logs of the local stack

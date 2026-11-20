@@ -21,7 +21,7 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun`, `ScheduleService.GetSchedule` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | none yet (approval steps come with the agent task kinds) |
 | `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
@@ -54,6 +54,9 @@ AJS_TOKEN=ajs_... ajs token create --api http://127.0.0.1:8080 \
 ```
 
 ## Services
+
+**AuthService.** `WhoAmI` returns the namespace, scopes and ID of the
+caller's token. The UI calls it to sign in and to show the namespace.
 
 **JobService.** `DeployJobVersion` stores a job spec (JSON, from the Python
 SDK) and a code reference (a container image or package version) as a new,
