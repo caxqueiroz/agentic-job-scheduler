@@ -101,6 +101,15 @@ func TestBuildClassifiesAndRedacts(t *testing.T) {
 	if strings.Contains(all, "hunter2") || strings.Contains(all, "synthetic-secret") {
 		t.Fatalf("not redacted: %s", all)
 	}
+	// A run timeout after an optional task failed: the run's own error is
+	// the explanation, and the optional failure is still listed.
+	to := Build(Run{Status: "failed", Error: "run timed out after 5m0s"}, []Attempt{
+		{TaskID: "enrich", Attempt: 1, Status: "failed", Error: "search down", ErrorType: "ToolError"},
+	})
+	if to.Classification != "timeout" || to.Summary != "The run failed: run timed out after 5m0s" ||
+		len(to.FailedTasks) != 1 || to.FailedTasks[0].Classification != "tool_error" {
+		t.Fatalf("run timeout = %+v", to)
+	}
 	if c := Build(Run{Status: "cancelled"}, nil); c.Classification != "cancelled" {
 		t.Fatalf("cancelled run class = %q", c.Classification)
 	}

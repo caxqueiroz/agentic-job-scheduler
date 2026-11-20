@@ -173,8 +173,12 @@ func groupAttempts(attempts []Attempt) []attemptGroup {
 // primaryIndex picks the failed task row that ended the run: the one the
 // run error names ("task <row> failed: ..."), else the first that is not
 // optional, else the first. -1 when there is none.
+//
+// A run that ended for a run-level reason (a run timeout, a load or retry
+// error) has no primary task: its failed tasks are incidental, and the run
+// error is the explanation.
 func primaryIndex(runError string, rows []string, optional func(row string) bool) int {
-	if len(rows) == 0 {
+	if len(rows) == 0 || runLevelError(runError) {
 		return -1
 	}
 	if rest, ok := strings.CutPrefix(runError, "task "); ok {
@@ -196,6 +200,12 @@ func primaryIndex(runError string, rows []string, optional func(row string) bool
 	return 0
 }
 
+// runLevelError reports whether a run error is the run's own (the
+// orchestrator writes "task <row> failed: ..." when a task ended the run).
+func runLevelError(runError string) bool {
+	return runError != "" && !strings.HasPrefix(runError, "task ")
+}
+
 func summarize(e Explanation) string {
 	switch e.Status {
 	case "failed":
@@ -204,17 +214,17 @@ func summarize(e Explanation) string {
 	default:
 		return fmt.Sprintf("The run has not failed: it is %s.", e.Status)
 	}
-	if len(e.FailedTasks) == 0 {
-		if e.RunError != "" {
-			return "The run failed: " + e.RunError
-		}
-		return "The run failed, and no task error was recorded."
-	}
 	ids := make([]string, 0, len(e.FailedTasks))
 	for _, f := range e.FailedTasks {
 		ids = append(ids, f.TaskID)
 	}
 	i := primaryIndex(e.RunError, ids, nil)
+	if i < 0 {
+		if e.RunError != "" {
+			return "The run failed: " + e.RunError
+		}
+		return "The run failed, and no task error was recorded."
+	}
 	ft := e.FailedTasks[i]
 	msg := fmt.Sprintf("Task %s failed after %d attempt(s)", ft.TaskID, ft.Attempts)
 	if ft.LastError != "" {

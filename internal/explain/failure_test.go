@@ -151,6 +151,20 @@ func TestFailureShapes(t *testing.T) {
 			wantTask:  "fetch[1]",
 		},
 		{
+			// An optional task failed, then another branch hit the run
+			// timeout: the timeout ended the run, not the optional task.
+			name: "run timeout wins over an incidental optional failure",
+			run:  &ajsv1.Run{Status: ajsv1.RunStatus_RUN_STATUS_FAILED, Error: "run timed out after 5m0s"},
+			taskRuns: []*ajsv1.TaskRun{
+				{TaskId: "enrich", Attempt: 1, Status: failed, Error: "search: HTTP error (HTTP 500)", ErrorType: "ToolError"},
+				{TaskId: "slow", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_CANCELLED},
+			},
+			optional:  map[string]bool{"enrich": true},
+			wantClass: ajsv1.FailureClass_FAILURE_CLASS_TIMEOUT,
+			wantTask:  "",
+			summary:   "The run failed (timeout): run timed out after 5m0s",
+		},
+		{
 			name: "a required task wins over an optional one",
 			run:  &ajsv1.Run{Status: ajsv1.RunStatus_RUN_STATUS_FAILED},
 			taskRuns: []*ajsv1.TaskRun{
@@ -173,6 +187,21 @@ func TestFailureShapes(t *testing.T) {
 			}
 			if tc.summary != "" && e.GetSummary() != tc.summary {
 				t.Fatalf("summary = %q, want %q", e.GetSummary(), tc.summary)
+			}
+			// Every failed task row is reported, as the failed task or among
+			// the others.
+			n := len(e.GetOtherFailedTasks())
+			if e.GetFailedTask() != nil {
+				n++
+			}
+			want := 0
+			for _, tr := range tc.taskRuns {
+				if tr.GetStatus() == failed {
+					want++
+				}
+			}
+			if n != want {
+				t.Fatalf("reported %d failed tasks, want %d", n, want)
 			}
 			if tc.wantTask != "" {
 				if _, item := SplitRowID(tc.wantTask); (item != nil) != (e.GetFailedTask().ItemIndex != nil) {
