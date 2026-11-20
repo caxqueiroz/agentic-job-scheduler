@@ -28,7 +28,10 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
       taskId,
       itemIndex: instance ?? undefined,
       attempt,
-      appendOnly: !fanOut || instance !== null,
+      // Only one attempt of one row is append-only: a retry can run while
+      // the previous attempt's last lines are still being shipped, and those
+      // sort before the newer attempt's lines.
+      appendOnly: (!fanOut || instance !== null) && attempt !== 0,
     },
     active,
   );

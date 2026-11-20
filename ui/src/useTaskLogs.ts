@@ -14,9 +14,11 @@ export type LogFilter = {
   itemIndex?: number;
   // 0 means every attempt.
   attempt: number;
-  // True when new lines can only follow the lines already read: a single
-  // task row (a plain task or one instance). Lines of several rows interleave
-  // in the API's (task, item, attempt, seq) order, so those are re-read.
+  // True when new lines can only follow the lines already read: one attempt
+  // of a single task row (a plain task or one instance). Lines of several
+  // rows or attempts interleave in the API's (task, item, attempt, seq)
+  // order (an earlier attempt's lines may still arrive during a retry), so
+  // those are re-read from the start.
   appendOnly: boolean;
 };
 

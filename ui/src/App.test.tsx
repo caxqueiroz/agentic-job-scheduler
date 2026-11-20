@@ -597,16 +597,49 @@ describe("task logs", () => {
     const first = b.listTaskLogs.mock.calls[0][0];
     expect(first).toEqual(expect.objectContaining({ runId: runID, taskId: "summarize", attempt: 0, pageToken: "" }));
     expect(first.itemIndex).toBeUndefined();
+
+    // One attempt of one row only grows at the end, so polls resume.
+    await userEvent.selectOptions(screen.getByLabelText("Attempt"), "1");
+    const one = await screen.findByRole("log", { name: "Task logs" });
+    await waitFor(() => expect(within(one).getAllByText(/^summarize #1 line/)).toHaveLength(5));
     const initial = b.listTaskLogs.mock.calls.length;
 
     b.logs.push(...lines("summarize", 1, 5, 8));
     b.logs.push(logLine("summarize", 1, 8, "rate limited, retrying", LogLevel.WARN));
     await act(() => vi.advanceTimersByTimeAsync(2100));
-    await waitFor(() => expect(within(log).getByText("rate limited, retrying")).toBeInTheDocument());
-    expect(within(log).getAllByText(/^summarize #1 line/)).toHaveLength(8);
-    expect(within(log).getByText("warn")).toBeInTheDocument();
+    await waitFor(() => expect(within(one).getByText("rate limited, retrying")).toBeInTheDocument());
+    expect(within(one).getAllByText(/^summarize #1 line/)).toHaveLength(8);
+    expect(within(one).getByText("warn")).toBeInTheDocument();
     // The poll re-read from the last page, not from the start.
+    expect(b.listTaskLogs.mock.calls[initial][0]).toEqual(expect.objectContaining({ attempt: 1 }));
     expect(b.listTaskLogs.mock.calls[initial][0].pageToken).not.toBe("");
+  });
+
+  it("finds an earlier attempt's late lines when showing every attempt", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const b = backend({
+      taskRuns: [taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom"), taskRun("fetch", 2, TaskRunStatus.RUNNING, 6)],
+      logPageSize: 2,
+      logs: [...lines("fetch", 1, 0, 2), ...lines("fetch", 2, 0, 3)],
+    });
+    renderApp(b, `/runs/${runID}/tasks/fetch`);
+    const log = await screen.findByRole("log", { name: "Task logs" });
+    await waitFor(() => expect(within(log).getAllByText(/^fetch #\d line/)).toHaveLength(5));
+
+    // Attempt 1's last lines are shipped after attempt 2 has started; in
+    // (attempt, seq) order they sort before every attempt-2 line.
+    b.logs.splice(2, 0, ...lines("fetch", 1, 2, 4));
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    await waitFor(() => expect(within(log).getAllByText(/^fetch #\d line/)).toHaveLength(7));
+    expect(within(log).getAllByText(/^fetch #\d line/).map((e) => e.textContent)).toEqual([
+      "fetch #1 line 0",
+      "fetch #1 line 1",
+      "fetch #1 line 2",
+      "fetch #1 line 3",
+      "fetch #2 line 0",
+      "fetch #2 line 1",
+      "fetch #2 line 2",
+    ]);
   });
 
   it("stops polling once the run has finished, after one last read", async () => {
