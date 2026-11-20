@@ -383,6 +383,65 @@ func (q *Queries) MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) 
 	return status, err
 }
 
+const orchestratorFinishRun = `-- name: OrchestratorFinishRun :execrows
+UPDATE runs SET
+    status = $1::text,
+    error = $2::text,
+    started_at = COALESCE(started_at, $3::timestamptz),
+    finished_at = $3::timestamptz
+WHERE namespace_id = $4 AND id = $5
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+  AND $1::text IN ('succeeded', 'failed', 'cancelled')
+`
+
+type OrchestratorFinishRunParams struct {
+	Status      string
+	Error       pgtype.Text
+	FinishedAt  time.Time
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Writes the run's terminal status. A run that is already terminal keeps
+// its status, so a repeated write never changes the outcome.
+func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, orchestratorFinishRun,
+		arg.Status,
+		arg.Error,
+		arg.FinishedAt,
+		arg.NamespaceID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const orchestratorMarkRunRunning = `-- name: OrchestratorMarkRunRunning :execrows
+UPDATE runs SET
+    status = CASE WHEN status = 'pending' THEN 'running' ELSE status END,
+    started_at = COALESCE(started_at, $1::timestamptz)
+WHERE namespace_id = $2 AND id = $3
+  AND status IN ('pending', 'running', 'cancelling')
+`
+
+type OrchestratorMarkRunRunningParams struct {
+	StartedAt   time.Time
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// The orchestrator's first index write. Moves pending to running; a
+// cancelling run stays cancelling and a terminal run is left alone.
+func (q *Queries) OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error) {
+	result, err := q.db.Exec(ctx, orchestratorMarkRunRunning, arg.StartedAt, arg.NamespaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const recordStartAttempt = `-- name: RecordStartAttempt :one
 UPDATE runs SET start_attempts = start_attempts + 1, last_start_attempt_at = now()
 WHERE namespace_id = $1 AND id = $2 AND status = 'pending'
@@ -418,4 +477,45 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 	var status string
 	err := row.Scan(&status)
 	return status, err
+}
+
+const upsertTaskRun = `-- name: UpsertTaskRun :exec
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error)
+SELECT r.namespace_id, r.id, $1, $2, $3, $4::timestamptz,
+       $5::timestamptz, $6::text
+FROM runs r WHERE r.namespace_id = $7 AND r.id = $8
+ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
+    status = EXCLUDED.status,
+    started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
+    finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
+    error = COALESCE(EXCLUDED.error, task_runs.error)
+WHERE task_runs.namespace_id = EXCLUDED.namespace_id
+  AND task_runs.status IN ('pending', 'running')
+`
+
+type UpsertTaskRunParams struct {
+	TaskID      string
+	Attempt     int32
+	Status      string
+	StartedAt   pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+	Error       pgtype.Text
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+}
+
+// Records one task attempt. Repeating a write is harmless, and a terminal
+// attempt status is never replaced.
+func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error {
+	_, err := q.db.Exec(ctx, upsertTaskRun,
+		arg.TaskID,
+		arg.Attempt,
+		arg.Status,
+		arg.StartedAt,
+		arg.FinishedAt,
+		arg.Error,
+		arg.NamespaceID,
+		arg.RunID,
+	)
+	return err
 }

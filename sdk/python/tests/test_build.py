@@ -92,6 +92,8 @@ def test_any_change_changes_the_version() -> None:
         variant(task={"idempotency": "not_idempotent"}),
         variant(task={"kind": "llm"}),
         variant(name="renamed"),
+        variant(task={"optional": True}),
+        variant(run_timeout=60),
     ]
     assert len(set(versions)) == len(versions)
 

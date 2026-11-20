@@ -19,27 +19,29 @@ url_for() {
   echo "http://${mapping}$3"
 }
 
+# wait_for SERVICE CONTAINER_PORT PATH. The host port is looked up on every
+# try: a container that restarts gets a new Docker-assigned port.
 wait_for() {
-  local url="$1"
+  local url=""
   for _ in $(seq 1 60); do
-    if curl -fsS -o /dev/null "$url"; then
+    if url="$(url_for "$1" "$2" "$3" 2>/dev/null)" && curl -fsS -o /dev/null "$url"; then
       echo "ok $url"
       return 0
     fi
     sleep 2
   done
-  echo "timed out waiting for $url" >&2
+  echo "timed out waiting for $1:$2$3 (last url: ${url:-none})" >&2
   return 1
 }
 
 check() {
-  wait_for "$(url_for api 8080 /healthz)"
-  wait_for "$(url_for orchestrator 8081 /healthz)"
-  wait_for "$(url_for mcp 8082 /healthz)"
-  wait_for "$(url_for temporal-ui 8080 /)"
-  wait_for "$(url_for ui 80 /)"
+  wait_for api 8080 /healthz
+  wait_for orchestrator 8081 /healthz
+  wait_for mcp 8082 /healthz
+  wait_for temporal-ui 8080 /
+  wait_for ui 80 /
 
-  wait_for "$(url_for api 9090 /metrics)"
+  wait_for api 9090 /metrics
 
   # Every API call needs a token: without one the API answers 401.
   local check status token

@@ -102,6 +102,7 @@ services:
     environment:
       <<: *go-env
       PORT: "8081"
+      TEMPORAL_TASK_QUEUE: ajs-orchestrator
     ports:
       - "127.0.0.1:8081:8081"
 

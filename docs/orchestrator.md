@@ -1,0 +1,128 @@
+# Orchestrator
+
+`cmd/orchestrator` runs the `RunJob` Temporal workflow on the
+`ajs-orchestrator` task queue. The API's `StartRun` starts it with workflow
+ID `run-<run id>`; `CancelRun` cancels it. The code is in
+`internal/orchestrator`.
+
+## What a run does
+
+1. **Load.** The `ajs.LoadRun` activity reads the run (inputs, job name) and
+   its job version's spec from Postgres, scoped by namespace. Its result is
+   recorded in the workflow history, so replays never read the database. It
+   is tried at most 5 times. If it fails, or the spec cannot be decoded or
+   has a cycle or an unknown task, the run fails with `load run: ...`.
+2. **Run the graph.** A task starts when all its incoming edges are
+   satisfied: the source task succeeded and, for a conditional edge, the
+   condition on its output holds. A false condition skips the target and
+   everything downstream of it. A fan-out task runs once per item of its
+   list, at most `max_parallel` at a time; a downstream binding to one of its
+   outputs receives the list of per-item values in item order.
+3. **Finish.** The run succeeds when every task has succeeded or been
+   skipped. A failed task fails the run, unless the task is `optional`: then
+   its downstream tasks are skipped and the run goes on.
+
+A failed required task, the run timeout and cancellation share one shutdown
+path: every running task is cancelled, the workflow waits until each one has
+stopped (acknowledged the cancel, finished, or timed out), tasks that never
+started are recorded as skipped, and only then is the run's final status
+written.
+
+## Task activities (the contract with the Python worker)
+
+Each task runs as an activity whose **type is the task's `function`**
+(`module:qualname`), on the job's task queue:
+
+```
+ajs.<namespace id>.<job name>
+```
+
+Every version of a job shares that queue. `AJS_TASK_QUEUE_OVERRIDE` sends all
+tasks to one queue instead (local development only).
+
+The activity takes one JSON object and returns a JSON object of the task's
+outputs:
+
+| Field | Meaning |
+|-------|---------|
+| `namespace_id`, `run_id`, `job_version_id` | The run |
+| `task_id` | Task id from the spec |
+| `item_index` | The fan-out item, or `null` |
+| `attempt` | 1 for the first attempt |
+| `kind` | `python`, `llm` or `tool` |
+| `function` | `module:qualname` |
+| `config` | The task's kind-specific settings |
+| `args` | The task's arguments, by parameter name. A job input missing from the run input is left out, so the function's default applies |
+| `idempotency_mode` | `idempotent`, `not_idempotent` or `keyed` |
+| `idempotency_key` | For `keyed` tasks, the resolved key (see below) |
+
+Heartbeat while working if the task sets a heartbeat timeout; cancellation is
+delivered through heartbeats. To fail without retry, raise a non-retryable
+application error or an error type listed in the task's
+`non_retryable_errors`.
+
+**Idempotency keys.** The orchestrator expands the key template, the worker
+never does. It replaces `{run_id}`, `{task_id}`, `{item_index}` and
+`{input.<name>}` (strings as they are, other values as canonical JSON). The
+key is the same on every attempt. If a fan-out task's template has no
+`{item_index}`, `:<item index>` is appended so items never share a key, even
+when two items have the same value. An unknown placeholder or a missing input fails the
+task without running it.
+
+Approval tasks are not supported yet (AJS-07): they fail the run.
+
+## Retries and timeouts
+
+The workflow drives retries itself, so every attempt gets its own
+`task_runs` row. Each activity runs once (`MaximumAttempts: 1`). The task's
+retry policy follows Temporal's semantics and defaults: `initial_interval`
+1s, `backoff_coefficient` 2, `maximum_interval` 100 × initial interval,
+`maximum_attempts` 0 = no limit. Start-to-close and heartbeat timeouts are
+retried; cancellations, non-retryable errors and the listed error types are
+not. `not_idempotent` tasks get exactly one attempt. Each task waits out its
+own backoff, so a retry never holds up other tasks, the run timeout or a
+cancel.
+
+A task's `start_to_close` defaults to `AJS_TASK_START_TO_CLOSE`. The run
+timeout is the job's `run_timeout`, or `AJS_RUN_TIMEOUT`. It is counted from
+the start of the workflow and, when it passes, the run fails with `run timed
+out after <d>`.
+
+## The run index
+
+Local activities write `runs` (running, then a terminal status with error
+and timings) and `task_runs` (one row per attempt: status, timings, error;
+fan-out items as `<task>[<index>]`; skipped tasks as attempt 1). The
+orchestrator never reads the index back. A write that still fails after its
+retries is logged and the run goes on. A `cancelling` run stays
+`cancelling` until the workflow records `cancelled`, and a terminal status
+is never overwritten.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `DATABASE_URL` | (required) | Postgres URL |
+| `TEMPORAL_ADDRESS` | `localhost:7233` | Temporal frontend |
+| `TEMPORAL_NAMESPACE` | `default` | Temporal namespace |
+| `TEMPORAL_TASK_QUEUE` | `ajs-orchestrator` | Task queue of `RunJob` (must match the API's) |
+| `AJS_RUN_TIMEOUT` | none | Run timeout for jobs without `run_timeout` |
+| `AJS_TASK_START_TO_CLOSE` | `10m` | Start-to-close timeout for tasks without one |
+| `AJS_TASK_QUEUE_OVERRIDE` | unset | Send every task to this queue (local development only) |
+| `PORT` | `8081` | `/healthz` port |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+
+## Tests
+
+- `go test ./internal/orchestrator` runs the graph engine unit tests,
+  Temporal test-environment tests for every graph shape, Postgres index
+  tests (Docker), tests against a Temporal dev server and the replay of the
+  recorded histories in `internal/orchestrator/testdata/histories`.
+- The dev server is the pinned Temporal CLI, downloaded once by the Temporal
+  test suite and started on a free local port. `AJS_TEMPORAL=skip` skips
+  those tests, `AJS_REQUIRE_TEMPORAL=1` fails instead of skipping, and
+  `AJS_TEMPORAL_CLI` points at a local `temporal` binary.
+- After changing `RunJob`, record the histories again and commit them:
+  `go test ./internal/orchestrator -run TestDevServer -args -record-histories`.
+  Keep the old histories while runs recorded with them may still be in
+  flight: a replay failure means the change is not deterministic.

@@ -46,12 +46,21 @@ type Querier interface {
 	// Records the Temporal run ID and moves pending to running. Any other
 	// status (cancelling or terminal) is left as it is.
 	MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) (string, error)
+	// Writes the run's terminal status. A run that is already terminal keeps
+	// its status, so a repeated write never changes the outcome.
+	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (int64, error)
+	// The orchestrator's first index write. Moves pending to running; a
+	// cancelling run stays cancelling and a terminal run is left alone.
+	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
 	RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (int32, error)
 	RequestRunCancel(ctx context.Context, arg RequestRunCancelParams) (string, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	// Records use at most once a minute per token.
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
+	// Records one task attempt. Repeating a write is harmless, and a terminal
+	// attempt status is never replaced.
+	UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error
 }
 
 var _ Querier = (*Queries)(nil)
