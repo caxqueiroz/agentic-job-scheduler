@@ -807,6 +807,10 @@ def compile_definition(definition: Definition) -> JSONObject:
     schema = _input_schema(job.input_schema, problems)
     compiler.input_fields = _input_fields(schema)
     schedule = _schedule(job.schedule, problems)
+    run_timeout = _duration(job.run_timeout, "job", "run_timeout", problems)
+    if run_timeout is not None and run_timeout <= 0:
+        problems.add("job", "run_timeout must be positive")
+        run_timeout = None
 
     nodes = definition.nodes
     if not nodes:
@@ -869,6 +873,12 @@ def compile_definition(definition: Definition) -> JSONObject:
         config = _config(task, where, problems)
         if config is not None:
             doc["config"] = config
+        if not isinstance(task.optional, bool):
+            problems.add(where, "optional must be True or False")
+        elif task.optional:
+            if task.kind == "approval":
+                problems.add(where, "approval tasks cannot be optional")
+            doc["optional"] = True
         tasks.append(doc)
 
     edges = compiler.edges()
@@ -887,6 +897,8 @@ def compile_definition(definition: Definition) -> JSONObject:
         document["inputSchema"] = schema
     if schedule is not None:
         document["schedule"] = schedule
+    if run_timeout is not None:
+        document["runTimeout"] = format_duration(run_timeout)
     tasks.sort(key=lambda t: str(t["id"]))
     document["tasks"] = list(tasks)
     if edges:

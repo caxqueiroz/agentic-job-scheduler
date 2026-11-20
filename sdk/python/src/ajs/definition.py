@@ -155,6 +155,7 @@ class Task:
         idempotency_key: object = None,
         outputs: object = None,
         config: object = None,
+        optional: object = False,
     ) -> None:
         self.fn = fn
         self.id = task_id
@@ -167,6 +168,7 @@ class Task:
         self.idempotency_key = idempotency_key
         self.outputs = outputs
         self.config = config
+        self.optional = optional
 
     def __repr__(self) -> str:
         return f"Task({self.id!r}, kind={self.kind!r})"
@@ -319,12 +321,14 @@ class Job:
         description: object = "",
         input_schema: object = None,
         schedule: object = None,
+        run_timeout: object = None,
     ) -> None:
         self.fn = fn
         self.name = name
         self.description = description
         self.input_schema = input_schema
         self.schedule = schedule
+        self.run_timeout = run_timeout
 
     def __repr__(self) -> str:
         return f"Job({self.name!r})"
@@ -364,6 +368,7 @@ def task(
     idempotency_key: str | None = None,
     outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
     config: Mapping[str, object] | None = None,
+    optional: bool = False,
 ) -> Callable[[TaskFunction], Task]: ...
 def task(
     fn: TaskFunction | None = None,
@@ -378,6 +383,7 @@ def task(
     idempotency_key: str | None = None,
     outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
     config: Mapping[str, object] | None = None,
+    optional: bool = False,
 ) -> Task | Callable[[TaskFunction], Task]:
     """Declare a task. Use as ``@task`` or ``@task(retries=3, ...)``.
 
@@ -386,6 +392,8 @@ def task(
     is safe: ``"idempotent"`` (the default except for tool tasks),
     ``"not_idempotent"`` (never retried) or ``"keyed"`` with an
     ``idempotency_key`` template such as ``"{run_id}-{task_id}"``.
+    ``optional=True`` lets the run go on when the task fails; the tasks
+    downstream of it are skipped.
     """
     return _task_decorator(
         fn,
@@ -399,6 +407,7 @@ def task(
             "idempotency_key": idempotency_key,
             "outputs": outputs,
             "config": config,
+            "optional": optional,
         },
     )
 
@@ -414,6 +423,7 @@ def llm_task(
     idempotency_key: str | None = None,
     outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
     config: Mapping[str, object] | None = None,
+    optional: bool = False,
 ) -> Callable[[TaskFunction], Task]:
     """Declare a language model task. ``model`` is stored in the task config."""
     merged: dict[str, object] = dict(config or {})
@@ -429,6 +439,7 @@ def llm_task(
         idempotency_key=idempotency_key,
         outputs=outputs,
         config=merged or None,
+        optional=optional,
     )
 
 
@@ -443,6 +454,7 @@ def tool_task(
     idempotency_key: str | None = None,
     outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
     config: Mapping[str, object] | None = None,
+    optional: bool = False,
 ) -> Callable[[TaskFunction], Task]:
     """Declare a tool task. Tools have side effects, so idempotency is required."""
     merged: dict[str, object] = dict(config or {})
@@ -458,6 +470,7 @@ def tool_task(
         idempotency_key=idempotency_key,
         outputs=outputs,
         config=merged or None,
+        optional=optional,
     )
 
 
@@ -487,6 +500,7 @@ def job(
     description: str = "",
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
+    run_timeout: DurationLike | None = None,
 ) -> Callable[[Callable[[], object]], Job]: ...
 def job(
     fn: Callable[[], object] | None = None,
@@ -496,8 +510,13 @@ def job(
     description: str = "",
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
+    run_timeout: DurationLike | None = None,
 ) -> Job | Callable[[Callable[[], object]], Job]:
-    """Declare a job. The decorated function's body declares its tasks."""
+    """Declare a job. The decorated function's body declares its tasks.
+
+    ``run_timeout`` bounds a run's wall time; when it passes, running tasks
+    are cancelled and the run fails.
+    """
 
     def wrap(f: Callable[[], object]) -> Job:
         return Job(
@@ -506,6 +525,7 @@ def job(
             description=description,
             input_schema=input_schema,
             schedule=Schedule(schedule) if isinstance(schedule, str) else schedule,
+            run_timeout=run_timeout,
         )
 
     if fn is not None:
