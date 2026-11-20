@@ -34,12 +34,12 @@ type Run struct {
 
 // TaskRun is one attempt of one task.
 type TaskRun struct {
-	TaskID     string `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
-	Attempt    int32  `json:"attempt" jsonschema:"attempt number, from 1"`
-	Status     string `json:"status" jsonschema:"pending, running, waiting (an approval task), succeeded, failed, cancelled or skipped"`
-	StartedAt  string `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
-	FinishedAt string `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
-	Error      string `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
+	TaskID     string         `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
+	Attempt    int32          `json:"attempt" jsonschema:"attempt number, from 1"`
+	Status     string         `json:"status" jsonschema:"pending, running, waiting (an approval task), succeeded, failed, cancelled or skipped"`
+	StartedAt  string         `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
+	FinishedAt string         `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
+	Error      string         `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
 	Outputs    map[string]any `json:"outputs,omitempty" jsonschema:"outputs of a succeeded attempt"`
 	Model      string         `json:"model,omitempty" jsonschema:"language model the attempt called (llm tasks)"`
 	Usage      *Usage         `json:"usage,omitempty" jsonschema:"token use and cost of the attempt; absent when it called no model"`

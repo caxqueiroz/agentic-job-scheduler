@@ -8,7 +8,7 @@ import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -86,8 +86,16 @@ def test_usage_problems(u: ec.Usage | None, problems: list[str]) -> None:
 def test_total_problems() -> None:
     rows = ec.task_rows(
         [
-            {"task_id": "a", "status": "succeeded", "usage": {**priced(10, 2), "cost_complete": True}},
-            {"task_id": "b", "status": "succeeded", "usage": {**priced(5, 1), "cost_complete": True}},
+            {
+                "task_id": "a",
+                "status": "succeeded",
+                "usage": {**priced(10, 2), "cost_complete": True},
+            },
+            {
+                "task_id": "b",
+                "status": "succeeded",
+                "usage": {**priced(5, 1), "cost_complete": True},
+            },
             {"task_id": "c", "status": "succeeded"},
         ]
     )
@@ -124,9 +132,9 @@ def test_task_rows_and_run_view_from_api_and_cli() -> None:
         ]
     )
     assert api == cli
-    assert ec.run_view({"id": RUN, "status": "RUN_STATUS_FAILED", "trigger": "RUN_TRIGGER_API"}) == (
-        ec.run_view({"run_id": RUN, "status": "failed", "trigger": "api"})
-    )
+    assert ec.run_view(
+        {"id": RUN, "status": "RUN_STATUS_FAILED", "trigger": "RUN_TRIGGER_API"}
+    ) == (ec.run_view({"run_id": RUN, "status": "failed", "trigger": "api"}))
 
 
 def test_by_task_orders_attempts() -> None:
@@ -170,7 +178,7 @@ def test_reply_for_and_tool_result() -> None:
 class FakeMCP(BaseHTTPRequestHandler):
     """Answers initialize with a session id, then tool calls as SSE."""
 
-    seen: list[tuple[str, str, dict[str, Any]]] = []
+    seen: ClassVar[list[tuple[str, str, dict[str, Any]]]] = []
 
     def do_POST(self) -> None:
         msg = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
