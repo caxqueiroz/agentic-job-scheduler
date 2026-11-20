@@ -72,7 +72,7 @@ func runCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	timeout := fs.Duration("timeout", 0, "stop waiting after this long")
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	if *ver < 0 || *ver > 1<<31-1 {
 		return c.usageError("--version must be a positive number")
@@ -214,7 +214,7 @@ func runsCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	limit := fs.Int("limit", 20, "runs to list")
 	pageToken := fs.String("page-token", "", "page token from a previous call")
 	if _, ok := c.parse(fs, args, 0); !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	if *limit < 1 || *limit > 500 {
 		return c.usageError("--limit must be 1 to 500")
@@ -263,7 +263,7 @@ func statusCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(statusUsage)
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	runID, err := runArg(pos[0])
 	if err != nil {
@@ -290,7 +290,7 @@ func cancelCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(cancelUsage)
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	runID, err := runArg(pos[0])
 	if err != nil {

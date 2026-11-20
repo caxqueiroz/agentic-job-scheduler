@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -293,6 +294,92 @@ func TestErrorOutput(t *testing.T) {
 	code, _, stderr = runCLI(t, env, "status", "not-a-uuid", "--json")
 	if code != exitUsage || !strings.HasPrefix(stderr, `{"error":{"code":"invalid_argument","message":`) {
 		t.Fatalf("json error: %d %q", code, stderr)
+	}
+}
+
+// TestJSONParseErrors checks that with --json, wherever it appears, every
+// parse error is exactly one JSON error object on stderr and nothing else.
+func TestJSONParseErrors(t *testing.T) {
+	env := testEnv(t, map[string]string{"AJS_TOKEN": "x"})
+	tests := []struct {
+		name    string
+		args    []string
+		message string
+	}{
+		{"missing argument", []string{"status", "--json"}, "want 1 argument(s), got 0"},
+		{"too many arguments", []string{"cancel", "a", "b", "--json"}, "want 1 argument(s), got 2"},
+		{"unknown flag", []string{"runs", "--json", "--nope"}, "flag provided but not defined: -nope"},
+		{"unknown flag before --json", []string{"runs", "--nope", "--json"}, "flag provided but not defined: -nope"},
+		{"invalid int", []string{"runs", "--json", "--limit", "nope"}, `invalid value "nope" for flag -limit`},
+		{"invalid int before --json", []string{"runs", "--limit", "nope", "--json"}, `invalid value "nope" for flag -limit`},
+		{"invalid duration", []string{"run", "digest", "--poll", "soon", "--json"}, `invalid value "soon" for flag -poll`},
+		{"missing flag value", []string{"logs", "--json", "--task"}, "flag needs an argument: -task"},
+		{"json=true", []string{"status", "--json=true"}, "want 1 argument(s)"},
+		{"single dash", []string{"approve", "-json", "x"}, "want 2 argument(s), got 1"},
+		{"post-parse check", []string{"runs", "--limit", "0", "--json"}, "--limit must be 1 to 500"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			code, stdout, stderr := runCLI(t, env, tt.args...)
+			if code != exitUsage || stdout != "" {
+				t.Fatalf("code %d, stdout %q; want 2 and no stdout", code, stdout)
+			}
+			var got struct {
+				Error struct{ Code, Message string } `json:"error"`
+			}
+			dec := json.NewDecoder(strings.NewReader(stderr))
+			if err := dec.Decode(&got); err != nil {
+				t.Fatalf("stderr is not JSON: %q (%v)", stderr, err)
+			}
+			if dec.More() {
+				t.Fatalf("stderr has more than one JSON value: %q", stderr)
+			}
+			if rest, _ := io.ReadAll(dec.Buffered()); strings.TrimSpace(string(rest)) != "" {
+				t.Fatalf("stderr has text after the JSON error: %q", rest)
+			}
+			if got.Error.Code != "invalid_argument" || !strings.Contains(got.Error.Message, tt.message) {
+				t.Fatalf("error = %+v, want invalid_argument containing %q", got.Error, tt.message)
+			}
+		})
+	}
+}
+
+func TestHumanParseErrorsAndHelp(t *testing.T) {
+	env := testEnv(t, nil)
+	code, stdout, stderr := runCLI(t, env, "runs", "--limit", "nope")
+	if code != exitUsage || stdout != "" || !strings.HasPrefix(stderr, `ajs runs: invalid value "nope" for flag -limit`) || !strings.Contains(stderr, "usage: ajs runs") {
+		t.Fatalf("human parse error: %d %q %q", code, stdout, stderr)
+	}
+	if n := strings.Count(stderr, "usage: ajs runs"); n != 1 {
+		t.Fatalf("usage printed %d times: %q", n, stderr)
+	}
+	for _, flagName := range []string{"-h", "--help"} {
+		code, stdout, stderr = runCLI(t, env, "status", flagName)
+		if code != exitOK || !strings.HasPrefix(stdout, "usage: ajs status") || stderr != "" {
+			t.Fatalf("%s: %d %q %q", flagName, code, stdout, stderr)
+		}
+	}
+}
+
+func TestWantsJSON(t *testing.T) {
+	tests := []struct {
+		args []string
+		want bool
+	}{
+		{nil, false},
+		{[]string{"--json"}, true},
+		{[]string{"-json"}, true},
+		{[]string{"--json=true"}, true},
+		{[]string{"--json=false"}, false},
+		{[]string{"--json", "--json=false"}, false},
+		{[]string{"--", "--json"}, false},
+		{[]string{"json"}, false},
+		{[]string{"--jsonx"}, false},
+	}
+	for _, tt := range tests {
+		if got := wantsJSON(tt.args); got != tt.want {
+			t.Errorf("wantsJSON(%q) = %v, want %v", tt.args, got, tt.want)
+		}
 	}
 }
 

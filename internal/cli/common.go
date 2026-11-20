@@ -33,16 +33,23 @@ type cmdEnv struct {
 	env    Env
 	logger *slog.Logger
 
-	// Set by parse.
-	apiFlag string
-	json    bool
+	// Set by flags and parse.
+	apiFlag   string
+	json      bool
+	usageText string
+	// parseExit is the exit code when parse returns false: 0 for -h,
+	// else a usage error.
+	parseExit int
 }
 
-// flags returns a flag set for the command with --api and --json.
+// flags returns a flag set for the command with --api and --json. The flag
+// package prints nothing itself: parse reports every error, so --json
+// output stays JSON.
 func (c *cmdEnv) flags(usageText string) *flag.FlagSet {
+	c.usageText = usageText
 	fs := flag.NewFlagSet("ajs "+c.name, flag.ContinueOnError)
-	fs.SetOutput(c.stderr)
-	fs.Usage = func() { _, _ = fmt.Fprint(c.stderr, usageText) }
+	fs.SetOutput(io.Discard)
+	fs.Usage = func() {}
 	fs.StringVar(&c.apiFlag, "api", "", "API URL")
 	fs.BoolVar(&c.json, "json", false, "print JSON for scripts")
 	return fs
@@ -50,11 +57,22 @@ func (c *cmdEnv) flags(usageText string) *flag.FlagSet {
 
 // parse parses flags that may come before, between or after positional
 // arguments, and checks the number of positional arguments. It returns
-// false after printing a usage error.
+// false after reporting a usage error (or printing help for -h), with the
+// exit code in c.parseExit.
 func (c *cmdEnv) parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string, bool) {
+	// --json may follow the flag that fails, so look for it first: the
+	// error must be JSON too.
+	c.json = wantsJSON(args)
 	var pos []string
 	for {
-		if err := fs.Parse(args); err != nil {
+		err := fs.Parse(args)
+		if errors.Is(err, flag.ErrHelp) {
+			_, _ = fmt.Fprint(c.stdout, c.usageText)
+			c.parseExit = exitOK
+			return nil, false
+		}
+		if err != nil {
+			c.parseExit = c.usageFailure(err.Error())
 			return nil, false
 		}
 		args = fs.Args()
@@ -65,11 +83,35 @@ func (c *cmdEnv) parse(fs *flag.FlagSet, args []string, wantArgs int) ([]string,
 		args = args[1:]
 	}
 	if len(pos) != wantArgs {
-		c.usageError("want %d argument(s), got %d", wantArgs, len(pos))
-		fs.Usage()
+		c.parseExit = c.usageFailure(fmt.Sprintf("want %d argument(s), got %d", wantArgs, len(pos)))
 		return nil, false
 	}
 	return pos, true
+}
+
+// usageFailure reports a parse error; people also get the usage text.
+func (c *cmdEnv) usageFailure(msg string) int {
+	code := c.fail(&cliError{code: "invalid_argument", message: msg, exit: exitUsage})
+	if !c.json {
+		_, _ = fmt.Fprint(c.stderr, c.usageText)
+	}
+	return code
+}
+
+// wantsJSON reports whether args turn --json on, before "--".
+func wantsJSON(args []string) bool {
+	on := false
+	for _, a := range args {
+		if a == "--" {
+			break
+		}
+		name, val, hasVal := strings.Cut(strings.TrimLeft(a, "-"), "=")
+		if !strings.HasPrefix(a, "-") || name != "json" {
+			continue
+		}
+		on = !hasVal || val == "true" || val == "1" || val == "t" || val == "T" || val == "TRUE" || val == "True"
+	}
+	return on
 }
 
 // cliError is a failure reported to the user with a stable code.

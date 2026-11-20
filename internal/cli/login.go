@@ -42,7 +42,7 @@ type loginView struct {
 func loginCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(loginUsage)
 	if _, ok := c.parse(fs, args, 0); !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	stored, err := loadCredentials(c.env)
 	if err != nil {
@@ -119,7 +119,7 @@ func readToken(r io.Reader, prompt io.Writer) (string, error) {
 func logoutCmd(_ context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(logoutUsage)
 	if _, ok := c.parse(fs, args, 0); !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	removed, err := removeCredentials(c.env)
 	if err != nil {

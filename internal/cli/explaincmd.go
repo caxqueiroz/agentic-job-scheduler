@@ -19,7 +19,7 @@ func explainCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(explainUsage)
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	runID, err := runArg(pos[0])
 	if err != nil {

@@ -38,7 +38,7 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	python := fs.String("python", "", "Python command")
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	module := pos[0]
 	if strings.HasPrefix(module, "-") {

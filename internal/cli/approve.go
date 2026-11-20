@@ -28,7 +28,7 @@ func approveCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	comment := fs.String("comment", "", "comment recorded with the decision")
 	pos, ok := c.parse(fs, args, 2)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	if len(*comment) > maxCommentLen {
 		return c.usageError("--comment is longer than %d characters", maxCommentLen)
@@ -41,7 +41,7 @@ func rejectCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	reason := fs.String("reason", "", "why the step is rejected")
 	pos, ok := c.parse(fs, args, 2)
 	if !ok {
-		return exitUsage
+		return c.parseExit
 	}
 	if strings.TrimSpace(*reason) == "" {
 		return c.usageError("--reason is required and must not be blank")
