@@ -25,7 +25,7 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED
 )
 AND namespace_id = $1
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by
 `
 
 type ClaimRunsToReconcileParams struct {
@@ -62,6 +62,7 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.Error,
+			&i.TriggeredBy,
 		); err != nil {
 			return nil, err
 		}
@@ -74,7 +75,7 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 }
 
 const getRun = `-- name: GetRun :one
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -103,6 +104,7 @@ type GetRunRow struct {
 	StartedAt          pgtype.Timestamptz
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
+	TriggeredBy        string
 	JobName            string
 	JobVersion         int32
 }
@@ -127,6 +129,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Error,
+		&i.TriggeredBy,
 		&i.JobName,
 		&i.JobVersion,
 	)
@@ -134,9 +137,9 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 }
 
 const insertRun = `-- name: InsertRun :one
-INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by
 `
 
 type InsertRunParams struct {
@@ -146,8 +149,11 @@ type InsertRunParams struct {
 	JobVersionID uuid.UUID
 	Inputs       []byte
 	WorkflowID   string
+	TriggeredBy  string
 }
 
+// A run the API starts (manual, api, agent or webhook). It is pending until
+// its workflow start is confirmed.
 func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, error) {
 	row := q.db.QueryRow(ctx, insertRun,
 		arg.ID,
@@ -156,6 +162,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		arg.JobVersionID,
 		arg.Inputs,
 		arg.WorkflowID,
+		arg.TriggeredBy,
 	)
 	var i Run
 	err := row.Scan(
@@ -175,29 +182,69 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		&i.StartedAt,
 		&i.FinishedAt,
 		&i.Error,
+		&i.TriggeredBy,
 	)
 	return i, err
 }
 
+const insertScheduledRun = `-- name: InsertScheduledRun :execrows
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                  status, start_attempts, started_at, triggered_by)
+SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
+       'running', 1, $4::timestamptz, 'schedule'
+FROM job_versions v
+WHERE v.namespace_id = $5 AND v.id = $6
+ON CONFLICT DO NOTHING
+`
+
+type InsertScheduledRunParams struct {
+	ID            uuid.UUID
+	WorkflowID    string
+	TemporalRunID string
+	StartedAt     time.Time
+	NamespaceID   uuid.UUID
+	JobVersionID  uuid.UUID
+}
+
+// Called by a workflow a Temporal Schedule started: the run is recorded
+// already running with its workflow's IDs, so the reconciler never starts
+// it. Repeating it (an activity retry) inserts nothing.
+func (q *Queries) InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertScheduledRun,
+		arg.ID,
+		arg.WorkflowID,
+		arg.TemporalRunID,
+		arg.StartedAt,
+		arg.NamespaceID,
+		arg.JobVersionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
 WHERE r.namespace_id = $1
   AND ($2::uuid IS NULL OR r.job_id = $2::uuid)
   AND (cardinality($3::text[]) = 0 OR r.status = ANY($3::text[]))
-  AND ($4::timestamptz IS NULL OR r.created_at >= $4::timestamptz)
-  AND ($5::timestamptz IS NULL OR r.created_at < $5::timestamptz)
-  AND (NOT $6::boolean OR (r.created_at, r.id) < ($7::timestamptz, $8::uuid))
+  AND (cardinality($4::text[]) = 0 OR r.triggered_by = ANY($4::text[]))
+  AND ($5::timestamptz IS NULL OR r.created_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR r.created_at < $6::timestamptz)
+  AND (NOT $7::boolean OR (r.created_at, r.id) < ($8::timestamptz, $9::uuid))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $9
+LIMIT $10
 `
 
 type ListRunsParams struct {
 	NamespaceID     uuid.UUID
 	JobID           *uuid.UUID
 	Statuses        []string
+	Triggers        []string
 	CreatedAfter    pgtype.Timestamptz
 	CreatedBefore   pgtype.Timestamptz
 	HasCursor       bool
@@ -223,6 +270,7 @@ type ListRunsRow struct {
 	StartedAt          pgtype.Timestamptz
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
+	TriggeredBy        string
 	JobName            string
 	JobVersion         int32
 }
@@ -232,6 +280,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.NamespaceID,
 		arg.JobID,
 		arg.Statuses,
+		arg.Triggers,
 		arg.CreatedAfter,
 		arg.CreatedBefore,
 		arg.HasCursor,
@@ -263,6 +312,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.StartedAt,
 			&i.FinishedAt,
 			&i.Error,
+			&i.TriggeredBy,
 			&i.JobName,
 			&i.JobVersion,
 		); err != nil {
@@ -444,8 +494,8 @@ func (q *Queries) OrchestratorMarkRunRunning(ctx context.Context, arg Orchestrat
 
 const recordStartAttempt = `-- name: RecordStartAttempt :one
 UPDATE runs SET start_attempts = start_attempts + 1, last_start_attempt_at = now()
-WHERE namespace_id = $1 AND id = $2 AND status = 'pending'
-RETURNING start_attempts
+WHERE namespace_id = $1 AND id = $2 AND status = 'pending' AND triggered_by <> 'schedule'
+RETURNING start_attempts, workflow_id
 `
 
 type RecordStartAttemptParams struct {
@@ -453,11 +503,17 @@ type RecordStartAttemptParams struct {
 	ID          uuid.UUID
 }
 
-func (q *Queries) RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (int32, error) {
+type RecordStartAttemptRow struct {
+	StartAttempts int32
+	WorkflowID    string
+}
+
+// Scheduled runs are started by Temporal, never by the API.
+func (q *Queries) RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (RecordStartAttemptRow, error) {
 	row := q.db.QueryRow(ctx, recordStartAttempt, arg.NamespaceID, arg.ID)
-	var start_attempts int32
-	err := row.Scan(&start_attempts)
-	return start_attempts, err
+	var i RecordStartAttemptRow
+	err := row.Scan(&i.StartAttempts, &i.WorkflowID)
+	return i, err
 }
 
 const requestRunCancel = `-- name: RequestRunCancel :one

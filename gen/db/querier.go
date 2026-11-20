@@ -11,6 +11,8 @@ import (
 )
 
 type Querier interface {
+	// Marks a generation applied, only if the row still has that generation.
+	AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
@@ -18,26 +20,47 @@ type Querier interface {
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
+	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
+	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
+	GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSchedule, error)
 	GetToken(ctx context.Context, arg GetTokenParams) (ApiToken, error)
 	// Authentication lookup. This is the one query not filtered by namespace:
 	// it is how the caller's namespace is found.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
+	// Looks a webhook up by the namespace name and id from its URL. A webhook of
+	// another namespace is never found.
+	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
+	InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error)
+	// A run the API starts (manual, api, agent or webhook). It is pending until
+	// its workflow start is confirmed.
 	InsertRun(ctx context.Context, arg InsertRunParams) (Run, error)
+	// Called by a workflow a Temporal Schedule started: the run is recorded
+	// already running with its workflow's IDs, so the reconciler never starts
+	// it. Repeating it (an activity retry) inserts nothing.
+	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Tombstones changed since @since. The reconciler checks that Temporal has
+	// no schedule for them, in case a create whose outcome was unknown landed
+	// after the delete.
+	ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
+	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
 	// Serialises concurrent deploys of one job inside a transaction.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
+	// Held while the row is applied to Temporal: syncs of one job never overlap
+	// and writers wait, so the row cannot change while it is applied.
+	LockSchedule(ctx context.Context, arg LockScheduleParams) (JobSchedule, error)
 	// Reconciler only: a cancel was requested for a run whose workflow start was
 	// never confirmed and is not visible in Temporal after the grace period.
 	MarkRunCancelled(ctx context.Context, arg MarkRunCancelledParams) (int64, error)
@@ -52,12 +75,24 @@ type Querier interface {
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
-	RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (int32, error)
+	// Deploy of a version with a schedule: the new wanted state. Pause state
+	// is kept; a tombstone comes back to life.
+	PutScheduleWanted(ctx context.Context, arg PutScheduleWantedParams) (JobSchedule, error)
+	RecordScheduleSyncError(ctx context.Context, arg RecordScheduleSyncErrorParams) error
+	// Scheduled runs are started by Temporal, never by the API.
+	RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (RecordStartAttemptRow, error)
 	RequestRunCancel(ctx context.Context, arg RequestRunCancelParams) (string, error)
+	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
+	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
+	// Deploy of a version without a schedule.
+	TombstoneSchedule(ctx context.Context, arg TombstoneScheduleParams) (int64, error)
+	TouchJobWebhook(ctx context.Context, arg TouchJobWebhookParams) error
 	// Records use at most once a minute per token.
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
+	// The reconciler's lock: a job another replica is syncing is skipped.
+	TryLockSchedule(ctx context.Context, arg TryLockScheduleParams) (JobSchedule, error)
 	// Records one task attempt. Repeating a write is harmless, and a terminal
 	// attempt status is never replaced.
 	UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error

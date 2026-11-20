@@ -26,6 +26,15 @@ const (
 	StatusCancelled  = "cancelled"
 )
 
+// Run triggers stored in the index (runs.triggered_by).
+const (
+	TriggerManual   = "manual"
+	TriggerSchedule = "schedule"
+	TriggerWebhook  = "webhook"
+	TriggerAgent    = "agent"
+	TriggerAPI      = "api"
+)
+
 // IsTerminal reports whether status is final.
 func IsTerminal(status string) bool {
 	return status == StatusSucceeded || status == StatusFailed || status == StatusCancelled
@@ -104,14 +113,16 @@ func NewService(q db.Querier, l Launcher, logger *slog.Logger, cfg Config) *Serv
 // run is then failed). An ambiguous outcome is not an error: the run stays
 // pending and the reconciler resolves it.
 func (s *Service) Launch(ctx context.Context, nsID, runID, versionID uuid.UUID) error {
-	attempts, err := s.q.RecordStartAttempt(ctx, db.RecordStartAttemptParams{NamespaceID: nsID, ID: runID})
+	// A scheduled run is never pending and never matched here: Temporal
+	// started it, so starting it again would duplicate it.
+	att, err := s.q.RecordStartAttempt(ctx, db.RecordStartAttemptParams{NamespaceID: nsID, ID: runID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // no longer pending: nothing to start
+		return nil // no longer pending (or not ours to start): nothing to start
 	}
 	if err != nil {
 		return fmt.Errorf("record start attempt: %w", err)
 	}
-	wf := WorkflowID(runID)
+	attempts, wf := att.StartAttempts, att.WorkflowID
 	res, err := s.launcher.Start(ctx, StartParams{WorkflowID: wf, NamespaceID: nsID, RunID: runID, JobVersionID: versionID})
 	switch {
 	case err == nil, errors.Is(err, ErrAlreadyStarted):

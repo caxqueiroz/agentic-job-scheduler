@@ -13,6 +13,9 @@ WHERE namespace_id = @namespace_id AND id = @id;
 -- name: GetJobByName :one
 SELECT * FROM jobs WHERE namespace_id = @namespace_id AND name = @name;
 
+-- name: GetJobByID :one
+SELECT * FROM jobs WHERE namespace_id = @namespace_id AND id = @id;
+
 -- name: ListJobs :many
 SELECT * FROM jobs
 WHERE namespace_id = @namespace_id AND name > @after_name::text
