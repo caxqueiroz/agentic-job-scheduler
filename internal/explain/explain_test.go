@@ -2,6 +2,7 @@ package explain
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,13 +73,39 @@ func TestBuild(t *testing.T) {
 			for _, f := range got.FailedTasks {
 				ids = append(ids, f.TaskID)
 			}
-			if fmt.Sprint(ids) != fmt.Sprint(tc.failed) || got.Summary != tc.summary || got.Source != SourceRawError {
+			if fmt.Sprint(ids) != fmt.Sprint(tc.failed) || got.Summary != tc.summary || got.Source != SourceClassified {
 				t.Fatalf("Build = %+v", got)
 			}
 			if got.FailedTasks == nil {
 				t.Fatal("FailedTasks is nil; it must encode as []")
 			}
 		})
+	}
+}
+
+func TestBuildClassifiesAndRedacts(t *testing.T) {
+	got := Build(Run{Status: "failed", Error: "task b failed: token=synthetic-secret"}, []Attempt{
+		{TaskID: "a", Attempt: 1, Status: "failed", Error: "optional", ErrorType: "ToolError"},
+		{TaskID: "b", Attempt: 1, Status: "failed", Error: "quota (HTTP 429) password=hunter2", ErrorType: "RateLimited"},
+	})
+	if got.Classification != "rate_limit" || len(got.SuggestedSteps) == 0 {
+		t.Fatalf("classification = %q, steps %v", got.Classification, got.SuggestedSteps)
+	}
+	if got.FailedTasks[0].Classification != "tool_error" || got.FailedTasks[1].Classification != "rate_limit" {
+		t.Fatalf("task classes = %+v", got.FailedTasks)
+	}
+	if !strings.HasPrefix(got.Summary, "Task b failed") {
+		t.Fatalf("summary = %q", got.Summary)
+	}
+	all := fmt.Sprintf("%+v", got)
+	if strings.Contains(all, "hunter2") || strings.Contains(all, "synthetic-secret") {
+		t.Fatalf("not redacted: %s", all)
+	}
+	if c := Build(Run{Status: "cancelled"}, nil); c.Classification != "cancelled" {
+		t.Fatalf("cancelled run class = %q", c.Classification)
+	}
+	if c := Build(Run{Status: "succeeded"}, nil); c.Classification != "" || c.SuggestedSteps != nil {
+		t.Fatalf("succeeded run = %+v", c)
 	}
 }
 

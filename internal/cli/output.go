@@ -204,13 +204,16 @@ func writeLog(w io.Writer, l logView) {
 func writeExplanation(w io.Writer, e explain.Explanation) {
 	_, _ = fmt.Fprintf(w, "Run %s (%s): %s\n", e.RunID, e.JobName, e.Status)
 	_, _ = fmt.Fprintln(w, e.Summary)
+	if e.Classification != "" {
+		_, _ = fmt.Fprintf(w, "Classification: %s\n", e.Classification)
+	}
 	if e.RunError != "" {
 		_, _ = fmt.Fprintf(w, "\nRun error: %s\n", oneLine(e.RunError))
 	}
 	if len(e.FailedTasks) > 0 {
 		_, _ = fmt.Fprintln(w, "\nFailed tasks:")
 		for _, ft := range e.FailedTasks {
-			_, _ = fmt.Fprintf(w, "  %s, %d attempt(s), last error: %s\n", ft.TaskID, ft.Attempts, oneLine(ft.LastError))
+			_, _ = fmt.Fprintf(w, "  %s (%s), %d attempt(s), last error: %s\n", ft.TaskID, ft.Classification, ft.Attempts, oneLine(ft.LastError))
 			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 			for _, a := range ft.History {
 				_, _ = fmt.Fprintf(tw, "    attempt %d\t%s\t%s\t%s\n", a.Attempt, a.Status, humanTime(a.FinishedAt), oneLine(a.Error))
@@ -218,8 +221,11 @@ func writeExplanation(w io.Writer, e explain.Explanation) {
 			_ = tw.Flush()
 		}
 	}
-	if e.Source == explain.SourceRawError && e.Status == "failed" {
-		_, _ = fmt.Fprintln(w, "\nThe errors are shown as recorded; failures are not classified yet.")
+	if len(e.SuggestedSteps) > 0 {
+		_, _ = fmt.Fprintln(w, "\nNext steps:")
+		for _, s := range e.SuggestedSteps {
+			_, _ = fmt.Fprintf(w, "  - %s\n", s)
+		}
 	}
 }
 

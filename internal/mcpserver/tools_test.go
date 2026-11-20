@@ -77,7 +77,7 @@ func TestToolsAgainstAPI(t *testing.T) {
 	// explain_failure on a run that did not fail, then on a failed one.
 	var ex mcpserver.ExplainFailureOutput
 	mustOK(t, call(t, cs, mcpserver.ToolExplainFailure, map[string]any{"run_id": runID}, &ex), "explain_failure")
-	if ex.Source != "raw_error" || len(ex.FailedTasks) != 0 || !contains(ex.Summary, "not") {
+	if ex.Source != "classified" || len(ex.FailedTasks) != 0 || !contains(ex.Summary, "not") {
 		t.Fatalf("explain_failure (not failed) = %+v", ex)
 	}
 	mustOK(t, call(t, cs, mcpserver.ToolStartRun, map[string]any{"job_name": "digest", "inputs": map[string]any{"topic": "b"}}, &started), "start_run 2")

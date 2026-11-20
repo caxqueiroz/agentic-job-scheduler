@@ -29,6 +29,17 @@ service RunService {
   // Reject submits a rejection for a waiting approval task. Requires scope
   // approve. As for Approve, the outcome is read from GetRun.
   rpc Reject(RejectRequest) returns (RejectResponse) {}
+  // ExplainFailure says why a run failed: the failed task and the path that
+  // led to it, the classified error with suggested next steps, the retry
+  // history, the last log lines and the inputs, with secrets redacted.
+  // Requires scope read.
+  rpc ExplainFailure(ExplainFailureRequest) returns (ExplainFailureResponse) {}
+  // RetryRun starts a new run of a failed or cancelled run's job version
+  // with the same inputs. With from_task_id, the new run reuses the outputs
+  // of the tasks that succeeded upstream of that task, read from the run's
+  // Temporal history, and runs that task and everything after it again.
+  // Requires scope run.
+  rpc RetryRun(RetryRunRequest) returns (RetryRunResponse) {}
 }
 
 // ApprovalStatus is the state of an approval step.
@@ -150,6 +161,10 @@ message Run {
   google.protobuf.Timestamp cancel_requested_at = 10;
   string error = 11;
   RunTrigger trigger = 12;
+  // Set on a run started by RetryRun: the run it retries.
+  string retry_of_run_id = 13;
+  // Set when the retry started from a task: that task's id.
+  string retry_from_task_id = 14;
 }
 
 // TaskRun is one attempt of one task of a run.
@@ -169,6 +184,9 @@ message TaskRun {
   // The model and provider of the attempt's language model calls.
   string model = 10;
   string provider = 11;
+  // Set when the attempt did not run: its outputs were reused from this
+  // run (a retry from a later task).
+  string reused_from_run_id = 12;
 }
 
 message StartRunRequest {
@@ -275,4 +293,108 @@ message ListTaskLogsResponse {
   repeated TaskLog logs = 1;
   // Empty when there are no more results.
   string next_page_token = 2;
+}
+
+// FailureClass is what kind of failure a task error is.
+enum FailureClass {
+  // No error was recorded.
+  FAILURE_CLASS_UNSPECIFIED = 0;
+  // The task, a tool or the run took longer than its timeout.
+  FAILURE_CLASS_TIMEOUT = 1;
+  // A model provider or a tool refused calls because of a rate limit.
+  FAILURE_CLASS_RATE_LIMIT = 2;
+  // A tool call failed or was called with invalid arguments.
+  FAILURE_CLASS_TOOL_ERROR = 3;
+  // The model refused to answer.
+  FAILURE_CLASS_MODEL_REFUSAL = 4;
+  // The task's outputs (or the model's answer) did not match what the job
+  // declares.
+  FAILURE_CLASS_INVALID_OUTPUT = 5;
+  // The task's code raised an error.
+  FAILURE_CLASS_CODE_EXCEPTION = 6;
+  // The task or the run was cancelled.
+  FAILURE_CLASS_CANCELLED = 7;
+}
+
+// LlmSummaryStatus says whether an explanation has a language model summary.
+enum LlmSummaryStatus {
+  LLM_SUMMARY_STATUS_UNSPECIFIED = 0;
+  // Not asked for, or the server's setting is off (the default).
+  LLM_SUMMARY_STATUS_DISABLED = 1;
+  LLM_SUMMARY_STATUS_OK = 2;
+  // Asked for and enabled, but the summary could not be made in time.
+  LLM_SUMMARY_STATUS_UNAVAILABLE = 3;
+}
+
+// FailedTaskExplanation explains one failed task (or fan-out item).
+message FailedTaskExplanation {
+  // The task as the run index names it: "<task_id>[<item_index>]" for a
+  // fan-out item, else the task id.
+  string task_row_id = 1;
+  // The task id in the job spec.
+  string task_id = 2;
+  // The fan-out item, unset for a task that does not fan out.
+  optional int32 item_index = 3;
+  int32 attempts = 4;
+  // The last attempt's error, with secrets redacted.
+  string error = 5;
+  string error_type = 6;
+  FailureClass classification = 7;
+  repeated string suggested_steps = 8;
+  // Every attempt, oldest first. Errors are redacted.
+  repeated TaskRun history = 9;
+  // The last log lines of the last attempt, oldest first, redacted.
+  repeated LogLine last_logs = 10;
+  // The task's resolved inputs, redacted. Unset when they were not recorded.
+  google.protobuf.Struct inputs = 11;
+}
+
+// FailureExplanation says why a run failed.
+message FailureExplanation {
+  string run_id = 1;
+  string job_name = 2;
+  int32 job_version = 3;
+  RunStatus status = 4;
+  // One plain sentence on what failed.
+  string summary = 5;
+  // The classification of the failure that ended the run.
+  FailureClass classification = 6;
+  repeated string suggested_steps = 7;
+  // The run-level error, redacted.
+  string run_error = 8;
+  // The task whose failure ended the run. Unset when no task failed (a run
+  // timeout, a cancel, or a run that did not fail).
+  FailedTaskExplanation failed_task = 9;
+  // Task ids from a first task to the failed task, along edges that ran.
+  repeated string path = 10;
+  // Other tasks whose last attempt failed (optional tasks, other fan-out
+  // items).
+  repeated FailedTaskExplanation other_failed_tasks = 11;
+  // The run's inputs, redacted.
+  google.protobuf.Struct run_inputs = 12;
+  string llm_summary = 13;
+  LlmSummaryStatus llm_summary_status = 14;
+}
+
+message ExplainFailureRequest {
+  string run_id = 1;
+  // Ask for a language model summary. Ignored unless the server enables it.
+  bool include_llm_summary = 2;
+}
+
+message ExplainFailureResponse {
+  FailureExplanation explanation = 1;
+}
+
+message RetryRunRequest {
+  string run_id = 1;
+  // Empty retries the whole run. Otherwise a task id of the run's job spec:
+  // the tasks that succeeded upstream of it are reused.
+  string from_task_id = 2;
+  // As for StartRun: MANUAL, AGENT or API. Unset means API.
+  RunTrigger trigger = 3;
+}
+
+message RetryRunResponse {
+  Run run = 1;
 }

@@ -1,9 +1,8 @@
-// Package explain builds the failure explanation of a run from what the run
-// index records: the run error and the attempts of each task. The MCP server
-// and the ajs command line share it, so both say the same thing.
-//
-// Until the scheduler classifies failures (AJS-10), the explanation is the
-// recorded errors without classification, and Source is "raw_error".
+// Package explain classifies failures, redacts secrets and builds failure
+// explanations. The API's RunService.ExplainFailure builds the full
+// explanation (Failure); the MCP server and the ajs command line build a
+// compact one from GetRun (Build), with the same classification, so every
+// surface says the same thing.
 package explain
 
 import (
@@ -16,28 +15,32 @@ import (
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
 
-// SourceRawError marks an explanation made of the errors as recorded.
-const SourceRawError = "raw_error"
+// SourceClassified marks an explanation whose errors are classified.
+const SourceClassified = "classified"
 
 // Explanation says why a run failed.
 type Explanation struct {
 	RunID   string `json:"run_id"`
 	JobName string `json:"job_name"`
 	Status  string `json:"status" jsonschema:"run status"`
-	// Source says where the explanation comes from. "raw_error" until the
-	// scheduler classifies failures (AJS-10).
-	Source      string       `json:"source" jsonschema:"raw_error: the errors as recorded, without classification"`
-	Summary     string       `json:"summary" jsonschema:"one plain sentence on what failed"`
-	RunError    string       `json:"run_error,omitempty" jsonschema:"run-level error"`
-	FailedTasks []FailedTask `json:"failed_tasks" jsonschema:"tasks whose last attempt failed, in the order they ran"`
+	// Source says where the explanation comes from.
+	Source  string `json:"source" jsonschema:"classified: the recorded errors, redacted and classified"`
+	Summary string `json:"summary" jsonschema:"one plain sentence on what failed"`
+	// Classification is the class of the failure that ended the run.
+	Classification string       `json:"classification,omitempty" jsonschema:"timeout, rate_limit, tool_error, model_refusal, invalid_output, code_exception or cancelled"`
+	SuggestedSteps []string     `json:"suggested_steps,omitempty" jsonschema:"what to try next for this classification"`
+	RunError       string       `json:"run_error,omitempty" jsonschema:"run-level error"`
+	FailedTasks    []FailedTask `json:"failed_tasks" jsonschema:"tasks whose last attempt failed, in the order they ran"`
 }
 
 // FailedTask is a task whose last attempt failed.
 type FailedTask struct {
-	TaskID    string        `json:"task_id"`
-	Attempts  int           `json:"attempts" jsonschema:"attempts made"`
-	LastError string        `json:"last_error"`
-	History   []AttemptInfo `json:"history" jsonschema:"every attempt, oldest first"`
+	TaskID         string        `json:"task_id"`
+	Attempts       int           `json:"attempts" jsonschema:"attempts made"`
+	LastError      string        `json:"last_error"`
+	ErrorType      string        `json:"error_type,omitempty" jsonschema:"application error type of the last attempt"`
+	Classification string        `json:"classification" jsonschema:"class of the last attempt's error"`
+	History        []AttemptInfo `json:"history" jsonschema:"every attempt, oldest first"`
 }
 
 // AttemptInfo is one attempt in a failed task's history.
@@ -64,6 +67,7 @@ type Attempt struct {
 	Attempt    int32
 	Status     string
 	Error      string
+	ErrorType  string
 	FinishedAt string
 }
 
@@ -76,7 +80,7 @@ func FromProto(run *ajsv1.Run, taskRuns []*ajsv1.TaskRun) Explanation {
 	attempts := make([]Attempt, 0, len(taskRuns))
 	for _, t := range taskRuns {
 		attempts = append(attempts, Attempt{
-			TaskID: t.GetTaskId(), Attempt: t.GetAttempt(), Error: t.GetError(),
+			TaskID: t.GetTaskId(), Attempt: t.GetAttempt(), Error: t.GetError(), ErrorType: t.GetErrorType(),
 			Status:     EnumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
 			FinishedAt: Timestamp(t.GetFinishedAt()),
 		})
@@ -85,38 +89,111 @@ func FromProto(run *ajsv1.Run, taskRuns []*ajsv1.TaskRun) Explanation {
 }
 
 // Build explains run from its task attempts, given in the order they ran.
+// Errors are redacted.
 func Build(run Run, attempts []Attempt) Explanation {
 	out := Explanation{
-		RunID: run.RunID, JobName: run.JobName, Status: run.Status, Source: SourceRawError,
-		RunError: run.Error, FailedTasks: []FailedTask{},
+		RunID: run.RunID, JobName: run.JobName, Status: run.Status, Source: SourceClassified,
+		RunError: RedactText(run.Error), FailedTasks: []FailedTask{},
 	}
-	var order []string
-	byTask := map[string][]Attempt{}
-	for _, a := range attempts {
-		if _, seen := byTask[a.TaskID]; !seen {
-			order = append(order, a.TaskID)
-		}
-		byTask[a.TaskID] = append(byTask[a.TaskID], a)
-	}
-	for _, id := range order {
-		hist := byTask[id]
-		last := hist[0]
-		for _, a := range hist {
-			if a.Attempt >= last.Attempt {
-				last = a
-			}
-		}
+	for _, g := range groupAttempts(attempts) {
+		last := g.last()
 		if last.Status != "failed" {
 			continue
 		}
-		ft := FailedTask{TaskID: id, Attempts: len(hist), LastError: last.Error, History: make([]AttemptInfo, 0, len(hist))}
-		for _, a := range hist {
-			ft.History = append(ft.History, AttemptInfo{Attempt: a.Attempt, Status: a.Status, Error: a.Error, FinishedAt: a.FinishedAt})
+		ft := FailedTask{
+			TaskID: g.id, Attempts: len(g.attempts), LastError: RedactText(last.Error), ErrorType: last.ErrorType,
+			Classification: ClassName(Classify(last.Status, last.ErrorType, last.Error)),
+			History:        make([]AttemptInfo, 0, len(g.attempts)),
+		}
+		for _, a := range g.attempts {
+			ft.History = append(ft.History, AttemptInfo{Attempt: a.Attempt, Status: a.Status, Error: RedactText(a.Error), FinishedAt: a.FinishedAt})
 		}
 		out.FailedTasks = append(out.FailedTasks, ft)
 	}
+	if c, ok := runClass(run, out.FailedTasks); ok {
+		out.Classification = ClassName(c)
+		out.SuggestedSteps = SuggestedSteps(c)
+	}
 	out.Summary = summarize(out)
 	return out
+}
+
+// runClass is the class of the failure that ended run: its primary failed
+// task's, else the run's own. ok is false for a run that did not fail.
+func runClass(run Run, failed []FailedTask) (ajsv1.FailureClass, bool) {
+	switch run.Status {
+	case "cancelled":
+		return ajsv1.FailureClass_FAILURE_CLASS_CANCELLED, true
+	case "failed":
+	default:
+		return ajsv1.FailureClass_FAILURE_CLASS_UNSPECIFIED, false
+	}
+	ids := make([]string, 0, len(failed))
+	for _, f := range failed {
+		ids = append(ids, f.TaskID)
+	}
+	if i := primaryIndex(run.Error, ids, nil); i >= 0 {
+		f := failed[i]
+		return Classify("failed", f.ErrorType, f.History[len(f.History)-1].Error), true
+	}
+	return Classify("failed", "", run.Error), true
+}
+
+type attemptGroup struct {
+	id       string
+	attempts []Attempt
+}
+
+func (g attemptGroup) last() Attempt {
+	last := g.attempts[0]
+	for _, a := range g.attempts {
+		if a.Attempt >= last.Attempt {
+			last = a
+		}
+	}
+	return last
+}
+
+// groupAttempts groups attempts by task row id, in first-seen order.
+func groupAttempts(attempts []Attempt) []attemptGroup {
+	var out []attemptGroup
+	index := map[string]int{}
+	for _, a := range attempts {
+		i, seen := index[a.TaskID]
+		if !seen {
+			i = len(out)
+			index[a.TaskID] = i
+			out = append(out, attemptGroup{id: a.TaskID})
+		}
+		out[i].attempts = append(out[i].attempts, a)
+	}
+	return out
+}
+
+// primaryIndex picks the failed task row that ended the run: the one the
+// run error names ("task <row> failed: ..."), else the first that is not
+// optional, else the first. -1 when there is none.
+func primaryIndex(runError string, rows []string, optional func(row string) bool) int {
+	if len(rows) == 0 {
+		return -1
+	}
+	if rest, ok := strings.CutPrefix(runError, "task "); ok {
+		if row, _, ok := strings.Cut(rest, " failed"); ok {
+			for i, r := range rows {
+				if r == row {
+					return i
+				}
+			}
+		}
+	}
+	if optional != nil {
+		for i, r := range rows {
+			if !optional(r) {
+				return i
+			}
+		}
+	}
+	return 0
 }
 
 func summarize(e Explanation) string {
@@ -133,7 +210,12 @@ func summarize(e Explanation) string {
 		}
 		return "The run failed, and no task error was recorded."
 	}
-	ft := e.FailedTasks[0]
+	ids := make([]string, 0, len(e.FailedTasks))
+	for _, f := range e.FailedTasks {
+		ids = append(ids, f.TaskID)
+	}
+	i := primaryIndex(e.RunError, ids, nil)
+	ft := e.FailedTasks[i]
 	msg := fmt.Sprintf("Task %s failed after %d attempt(s)", ft.TaskID, ft.Attempts)
 	if ft.LastError != "" {
 		msg += ": " + ft.LastError

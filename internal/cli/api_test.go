@@ -311,7 +311,7 @@ func TestCommandsAgainstAPI(t *testing.T) {
 	}
 	code, stdout, stderr = runCLI(t, env, "explain", started.RunID, "--json")
 	mustCode(t, "explain --json", code, 0, stdout, stderr)
-	if e := decode[explain.Explanation](t, "explain", stdout); e.Status != "failed" || len(e.FailedTasks) != 1 || e.Source != "raw_error" {
+	if e := decode[explain.Explanation](t, "explain", stdout); e.Status != "failed" || len(e.FailedTasks) != 1 || e.Source != "classified" {
 		t.Fatalf("explain --json = %+v", e)
 	}
 
