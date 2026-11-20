@@ -51,6 +51,30 @@ func WithPrincipal(ctx context.Context, p Principal) context.Context {
 	return context.WithValue(ctx, principalKey{}, p)
 }
 
+// Slot lets an outer interceptor (logging) see the principal that the auth
+// interceptor finds further in.
+type Slot struct {
+	p  Principal
+	ok bool
+}
+
+type slotKey struct{}
+
+// WithSlot returns a context carrying an empty slot.
+func WithSlot(ctx context.Context) (context.Context, *Slot) {
+	s := &Slot{}
+	return context.WithValue(ctx, slotKey{}, s), s
+}
+
+// Principal returns the principal recorded in the slot.
+func (s *Slot) Principal() (Principal, bool) { return s.p, s.ok }
+
+func fillSlot(ctx context.Context, p Principal) {
+	if s, ok := ctx.Value(slotKey{}).(*Slot); ok {
+		s.p, s.ok = p, true
+	}
+}
+
 // FromContext returns the principal set by the interceptor.
 func FromContext(ctx context.Context) (Principal, bool) {
 	p, ok := ctx.Value(principalKey{}).(Principal)

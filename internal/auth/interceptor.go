@@ -70,6 +70,7 @@ func (i *Interceptor) Authorize(ctx context.Context, procedure, authorization st
 	if err := i.store.TouchToken(ctx, p); err != nil {
 		i.logger.WarnContext(ctx, "record token use failed", "token_id", p.TokenID.String(), "error", err)
 	}
+	fillSlot(ctx, p)
 	return WithPrincipal(ctx, p), nil
 }
 
