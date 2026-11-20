@@ -39,8 +39,18 @@ func TestReplayRecordedHistories(t *testing.T) {
 			t.Errorf("missing recorded history %s.json", name)
 		}
 	}
-	for _, f := range files {
-		t.Run(filepath.Base(f), func(t *testing.T) {
+	// Histories of earlier RunJob versions, kept while their runs may be in
+	// flight: v1 is from before task outputs were written to the index.
+	older, err := filepath.Glob(filepath.Join(historiesDir, "*", "*.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range append(files, older...) {
+		rel, err := filepath.Rel(historiesDir, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Run(rel, func(t *testing.T) {
 			r := worker.NewWorkflowReplayer()
 			r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
 			if err := r.ReplayWorkflowHistoryFromJSONFile(quietLogger(), f); err != nil {
