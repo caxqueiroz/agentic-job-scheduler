@@ -546,6 +546,12 @@ JOB_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = [
         "unknown time zone 'Mars/Olympus'",
     ),
     ("schedule of the wrong type", noop, {"schedule": 5}, "must be a cron string or ajs.Schedule"),
+    (
+        "unknown overlap policy",
+        noop,
+        {"schedule": ajs.Schedule("0 0 * * *", overlap="queue")},  # type: ignore[arg-type]
+        "overlap must be one of 'skip', 'buffer_one', 'allow_all', not 'queue'",
+    ),
     ("input schema of type string", noop, {"input_schema": {"type": "string"}}, '"type": "object"'),
     ("input schema not a mapping", noop, {"input_schema": ["x"]}, "must be a JSON Schema object"),
     (

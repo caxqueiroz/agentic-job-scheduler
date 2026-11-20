@@ -392,6 +392,50 @@ def test_schedule_and_job_fields() -> None:
     assert spec["specFormat"] == 1
 
 
+@pytest.mark.parametrize(
+    ("overlap", "want"),
+    [
+        ("skip", None),
+        ("buffer_one", "OVERLAP_POLICY_BUFFER_ONE"),
+        ("allow_all", "OVERLAP_POLICY_ALLOW_ALL"),
+    ],
+)
+def test_schedule_overlap(overlap: ajs.OverlapPolicy, want: str | None) -> None:
+    spec = build(lambda: a(), schedule=ajs.Schedule("0 6 * * *", overlap=overlap))
+    assert spec["schedule"].get("overlap") == want
+    assert ajs.compute_version(spec) == spec["version"]
+
+
+def test_overlap_version_matches_go() -> None:
+    # Same spec and version as internal/jobspec/overlap_test.go.
+    spec = {
+        "specFormat": 1,
+        "name": "nightly",
+        "schedule": {
+            "cron": "0 2 * * *",
+            "timezone": "UTC",
+            "overlap": "OVERLAP_POLICY_BUFFER_ONE",
+        },
+        "tasks": [
+            {
+                "id": "a",
+                "kind": "TASK_KIND_PYTHON",
+                "function": "m:a",
+                "idempotency": {"mode": "IDEMPOTENCY_MODE_IDEMPOTENT"},
+            }
+        ],
+    }
+    assert ajs.compute_version(spec) == (
+        "sha256:5cfd24537d1021428fd2ca414643bca58598c0b0d5fe7a13ef7fe32d26539e55"
+    )
+
+
+def test_skip_overlap_keeps_the_version() -> None:
+    plain = build(lambda: a(), schedule="0 6 * * *")
+    skip = build(lambda: a(), schedule=ajs.Schedule("0 6 * * *", overlap="skip"))
+    assert plain["version"] == skip["version"]
+
+
 # ---- building modules ----------------------------------------------------------
 
 
