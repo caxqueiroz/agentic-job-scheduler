@@ -2,9 +2,11 @@ import { useCallback, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../api";
-import { Badge, ErrorBox, Facts, JsonView, Loading, NotReported, Section } from "../components";
-import { durationBetween, formatTime, none } from "../format";
+import { Approvals } from "../Approvals";
+import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
+import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../format";
 import { GraphView } from "../GraphView";
+import { ApprovalStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { useClients, useSession } from "../useSession";
 import { graphOf, parseSpec } from "../spec";
@@ -15,6 +17,7 @@ import {
   pollWhileRunning,
   runPollMs,
   runStatus,
+  runTrigger,
   summarizeTasks,
   summaryLabel,
   type Tone,
@@ -84,7 +87,11 @@ export function RunPage() {
   }
 
   const [label, tone] = runStatus(run.status);
-  const mayCancel = canCancel(run.status) && hasScope(session?.scopes ?? [], Scope.RUN);
+  const scopes = session?.scopes ?? [];
+  const mayCancel = canCancel(run.status) && hasScope(scopes, Scope.RUN);
+  const approvals = res.data?.approvals ?? [];
+  const waiting = approvals.filter((a) => a.status === ApprovalStatus.WAITING).length;
+  const usage = res.data?.usage;
   const nowMs = Date.now();
   return (
     <>
@@ -125,13 +132,20 @@ export function RunPage() {
             ["Finished", formatTime(run.finishedAt)],
             ["Duration", durationBetween(run.startedAt, run.finishedAt, nowMs)],
             ["Cancel requested", run.cancelRequestedAt ? formatTime(run.cancelRequestedAt) : none],
-            ["Total cost", <NotReported />],
-            ["Trigger", <NotReported />],
-            ["Approvals", <NotReported />],
+            ["Trigger", runTrigger(run.trigger)],
+            ["Total cost", formatCost(usage) ?? "none recorded"],
+            ["Tokens", formatTokens(usage) ?? none],
+            ["Approvals", approvals.length === 0 ? none : waiting > 0 ? `${waiting} waiting` : `${approvals.length} decided`],
             ["Workflow", <span className="mono">{run.workflowId}</span>],
           ]}
         />
       </Section>
+
+      {approvals.length > 0 && (
+        <Section title="Approvals">
+          <Approvals runId={run.id} approvals={approvals} canDecide={hasScope(scopes, Scope.APPROVE)} onDecided={res.reload} />
+        </Section>
+      )}
 
       <Section title="Graph">
         {graph ? (
@@ -145,9 +159,55 @@ export function RunPage() {
         <TimelineView taskRuns={taskRuns} nowMs={nowMs} linkFor={linkFor} />
       </Section>
 
+      <Section title="Cost by task">
+        <TaskCosts taskRuns={taskRuns} linkFor={linkFor} />
+      </Section>
+
       <Section title="Inputs">
         <JsonView value={run.inputs} />
       </Section>
     </>
+  );
+}
+
+// TaskCosts lists the token use and cost of each task row that recorded
+// any, summed over its attempts (failed ones included, like the run total).
+function TaskCosts({ taskRuns, linkFor }: { taskRuns: readonly TaskRun[]; linkFor: (rowId: string) => string }) {
+  const rows = new Map<string, TaskRun[]>();
+  for (const tr of taskRuns) {
+    if (hasUsage(tr.usage)) rows.set(tr.taskId, [...(rows.get(tr.taskId) ?? []), tr]);
+  }
+  if (rows.size === 0) {
+    return <p className="muted">No task recorded token use or cost.</p>;
+  }
+  return (
+    <table className="table">
+      <thead>
+        <tr>
+          <th>Task</th>
+          <th>Model</th>
+          <th>Tokens</th>
+          <th>Cost</th>
+        </tr>
+      </thead>
+      <tbody>
+        {[...rows].map(([rowId, attempts]) => {
+          const total = sumUsage(attempts.map((a) => a.usage));
+          const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
+          return (
+            <tr key={rowId}>
+              <td data-label="Task">
+                <Link to={linkFor(rowId)} className="mono">
+                  {rowId}
+                </Link>
+              </td>
+              <td data-label="Model">{models.join(", ") || none}</td>
+              <td data-label="Tokens">{formatTokens(total) ?? none}</td>
+              <td data-label="Cost">{formatCost(total) ?? none}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
   );
 }

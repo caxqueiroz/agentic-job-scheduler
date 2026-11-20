@@ -23,11 +23,6 @@ export function Loading({ show }: { show: boolean }) {
   return show ? <p className="muted">Loading…</p> : null;
 }
 
-// NotReported marks data the backend does not provide yet.
-export function NotReported() {
-  return <span className="muted">not reported yet</span>;
-}
-
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="card">

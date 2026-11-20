@@ -1,10 +1,15 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "react-router";
 
-import { Badge, ErrorBox, Facts, Loading, NotReported, Section } from "../components";
-import { durationBetween, formatDuration, formatTime, none } from "../format";
-import { useClients } from "../useSession";
+import { hasScope } from "../api";
+import { Approvals } from "../Approvals";
+import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
+import { durationBetween, formatCost, formatDuration, formatTime, formatTokens, none, sumUsage } from "../format";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { ownOutputs, resolveTaskInputs, type Outputs, type RunData, type TaskInputs } from "../inputs";
+import { useClients, useSession } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
+import { TaskLogsView } from "../TaskLogsView";
 import {
   baseTaskId,
   completionOf,
@@ -31,6 +36,7 @@ export function TaskPage() {
   const taskId = baseTaskId(param);
   const only = instanceIndex(param);
   const { runs, jobs } = useClients();
+  const { session } = useSession();
   const res = useQuery(`run:${id}`, () => runs.getRun({ runId: id }), { pollMs: pollWhileRunning });
   const run = res.data?.run;
   const versionKey = run ? `${run.jobName}@${run.jobVersion}` : "";
@@ -64,6 +70,14 @@ export function TaskPage() {
   const [label, tone] = summaryLabel(summary, wholeFanOut, completion);
   const recorded = summary?.instances.length ?? 0;
 
+  const data: RunData | null =
+    spec && run ? { spec, inputs: run.inputs ?? {}, taskRuns: res.data?.taskRuns ?? [], status: run.status } : null;
+  const inputs = data ? resolveTaskInputs(data, taskId, only) : null;
+  const outputs = data ? ownOutputs(data, taskId, only) : null;
+  const usage = sumUsage(attempts.map((a) => a.usage));
+  const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
+  const approvals = (res.data?.approvals ?? []).filter((a) => a.taskId === taskId);
+
   return (
     <>
       <p className="crumbs">
@@ -94,9 +108,24 @@ export function TaskPage() {
             ["Started", startMs === null ? none : new Date(startMs).toLocaleString()],
             ["Finished", finishMs === null ? none : new Date(finishMs).toLocaleString()],
             ["Duration", startMs === null ? none : formatDuration((finishMs ?? nowMs) - startMs)],
+            ["Cost", formatCost(usage) ?? "none recorded"],
+            ["Tokens", formatTokens(usage) ?? none],
+            ["Model", models.join(", ") || none],
           ]}
         />
       </Section>
+
+      {approvals.length > 0 && run && (
+        <Section title="Approval">
+          <Approvals
+            runId={run.id}
+            approvals={approvals}
+            canDecide={hasScope(session?.scopes ?? [], Scope.APPROVE)}
+            onDecided={res.reload}
+            linkTasks={false}
+          />
+        </Section>
+      )}
 
       {errors.length > 0 && (
         <Section title="Error">
@@ -124,6 +153,7 @@ export function TaskPage() {
                 <th>Started</th>
                 <th>Finished</th>
                 <th>Duration</th>
+                <th>Cost</th>
                 <th>Error</th>
               </tr>
             </thead>
@@ -146,6 +176,7 @@ export function TaskPage() {
                     <td data-label="Started">{formatTime(a.startedAt)}</td>
                     <td data-label="Finished">{formatTime(a.finishedAt)}</td>
                     <td data-label="Duration">{durationBetween(a.startedAt, a.finishedAt, nowMs)}</td>
+                    <td data-label="Cost">{formatCost(a.usage) ?? none}</td>
                     <td data-label="Error">{a.error || none}</td>
                   </tr>
                 );
@@ -157,15 +188,64 @@ export function TaskPage() {
 
       <div className="grid">
         <Section title="Inputs">
-          <NotReported />
+          <p className="muted">Resolved from the job spec, the run inputs and upstream outputs.</p>
+          <InputsView inputs={inputs} loading={version.loading} />
         </Section>
         <Section title="Outputs">
-          <NotReported />
+          <OutputsView outputs={outputs} loading={version.loading} />
         </Section>
       </div>
       <Section title="Logs">
-        <NotReported />
+        {run && (
+          <TaskLogsView
+            runId={run.id}
+            taskId={taskId}
+            instance={only}
+            fanOut={fanOut}
+            attempts={attempts.map((a) => a.attempt)}
+            active={!isTerminal(run.status)}
+          />
+        )}
       </Section>
     </>
   );
+}
+
+function InputsView({ inputs, loading }: { inputs: TaskInputs | null; loading: boolean }) {
+  if (!inputs) {
+    return <p className="muted">{loading ? "Loading…" : "Unavailable: the task is not in the job spec."}</p>;
+  }
+  const empty = Object.keys(inputs.args).length === 0 && inputs.unavailable.length === 0 && inputs.perItem.length === 0;
+  if (empty) {
+    return <p className="muted">This task takes no inputs.</p>;
+  }
+  return (
+    <>
+      {Object.keys(inputs.args).length > 0 && <JsonView value={inputs.args} />}
+      {(inputs.unavailable.length > 0 || inputs.perItem.length > 0) && (
+        <ul className="pending-inputs">
+          {inputs.perItem.map((name) => (
+            <li key={name}>
+              <span className="mono">{name}</span>: the fan-out item, different for each instance
+            </li>
+          ))}
+          {inputs.unavailable.map(([name, why]) => (
+            <li key={name}>
+              <span className="mono">{name}</span>: not available yet ({why})
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function OutputsView({ outputs, loading }: { outputs: Outputs | null; loading: boolean }) {
+  if (!outputs) {
+    return <p className="muted">{loading ? "Loading…" : "Unavailable: the task is not in the job spec."}</p>;
+  }
+  if ("unavailable" in outputs) {
+    return <p className="muted">Not available yet: {outputs.unavailable}.</p>;
+  }
+  return <JsonView value={outputs.value} />;
 }
