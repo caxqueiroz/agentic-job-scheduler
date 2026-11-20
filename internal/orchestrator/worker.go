@@ -15,6 +15,7 @@ func Register(r worker.Registry, a *Activities) {
 	r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
 	r.RegisterActivityWithOptions(a.LoadRun, activity.RegisterOptions{Name: ActivityLoadRun})
 	r.RegisterActivityWithOptions(a.CreateScheduledRun, activity.RegisterOptions{Name: ActivityCreateScheduledRun})
+	r.RegisterActivityWithOptions(a.IndexScheduledRunFinished, activity.RegisterOptions{Name: ActivityScheduledRunFinished})
 	r.RegisterActivityWithOptions(a.IndexRunStarted, activity.RegisterOptions{Name: ActivityRunStarted})
 	r.RegisterActivityWithOptions(a.IndexTaskAttempt, activity.RegisterOptions{Name: ActivityTaskAttempt})
 	r.RegisterActivityWithOptions(a.IndexRunFinished, activity.RegisterOptions{Name: ActivityRunFinished})

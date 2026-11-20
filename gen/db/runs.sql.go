@@ -74,6 +74,56 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 	return items, nil
 }
 
+const finishScheduledRun = `-- name: FinishScheduledRun :execrows
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                  status, start_attempts, started_at, finished_at, error, triggered_by)
+SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
+       $4::text, 1, $5::timestamptz, $5::timestamptz, $6::text, 'schedule'
+FROM job_versions v
+WHERE v.namespace_id = $7 AND v.id = $8
+  AND $4::text IN ('failed', 'cancelled')
+ON CONFLICT (id) DO UPDATE SET
+    status = EXCLUDED.status,
+    error = EXCLUDED.error,
+    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+    finished_at = EXCLUDED.finished_at
+WHERE runs.namespace_id = EXCLUDED.namespace_id
+  AND runs.workflow_id = EXCLUDED.workflow_id
+  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+`
+
+type FinishScheduledRunParams struct {
+	ID            uuid.UUID
+	WorkflowID    string
+	TemporalRunID string
+	Status        string
+	FinishedAt    time.Time
+	Error         pgtype.Text
+	NamespaceID   uuid.UUID
+	JobVersionID  uuid.UUID
+}
+
+// Ends a scheduled run whose CreateScheduledRun did not report success: the
+// activity may still have inserted the row (a lost response, or an attempt
+// still running). Inserts the run already terminal, or ends the row it finds.
+// A later InsertScheduledRun then hits the row and changes nothing.
+func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishScheduledRun,
+		arg.ID,
+		arg.WorkflowID,
+		arg.TemporalRunID,
+		arg.Status,
+		arg.FinishedAt,
+		arg.Error,
+		arg.NamespaceID,
+		arg.JobVersionID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRun = `-- name: GetRun :one
 SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, j.name AS job_name, v.version AS job_version
 FROM runs r

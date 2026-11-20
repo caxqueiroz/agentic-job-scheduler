@@ -39,6 +39,27 @@ WHERE r.namespace_id = @namespace_id
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
 
+-- name: FinishScheduledRun :execrows
+-- Ends a scheduled run whose CreateScheduledRun did not report success: the
+-- activity may still have inserted the row (a lost response, or an attempt
+-- still running). Inserts the run already terminal, or ends the row it finds.
+-- A later InsertScheduledRun then hits the row and changes nothing.
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                  status, start_attempts, started_at, finished_at, error, triggered_by)
+SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
+       @status::text, 1, @finished_at::timestamptz, @finished_at::timestamptz, sqlc.narg(error)::text, 'schedule'
+FROM job_versions v
+WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
+  AND @status::text IN ('failed', 'cancelled')
+ON CONFLICT (id) DO UPDATE SET
+    status = EXCLUDED.status,
+    error = EXCLUDED.error,
+    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+    finished_at = EXCLUDED.finished_at
+WHERE runs.namespace_id = EXCLUDED.namespace_id
+  AND runs.workflow_id = EXCLUDED.workflow_id
+  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled');
+
 -- name: RecordStartAttempt :one
 -- Scheduled runs are started by Temporal, never by the API.
 UPDATE runs SET start_attempts = start_attempts + 1, last_start_attempt_at = now()

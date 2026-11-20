@@ -24,6 +24,11 @@ type Querier interface {
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
+	// Ends a scheduled run whose CreateScheduledRun did not report success: the
+	// activity may still have inserted the row (a lost response, or an attempt
+	// still running). Inserts the run already terminal, or ends the row it finds.
+	// A later InsertScheduledRun then hits the row and changes nothing.
+	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)

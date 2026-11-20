@@ -35,9 +35,16 @@ run ID (`trigger: "schedule"`). The workflow's first activity,
 `ajs.CreateScheduledRun`, records the run: its ID is a UUID derived from the
 workflow ID, it is `running` from the start with the workflow's own IDs and
 empty inputs, and a retry finds the same row. The run is never `pending`, so
-the API's reconciler never starts it. Then the run proceeds as any other. If
-the run cannot be recorded (the version is not in the namespace), the
-workflow fails without writing the index.
+the API's reconciler never starts it. Then the run proceeds as any other.
+
+`ajs.CreateScheduledRun` runs on a context a cancel does not reach, so an
+insert in flight always completes and a cancel is then indexed on the normal
+path. If the activity fails, its row may still exist (its result was lost, or
+an attempt is still running), so the workflow ends the run with
+`ajs.IndexScheduledRunFinished`: an upsert under the run ID derived from the
+workflow ID that writes `failed` or `cancelled` whether or not the row is
+there. An insert that lands later finds the row and changes nothing. When the
+version is not in the namespace, nothing is written.
 
 ## Task activities (the contract with the Python worker)
 

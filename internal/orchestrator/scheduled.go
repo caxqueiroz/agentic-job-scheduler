@@ -15,14 +15,33 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
-// ActivityCreateScheduledRun records the run of a workflow a Temporal
-// Schedule started.
-const ActivityCreateScheduledRun = "ajs.CreateScheduledRun"
+// Activities of runs started by a Temporal Schedule.
+const (
+	// ActivityCreateScheduledRun records the run of a workflow a Temporal
+	// Schedule started.
+	ActivityCreateScheduledRun = "ajs.CreateScheduledRun"
+	// ActivityScheduledRunFinished ends a scheduled run that could not be
+	// recorded as started (local activity).
+	ActivityScheduledRunFinished = "ajs.IndexScheduledRunFinished"
+)
 
 // ScheduledRunStore records scheduled runs. *db.Queries implements it.
 type ScheduledRunStore interface {
 	InsertScheduledRun(ctx context.Context, arg db.InsertScheduledRunParams) (int64, error)
 	GetRun(ctx context.Context, arg db.GetRunParams) (db.GetRunRow, error)
+	FinishScheduledRun(ctx context.Context, arg db.FinishScheduledRunParams) (int64, error)
+}
+
+// ScheduledRunFinish ends a scheduled run whose CreateScheduledRun failed.
+type ScheduledRunFinish struct {
+	NamespaceID   string    `json:"namespace_id"`
+	JobVersionID  string    `json:"job_version_id"`
+	RunID         string    `json:"run_id"`
+	WorkflowID    string    `json:"workflow_id"`
+	TemporalRunID string    `json:"temporal_run_id"`
+	Status        string    `json:"status"`
+	Error         string    `json:"error,omitempty"`
+	At            time.Time `json:"at"`
 }
 
 // CreateScheduledRunInput identifies the scheduled job version.
@@ -79,4 +98,25 @@ func (a *Activities) CreateScheduledRun(ctx context.Context, in CreateScheduledR
 			"run id is taken by another run", errTypeInvalidRun, nil)
 	}
 	return CreateScheduledRunResult{RunID: id.String()}, nil
+}
+
+// IndexScheduledRunFinished writes the terminal status of a scheduled run
+// whether or not CreateScheduledRun inserted its row, so a row inserted by
+// an attempt whose result was lost, or that finished after the workflow gave
+// up on it, never stays running.
+func (a *Activities) IndexScheduledRunFinished(ctx context.Context, u ScheduledRunFinish) error {
+	if a.Scheduled == nil {
+		return nil
+	}
+	nsID, runID, versionID, err := parseIDs(u.NamespaceID, u.RunID, u.JobVersionID)
+	if err != nil {
+		return err
+	}
+	if _, err := a.Scheduled.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
+		ID: runID, NamespaceID: nsID, JobVersionID: versionID, WorkflowID: u.WorkflowID,
+		TemporalRunID: u.TemporalRunID, Status: u.Status, Error: text(u.Error), FinishedAt: u.At,
+	}); err != nil {
+		return fmt.Errorf("index scheduled run finished: %w", err)
+	}
+	return nil
 }
