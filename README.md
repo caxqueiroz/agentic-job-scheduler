@@ -51,26 +51,31 @@ When it is up (all ports are bound to 127.0.0.1):
 | Service | URL |
 |---------|-----|
 | UI | http://127.0.0.1:3000 |
-| API | http://127.0.0.1:8080 (`/healthz`, `ajs.v1.HealthService/Check`) |
+| API | http://127.0.0.1:8080 (`/healthz`, Connect-RPC services; see [docs/api.md](docs/api.md)) |
+| API metrics (Prometheus) | http://127.0.0.1:9090/metrics |
 | Orchestrator | http://127.0.0.1:8081/healthz |
 | MCP server | http://127.0.0.1:8082/healthz |
 | Temporal UI | http://127.0.0.1:8233 |
 | Temporal frontend (gRPC) | 127.0.0.1:7233 |
 | Postgres | 127.0.0.1:5432 (user/password/db `ajs`, local only) |
 
-Check the API:
+Every API call needs a token. Mint the first admin token of a namespace,
+then check the API with it:
 
 ```bash
-curl -H 'Content-Type: application/json' -d '{}' \
+docker compose -f deploy/compose.yaml run --rm ajs token create \
+  --bootstrap --namespace default --name me --scopes admin
+TOKEN=ajs_...   # the token printed above
+curl -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{}' \
   http://127.0.0.1:8080/ajs.v1.HealthService/Check
 ```
 
 ## Develop
 
 ```bash
-make generate         # buf generate + sqlc generate (sqlc skips until queries exist)
+make generate         # buf generate + sqlc generate
 make check-generated  # fail if gen/ differs from what is committed, including new files
-make test             # Go tests (with -race) and Python tests
+make test             # Go tests (with -race) and Python tests; DB tests start Postgres in Docker
 make lint             # golangci-lint + buf lint, ruff + mypy, eslint
 make build            # Go binaries into bin/
 make smoke            # start the stack on Docker-assigned ports, check every service, stop it
