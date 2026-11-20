@@ -301,6 +301,24 @@ def test_load_jobs() -> None:
     assert jobs["e2e_ok"].functions["examples.e2e:split"] is e2e.split.fn
 
 
+def test_load_modules_serves_every_module() -> None:
+    jobs = worker.load_modules(["examples.e2e", "examples.approval"])
+    assert [j.job for j in jobs] == ["e2e_fail", "e2e_ok", "approval"]
+    assert "examples.approval:write_draft" in jobs[2].functions
+
+
+def test_load_modules_refuses_a_job_in_two_modules() -> None:
+    with pytest.raises(ajs.SpecError, match="'e2e_ok' is defined in more than one module"):
+        worker.load_modules(["examples.e2e", "examples.e2e"])
+
+
+def test_config_modules() -> None:
+    env = {"AJS_API_URL": "http://api"}
+    assert worker.Config.from_env("a", env=env).modules == ("a",)
+    cfg = worker.Config.from_env("a", extra_modules=["b", "c"], env=env)
+    assert cfg.modules == ("a", "b", "c")
+
+
 def test_queue_groups_merge_jobs_on_one_queue() -> None:
     jobs = [
         worker.JobFunctions("a", {"m:f": add}),
@@ -392,6 +410,15 @@ def test_cli_spec() -> None:
 def test_cli_worker_needs_api_or_queue(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AJS_API_URL", raising=False)
     assert cli.main(["worker", "examples.e2e"]) == 2
+    assert cli.main(["worker", "examples.e2e", "examples.approval"]) == 2
+
+
+def test_cli_worker_passes_every_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[worker.Config] = []
+    monkeypatch.setenv("AJS_API_URL", "http://api")
+    monkeypatch.setattr(worker, "run", lambda cfg, logger: seen.append(cfg) or 0)
+    assert cli.main(["worker", "examples.e2e", "examples.approval"]) == 0
+    assert seen[0].modules == ("examples.e2e", "examples.approval")
 
 
 def test_version_is_semver() -> None:

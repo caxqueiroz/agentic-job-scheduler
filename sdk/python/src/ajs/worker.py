@@ -1,7 +1,8 @@
 """The task worker: runs the task functions of a job module as Temporal
 activities.
 
-Start it with ``ajs worker <module>``. For every job in the module it asks
+Start it with ``ajs worker <module> [<module> ...]``. For every job in the
+modules it asks
 the API for the job's task queue (``WorkerService/GetTaskQueue``) and polls
 that queue. Each task function is an activity named ``module:qualname``, as
 in the job spec. An activity:
@@ -32,7 +33,8 @@ import logging
 import os
 import signal
 import sys
-from collections.abc import Awaitable, Callable, Mapping
+from collections import Counter
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -92,6 +94,8 @@ class Config:
     """The worker's settings. Build it with :meth:`from_env`."""
 
     module: str
+    #: More job modules served by the same worker, after ``module``.
+    extra_modules: tuple[str, ...] = ()
     temporal_address: str = "localhost:7233"
     temporal_namespace: str = "default"
     api_url: str = ""
@@ -104,9 +108,19 @@ class Config:
     log_close_timeout: float = 5.0
     shutdown_timeout: float = 10.0
 
+    @property
+    def modules(self) -> tuple[str, ...]:
+        """Every job module the worker serves, in order."""
+        return (self.module, *self.extra_modules)
+
     @classmethod
     def from_env(
-        cls, module: str, *, task_queue: str = "", env: Mapping[str, str] | None = None
+        cls,
+        module: str,
+        *,
+        extra_modules: Sequence[str] = (),
+        task_queue: str = "",
+        env: Mapping[str, str] | None = None,
     ) -> Config:
         """Read settings from ``env`` (default ``os.environ``).
 
@@ -115,6 +129,7 @@ class Config:
         e = os.environ if env is None else env
         cfg = cls(
             module=module,
+            extra_modules=tuple(extra_modules),
             temporal_address=e.get("TEMPORAL_ADDRESS") or "localhost:7233",
             temporal_namespace=e.get("TEMPORAL_NAMESPACE") or "default",
             api_url=e.get("AJS_API_URL", ""),
@@ -187,6 +202,22 @@ def load_jobs(module: ModuleType) -> list[JobFunctions]:
         jobs.append(JobFunctions(spec.name, functions))
     if not jobs:
         raise SpecError([f"module {module.__name__!r} defines no job; decorate one with @ajs.job"])
+    return jobs
+
+
+def load_modules(names: Sequence[str]) -> list[JobFunctions]:
+    """Import each job module in ``names`` and collect the jobs of all of them.
+
+    A job name defined in more than one module is refused: the worker could
+    not tell which functions to run for it.
+    """
+    jobs: list[JobFunctions] = []
+    for name in names:
+        jobs.extend(load_jobs(import_job_module(name)))
+    counts = Counter(j.job for j in jobs)
+    duplicates = sorted(name for name, n in counts.items() if n > 1)
+    if duplicates:
+        raise SpecError([f"job {d!r} is defined in more than one module" for d in duplicates])
     return jobs
 
 
@@ -377,7 +408,7 @@ async def connect_temporal(
 
 async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int:
     """Run the worker until ``stop`` is set. Returns the exit code."""
-    jobs = load_jobs(import_job_module(cfg.module))
+    jobs = load_modules(cfg.modules)
     api: Client | None = None
     shipper: LogShipper | None = None
     router: TaskLogRouter | None = None
@@ -419,7 +450,7 @@ async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int
                 extra={
                     "fields": {
                         "version": __version__,
-                        "module": cfg.module,
+                        "modules": list(cfg.modules),
                         "jobs": [j.job for j in jobs],
                         "task_queues": sorted(groups),
                         "activities": sum(len(f) for f in groups.values()),

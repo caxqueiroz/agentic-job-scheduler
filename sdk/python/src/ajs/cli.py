@@ -27,9 +27,11 @@ def _parser() -> argparse.ArgumentParser:
     worker = commands.add_parser(
         "worker",
         help="run a module's task functions as Temporal activities",
-        description="Run the task functions of every job in MODULE on Temporal.",
+        description="Run the task functions of every job in each MODULE on Temporal.",
     )
-    worker.add_argument("module", help="import path of the job module, e.g. jobs.daily")
+    worker.add_argument(
+        "module", nargs="+", help="import path of a job module, e.g. jobs.daily; one or more"
+    )
     worker.add_argument(
         "--task-queue",
         default="",
@@ -69,12 +71,14 @@ def _spec(module_name: str, job: str | None, out: TextIO) -> int:
     return 0
 
 
-def _worker(module_name: str, task_queue: str) -> int:
+def _worker(module_names: list[str], task_queue: str) -> int:
     from ajs import worker
 
     logger = worker.configure_logging(os.environ.get("LOG_LEVEL"))
     try:
-        cfg = worker.Config.from_env(module_name, task_queue=task_queue)
+        cfg = worker.Config.from_env(
+            module_names[0], extra_modules=module_names[1:], task_queue=task_queue
+        )
     except ValueError as exc:
         logger.error("invalid configuration", extra={"fields": {"error": str(exc)}})
         return 2
