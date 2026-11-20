@@ -80,7 +80,8 @@ lint-go:
 
 .PHONY: lint-python
 lint-python:
-	cd $(PYDIR) && uv run ruff check . && uv run ruff format --check . && uv run mypy src
+	cd $(PYDIR) && uv run ruff check . ../../examples ../../deploy && \
+		uv run ruff format --check . ../../examples ../../deploy && uv run mypy src
 
 .PHONY: test-ui
 test-ui: ## Run the UI component tests (Vitest)
@@ -155,7 +156,7 @@ e2e: ## Start the stack on Docker-assigned ports, run the UI's Playwright flow, 
 	bash deploy/smoke.sh up && bash deploy/smoke.sh e2e
 
 .PHONY: e2e-jobs
-e2e-jobs: ## Start the stack, run the example jobs end to end (deploy/e2e_check.py), stop it
+e2e-jobs: ## Start the stack, run the example jobs through the API, CLI and MCP, stop it
 	@export SMOKE_PROJECT="ajs-e2e-jobs-$$$$"; \
 	trap 'bash deploy/smoke.sh down' EXIT; \
 	bash deploy/smoke.sh up && bash deploy/smoke.sh check && bash deploy/smoke.sh e2e-jobs

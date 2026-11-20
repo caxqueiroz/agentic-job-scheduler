@@ -6,7 +6,9 @@
 #   e2e       the UI's Playwright flow
 #   e2e-jobs  starts the Python worker with a token, deploys the example jobs
 #             in sdk/python/examples/e2e.py and checks their runs
-#             (deploy/e2e_check.py)
+#             (deploy/e2e_check.py), then runs every example in examples/
+#             through the API, the ajs command line and MCP
+#             (deploy/e2e_examples.py; needs go and uv on the host)
 # Set SMOKE_PROJECT to a unique compose project name (default: ajs-smoke-$$).
 set -euo pipefail
 
@@ -114,7 +116,33 @@ e2e_jobs() {
   api="$(url_for api 8080 "")"
   local status=0
   AJS_E2E_TOKEN="$token" python3 -I "$here/e2e_check.py" "$api" "$spec_dir" || status=$?
+  e2e_examples "$token" "$spec_dir" "$api" || status=$?
   rm -rf "$spec_dir"
+  return "$status"
+}
+
+# e2e_examples TOKEN SPEC_DIR API runs every example in examples/ through the
+# API, the ajs command line (built here, on the host) and the MCP server
+# (deploy/e2e_examples.py). It needs go and uv on the host.
+e2e_examples() {
+  # Called after ||, so set -e does not apply here: every step checks itself.
+  local token="$1" spec_dir="$2" api="$3" repo mcp tool bin pair status=0
+  repo="$(cd "$here/.." && pwd)"
+  for pair in research:research approval_pipeline:approval_pipeline \
+    scheduled:digest flaky:flaky_tool; do
+    "${compose[@]}" run --rm --no-deps -T python-worker spec "examples.${pair%%:*}" \
+      --job "${pair##*:}" >"$spec_dir/${pair##*:}.json" || return 1
+  done
+  bin="$(mktemp -d)"
+  (cd "$repo" && go build -o "$bin/ajs" ./cmd/ajs) || return 1
+  mcp="$(url_for mcp 8082 /mcp)" || return 1
+  wait_for flaky-tool 8099 /healthz || return 1
+  tool="$(url_for flaky-tool 8099 "")" || return 1
+  AJS_E2E_TOKEN="$token" python3 -I "$here/e2e_examples.py" \
+    --api "$api" --mcp "$mcp" --tool "$tool" --ajs "$bin/ajs" \
+    --python "uv run --project $repo/sdk/python python" \
+    --spec-dir "$spec_dir" --repo "$repo" || status=$?
+  rm -rf "$bin"
   return "$status"
 }
 
