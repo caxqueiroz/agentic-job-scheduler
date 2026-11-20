@@ -23,6 +23,7 @@ type Run struct {
 	JobName           string         `json:"job_name"`
 	JobVersion        int32          `json:"job_version"`
 	Status            string         `json:"status" jsonschema:"pending, running, cancelling, succeeded, failed or cancelled"`
+	Trigger           string         `json:"trigger,omitempty" jsonschema:"what started the run: manual, schedule, webhook, agent or api"`
 	Inputs            map[string]any `json:"inputs,omitempty" jsonschema:"inputs the run was started with"`
 	CreatedAt         string         `json:"created_at,omitempty" jsonschema:"RFC 3339 time"`
 	StartedAt         string         `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
@@ -33,12 +34,25 @@ type Run struct {
 
 // TaskRun is one attempt of one task.
 type TaskRun struct {
-	TaskID     string `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
-	Attempt    int32  `json:"attempt" jsonschema:"attempt number, from 1"`
-	Status     string `json:"status" jsonschema:"pending, running, waiting (an approval task), succeeded, failed, cancelled or skipped"`
-	StartedAt  string `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
-	FinishedAt string `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
-	Error      string `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
+	TaskID     string         `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
+	Attempt    int32          `json:"attempt" jsonschema:"attempt number, from 1"`
+	Status     string         `json:"status" jsonschema:"pending, running, waiting (an approval task), succeeded, failed, cancelled or skipped"`
+	StartedAt  string         `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
+	FinishedAt string         `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
+	Error      string         `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
+	Outputs    map[string]any `json:"outputs,omitempty" jsonschema:"outputs of a succeeded attempt"`
+	Model      string         `json:"model,omitempty" jsonschema:"language model the attempt called (llm tasks)"`
+	Usage      *Usage         `json:"usage,omitempty" jsonschema:"token use and cost of the attempt; absent when it called no model"`
+	ReusedFrom string         `json:"reused_from_run_id,omitempty" jsonschema:"set when the attempt did not run: its outputs were reused from this run (a retry from a later task)"`
+}
+
+// Usage is token use and cost. Costs are exact.
+type Usage struct {
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	CostPusd     int64  `json:"cost_pusd" jsonschema:"cost in pico-USD (1e-12 USD)"`
+	CostUSD      string `json:"cost_usd,omitempty" jsonschema:"the cost as an exact USD decimal string, e.g. 0.0675"`
+	CostComplete bool   `json:"cost_complete" jsonschema:"false when a model had no configured price: the cost then covers only priced calls"`
 }
 
 // Approval is the approval step of an approval task.
@@ -111,18 +125,37 @@ func runFromProto(r *ajsv1.Run) Run {
 		CreatedAt: ts(r.GetCreatedAt()), StartedAt: ts(r.GetStartedAt()), FinishedAt: ts(r.GetFinishedAt()),
 		CancelRequestedAt: ts(r.GetCancelRequestedAt()), Error: r.GetError(),
 	}
+	if t := r.GetTrigger(); t != ajsv1.RunTrigger_RUN_TRIGGER_UNSPECIFIED {
+		out.Trigger = enumName(t.String(), "RUN_TRIGGER_")
+	}
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
 	}
 	return out
 }
 
+// usageFromProto returns nil for no usage: no tokens and no cost.
+func usageFromProto(u *ajsv1.Usage) *Usage {
+	if u.GetInputTokens() == 0 && u.GetOutputTokens() == 0 && u.GetCostPusd() == 0 {
+		return nil
+	}
+	return &Usage{
+		InputTokens: u.GetInputTokens(), OutputTokens: u.GetOutputTokens(),
+		CostPusd: u.GetCostPusd(), CostUSD: u.GetCostUsd(), CostComplete: u.GetCostComplete(),
+	}
+}
+
 func taskRunFromProto(t *ajsv1.TaskRun) TaskRun {
-	return TaskRun{
+	out := TaskRun{
 		TaskID: t.GetTaskId(), Attempt: t.GetAttempt(),
 		Status:    enumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
 		StartedAt: ts(t.GetStartedAt()), FinishedAt: ts(t.GetFinishedAt()), Error: t.GetError(),
+		Model: t.GetModel(), Usage: usageFromProto(t.GetUsage()), ReusedFrom: t.GetReusedFromRunId(),
 	}
+	if o := t.GetOutputs(); o != nil && len(o.GetFields()) > 0 {
+		out.Outputs = o.AsMap()
+	}
+	return out
 }
 
 func approvalsFromProto(in []*ajsv1.Approval) []Approval {

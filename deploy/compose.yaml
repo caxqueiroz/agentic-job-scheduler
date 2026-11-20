@@ -120,25 +120,53 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
 
-  # Runs the task functions of sdk/python/examples/e2e.py. It needs a token
-  # with scope run in the namespace whose jobs it serves, and exits (and is
-  # restarted) until one is set:
+  # Runs the task functions of the example jobs (examples/ and
+  # sdk/python/examples/e2e.py). It needs a token with scope run in the
+  # namespace whose jobs it serves, and exits (and is restarted) until one
+  # is set:
   #   AJS_API_TOKEN=<token> docker compose -f deploy/compose.yaml up -d python-worker
+  # llm tasks use the stub provider and the synthetic prices in
+  # examples/prices.json; the flaky_tool example calls flaky-tool.
   python-worker:
     build:
-      context: ../sdk/python
+      context: ..
+      dockerfile: deploy/python-worker.Dockerfile
     restart: unless-stopped
-    command: ["worker", "examples.e2e"]
+    command:
+      - worker
+      - examples.e2e
+      - examples.research
+      - examples.approval_pipeline
+      - examples.scheduled
+      - examples.flaky
     environment:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
       AJS_API_URL: http://api:8080
       AJS_API_TOKEN: ${AJS_API_TOKEN:-}
+      AJS_LLM_PROVIDER: stub
+      AJS_LLM_PRICES_FILE: /app/examples/prices.json
+      AJS_TOOLS_FILE: /app/examples/tools.json
     depends_on:
       temporal:
         condition: service_started
       api:
         condition: service_started
+      flaky-tool:
+        condition: service_started
+
+  # The synthetic inventory tool of examples/flaky.py (in-memory state).
+  flaky-tool:
+    build:
+      context: ..
+      dockerfile: deploy/python-worker.Dockerfile
+    restart: unless-stopped
+    entrypoint: ["python", "-I", "/app/examples/flaky_tool_server.py"]
+    command: []
+    environment:
+      PORT: "8099"
+    ports:
+      - "127.0.0.1:8099:8099"
 
   # Language model summaries of failure explanations, through the AJS-07
   # provider. The API only asks for them with AJS_EXPLAIN_LLM_SUMMARY=true;

@@ -13,9 +13,11 @@ Read [`SPEC.md`](SPEC.md) for what we build and in what order, and
 | Path | What |
 |------|------|
 | `cmd/api` | Connect-RPC API service |
-| `cmd/orchestrator` | Temporal worker for the `RunJob` workflow (stub) |
+| `cmd/orchestrator` | Temporal worker for the `RunJob` workflow |
 | `cmd/mcp` | MCP server for agents (see [docs/mcp.md](docs/mcp.md)) |
-| `cmd/ajs` | `ajs` command line (stub) |
+| `cmd/ajs` | `ajs` command line (see [docs/cli.md](docs/cli.md)) |
+| `examples/` | Example jobs, synthetic data only (see [examples/README.md](examples/README.md)) |
+| `docs/` | Guides: [writing jobs](docs/writing-jobs.md), [running locally](docs/running-locally.md), [deploying](docs/deploying.md), and the [API](docs/api.md), [CLI](docs/cli.md), [MCP](docs/mcp.md) and [orchestrator](docs/orchestrator.md) references |
 | `internal/` | Go packages shared by the binaries |
 | `proto/ajs/v1` | API definitions (`buf.yaml`, `buf.gen.yaml` at the root) |
 | `gen/` | Generated code. Do not edit it; run `make generate` |
@@ -40,38 +42,15 @@ remote plugins are used.
 ## Run it locally
 
 ```bash
-make dev     # build and start the stack in the background
-make logs    # follow the logs
-make down    # stop it; the database volume is kept
-             # (docker compose -f deploy/compose.yaml down -v removes it)
+make dev     # build and start the stack in the background (UI on http://127.0.0.1:3000)
+make down    # stop it
 ```
 
-When it is up (all ports are bound to 127.0.0.1):
-
-| Service | URL |
-|---------|-----|
-| UI | http://127.0.0.1:3000 |
-| API | http://127.0.0.1:8080 (`/healthz`, Connect-RPC services; see [docs/api.md](docs/api.md)) |
-| API metrics (Prometheus) | http://127.0.0.1:9090/metrics |
-| Orchestrator | http://127.0.0.1:8081/healthz |
-| MCP server | http://127.0.0.1:8082/mcp (streamable HTTP, bearer token; `/healthz`; see [docs/mcp.md](docs/mcp.md)) |
-| Temporal UI | http://127.0.0.1:8233 |
-| Temporal frontend (gRPC) | 127.0.0.1:7233 |
-| Postgres | 127.0.0.1:5432 (user/password/db `ajs`, local only) |
-
-Every API call needs a token. Mint the first admin token of a namespace,
-then check the API with it:
-
-```bash
-docker compose -f deploy/compose.yaml run --rm ajs token create \
-  --bootstrap --namespace default --name me --scopes admin
-TOKEN=ajs_...   # the token printed above
-curl -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{}' \
-  http://127.0.0.1:8080/ajs.v1.HealthService/Check
-```
-
-The `ajs` command line (`make build`, then `bin/ajs`) deploys jobs, starts
-and follows runs, and reads logs; see [docs/cli.md](docs/cli.md).
+[docs/running-locally.md](docs/running-locally.md) lists every service and
+port, mints the first token, starts the Python worker and runs the
+[example jobs](examples/README.md) with the `ajs` command line. To write
+your own jobs, read [docs/writing-jobs.md](docs/writing-jobs.md); to run
+the scheduler elsewhere, [docs/deploying.md](docs/deploying.md).
 
 ## Develop
 
@@ -91,8 +70,10 @@ generation, Vitest and the Playwright flow (`make e2e`).
 The Python SDK: `cd sdk/python && uv sync && uv run pytest`.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request. It runs
-generation and lint and tests for Go, Python and the UI, plus a smoke test
-that starts the compose stack and checks every service answers.
+generation and lint and tests for Go, Python and the UI, plus a stack job
+that starts the compose stack, checks every service answers, runs every
+example job through the API, the `ajs` command line and MCP
+(`make e2e-jobs`), and runs the UI's Playwright flow.
 
 The fixed ports above are for `make dev` only. Tests and CI add
 `deploy/compose.test.yaml`, which lets Docker pick every host port

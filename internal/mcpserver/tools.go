@@ -112,6 +112,7 @@ type GetRunOutput struct {
 	Run       Run        `json:"run"`
 	TaskRuns  []TaskRun  `json:"task_runs" jsonschema:"every task attempt so far, in order"`
 	Approvals []Approval `json:"approvals" jsonschema:"the run's approval steps, in the order they were requested; approve and reject act on those with status waiting"`
+	Usage     *Usage     `json:"usage,omitempty" jsonschema:"token use and cost over every task attempt, failed ones included; absent when no attempt called a model"`
 }
 
 // ListRunsInput is the input of list_runs.
@@ -228,7 +229,8 @@ func (s *Server) addTools() error {
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolGetRun, Title: "Get a run", Annotations: readOnly,
-				Description: "Get a run's status, inputs, timings and error, and every task attempt with its status and error. " +
+				Description: "Get a run's status, trigger, inputs, timings and error, every task attempt with its status, error, outputs " +
+					"and token use and cost, the run's total cost, and its approval steps. " +
 					"A run is finished when its status is succeeded, failed or cancelled. Needs scope read.",
 			}, s.getRun, uuidRule("run_id"))
 		},
@@ -380,7 +382,7 @@ func (s *Server) getRun(ctx context.Context, in RunIDInput) (GetRunOutput, error
 	}
 	return GetRunOutput{
 		Run: runFromProto(resp.Msg.GetRun()), TaskRuns: taskRunsFromProto(resp.Msg.GetTaskRuns()),
-		Approvals: approvalsFromProto(resp.Msg.GetApprovals()),
+		Approvals: approvalsFromProto(resp.Msg.GetApprovals()), Usage: usageFromProto(resp.Msg.GetUsage()),
 	}, nil
 }
 

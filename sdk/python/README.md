@@ -97,8 +97,9 @@ rejected.
 
 ## Running tasks
 
-`ajs worker <module>` (also `python -m ajs worker` or `ajs-worker`) runs the
-task functions of every job in a module as Temporal activities:
+`ajs worker <module> [<module> ...]` (also `python -m ajs worker` or
+`ajs-worker`) runs the task functions of every job in the modules as
+Temporal activities. A job name defined in two of the modules is refused.
 
 ```bash
 export AJS_API_URL=http://127.0.0.1:8080 AJS_API_TOKEN=ajs_...   # scope run
@@ -209,7 +210,8 @@ by your own task code are logged with their traceback as before, so do not
 put prompts or secrets in your own exception messages.
 
 The Python `ajs` command only has `worker` and `spec`. The Go `ajs` command
-line (`cmd/ajs`) is a separate tool for tokens and, later, deploy and runs.
+line (`cmd/ajs`, [docs/cli.md](../../docs/cli.md)) is a separate tool for
+tokens, deploys, runs, logs, approvals and failure explanations.
 
 ## Failure summaries
 
@@ -228,4 +230,14 @@ path, steps and log lines (never inputs), and never logs the prompt.
 worker with a token, deploys the jobs in `examples/e2e.py` and checks their
 runs through the API (`deploy/e2e_check.py`): `e2e_ok` succeeds with the
 expected outputs and logs, and `e2e_fail` fails after two attempts with the
-task's error in the run index.
+task's error in the run index. It then runs the repository's
+[example jobs](../../examples/README.md) through the API, the `ajs` command
+line and MCP (`deploy/e2e_examples.py`).
+
+`examples` is a namespace package: this directory's `examples/` (small SDK
+snippets) and the repository's `examples/` are its two portions. The tests
+put both on the path (`tests/conftest.py`); `tests/test_examples.py` and
+`tests/test_e2e_helpers.py` cover the repository's examples and the
+end-to-end checkers.
+
+For a guide to writing jobs, see [docs/writing-jobs.md](../../docs/writing-jobs.md).

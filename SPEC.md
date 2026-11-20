@@ -128,6 +128,34 @@ execution.
 11. CLI (`ajs`): deploy, run, status, logs.
 12. End-to-end example jobs and docs.
 
+## Status (v1)
+
+Every goal is built. The end-to-end suite (`make e2e-jobs`, run in CI)
+deploys the [example jobs](examples/README.md) and runs each one through
+the API, the CLI and MCP on the local stack, with the stub provider.
+
+| Goal | Status | Where |
+|------|--------|-------|
+| 1. Python job SDK | Built | `sdk/python`, [docs/writing-jobs.md](docs/writing-jobs.md) |
+| 2. Durable execution on Temporal | Built: retries, timeouts, heartbeats, cancellation, fan-out/in, conditions, retry from a task; replay tests | `internal/orchestrator`, [docs/orchestrator.md](docs/orchestrator.md) |
+| 3. Agent-native tasks | Built: `llm` (structured outputs, exact token and cost accounting), `tool` (HTTP and MCP tools, classified errors), `approval` | `sdk/python/src/ajs`, `examples/research.py`, `examples/flaky.py`, `examples/approval_pipeline.py` |
+| 4. Triggers | Built: cron schedules, manual, API, webhook and agent (MCP) runs | `internal/schedules`, [docs/api.md](docs/api.md#schedules), `examples/scheduled.py` |
+| 5. The UI | Built: jobs, job graph, runs, run timeline, task logs and inputs/outputs, retries, failure view | `ui/` |
+| 6. MCP server | Built: every tool listed in the goal, scoped by token | `internal/mcpserver`, [docs/mcp.md](docs/mcp.md) |
+| 7. API | Built: Connect-RPC, used by the UI, the CLI, the MCP server and the SDK | `internal/api`, [docs/api.md](docs/api.md) |
+
+What's left:
+
+- Retry from a task is in the API (`RunService.RetryRun`) and the UI only:
+  there is no `ajs retry` command and no MCP tool for it.
+- The webhook trigger is tested in the API's tests but not in the
+  end-to-end suite.
+- Observability: OpenTelemetry traces cover the API's RPCs only, not yet
+  the orchestrator's workflows or the Python tasks, and only the API
+  exports Prometheus metrics.
+- The end-to-end suite waits for a real scheduled run of `digest` (cron
+  every minute), which adds up to two and a half minutes to CI.
+
 ## Rules
 
 - Small PRs, each with tests; CI must be green.

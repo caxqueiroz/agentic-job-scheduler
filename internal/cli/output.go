@@ -30,17 +30,34 @@ type runView struct {
 }
 
 type taskRunView struct {
-	TaskID     string `json:"task_id"`
-	Attempt    int32  `json:"attempt"`
-	Status     string `json:"status"`
-	StartedAt  string `json:"started_at,omitempty"`
-	FinishedAt string `json:"finished_at,omitempty"`
-	Error      string `json:"error,omitempty"`
+	TaskID     string         `json:"task_id"`
+	Attempt    int32          `json:"attempt"`
+	Status     string         `json:"status"`
+	StartedAt  string         `json:"started_at,omitempty"`
+	FinishedAt string         `json:"finished_at,omitempty"`
+	Error      string         `json:"error,omitempty"`
+	Outputs    map[string]any `json:"outputs,omitempty"`
+	Model      string         `json:"model,omitempty"`
+	Usage      *usageView     `json:"usage,omitempty"`
+	// Set when the attempt did not run: its outputs were reused from this run.
+	ReusedFromRunID string `json:"reused_from_run_id,omitempty"`
+}
+
+// usageView is token use and cost; costs are exact, in pico-USD and as a
+// USD decimal string.
+type usageView struct {
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	CostPusd     int64  `json:"cost_pusd"`
+	CostUSD      string `json:"cost_usd,omitempty"`
+	CostComplete bool   `json:"cost_complete"`
 }
 
 type statusView struct {
 	Run      runView       `json:"run"`
 	TaskRuns []taskRunView `json:"task_runs"`
+	// Totals over every task attempt. Unset when no attempt used a model.
+	Usage *usageView `json:"usage,omitempty"`
 }
 
 type runsView struct {
@@ -85,15 +102,31 @@ func runFromProto(r *ajsv1.Run) runView {
 	return out
 }
 
-func statusFromProto(r *ajsv1.Run, trs []*ajsv1.TaskRun) statusView {
-	out := statusView{Run: runFromProto(r), TaskRuns: make([]taskRunView, 0, len(trs))}
+// usageFromProto returns nil for no usage: no tokens and no cost.
+func usageFromProto(u *ajsv1.Usage) *usageView {
+	if u.GetInputTokens() == 0 && u.GetOutputTokens() == 0 && u.GetCostPusd() == 0 {
+		return nil
+	}
+	return &usageView{
+		InputTokens: u.GetInputTokens(), OutputTokens: u.GetOutputTokens(),
+		CostPusd: u.GetCostPusd(), CostUSD: u.GetCostUsd(), CostComplete: u.GetCostComplete(),
+	}
+}
+
+func statusFromProto(r *ajsv1.Run, trs []*ajsv1.TaskRun, total *ajsv1.Usage) statusView {
+	out := statusView{Run: runFromProto(r), TaskRuns: make([]taskRunView, 0, len(trs)), Usage: usageFromProto(total)}
 	for _, t := range trs {
-		out.TaskRuns = append(out.TaskRuns, taskRunView{
+		v := taskRunView{
 			TaskID: t.GetTaskId(), Attempt: t.GetAttempt(),
 			Status:    explain.EnumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
 			StartedAt: explain.Timestamp(t.GetStartedAt()), FinishedAt: explain.Timestamp(t.GetFinishedAt()),
-			Error: t.GetError(),
-		})
+			Error: t.GetError(), Model: t.GetModel(), Usage: usageFromProto(t.GetUsage()),
+			ReusedFromRunID: t.GetReusedFromRunId(),
+		}
+		if o := t.GetOutputs(); o != nil && len(o.GetFields()) > 0 {
+			v.Outputs = o.AsMap()
+		}
+		out.TaskRuns = append(out.TaskRuns, v)
 	}
 	return out
 }
@@ -182,6 +215,9 @@ func writeStatus(w io.Writer, v statusView) {
 	if r.Error != "" {
 		_, _ = fmt.Fprintf(tw, "Error:\t%s\n", oneLine(r.Error))
 	}
+	if v.Usage != nil {
+		_, _ = fmt.Fprintf(tw, "Usage:\t%s\n", usageLine(v.Usage))
+	}
 	_ = tw.Flush()
 	_, _ = fmt.Fprintln(w)
 	if len(v.TaskRuns) == 0 {
@@ -191,10 +227,23 @@ func writeStatus(w io.Writer, v statusView) {
 	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "TASK\tATTEMPT\tSTATUS\tSTARTED\tFINISHED\tERROR")
 	for _, t := range v.TaskRuns {
+		status := t.Status
+		if t.ReusedFromRunID != "" {
+			status += " (reused)"
+		}
 		_, _ = fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\n",
-			t.TaskID, t.Attempt, t.Status, humanTime(t.StartedAt), humanTime(t.FinishedAt), oneLine(t.Error))
+			t.TaskID, t.Attempt, status, humanTime(t.StartedAt), humanTime(t.FinishedAt), oneLine(t.Error))
 	}
 	_ = tw.Flush()
+}
+
+// usageLine renders token use and cost, e.g. "120 input + 40 output tokens, $0.00096".
+func usageLine(u *usageView) string {
+	s := fmt.Sprintf("%d input + %d output tokens, $%s", u.InputTokens, u.OutputTokens, orDash(u.CostUSD))
+	if !u.CostComplete {
+		s += " (incomplete: a model had no price)"
+	}
+	return s
 }
 
 func writeLog(w io.Writer, l logView) {

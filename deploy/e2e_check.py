@@ -130,7 +130,10 @@ def check_fail(c: Check) -> None:
     run, task_runs = c.run("e2e_fail", {"order": "order-0001"})
     reason = "SyntheticServiceError: synthetic service unavailable for order order-0001"
     c.expect(run["status"] == "RUN_STATUS_FAILED", f"e2e_fail failed ({run['status']})")
-    c.expect(reason in run.get("error", ""), f"e2e_fail run error names the cause ({run.get('error')!r})")
+    c.expect(
+        reason in run.get("error", ""),
+        f"e2e_fail run error names the cause ({run.get('error')!r})",
+    )
     attempts = by_task(task_runs).get("always_fails", [])
     c.expect(
         [a.get("attempt", 1) for a in attempts] == [1, 2],

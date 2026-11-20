@@ -30,7 +30,7 @@ not used in this version.
 | `ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD]` | Builds the spec with the Python SDK (`CMD -m ajs.cli spec MODULE`) and uploads it with its code reference | admin |
 | `ajs run JOB [--version N] [--input FILE\|JSON\|-] [--wait] [--poll D] [--timeout D]` | Starts a run; `--wait` follows it until it ends | run (and read for `--wait`) |
 | `ajs runs [--job NAME] [--status S,...] [--limit N] [--page-token T]` | Lists runs, newest first | read |
-| `ajs status RUN` | Shows a run and every task attempt | read |
+| `ajs status RUN` | Shows a run, every task attempt, and the run's token use and cost | read |
 | `ajs logs RUN [--task ID] [--item N] [--attempt N] [--follow]` | Prints task logs; `--follow` keeps going until the run ends | read |
 | `ajs cancel RUN` | Asks the scheduler to cancel a run | run |
 | `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step and prints who decided | approve (and read for the outcome) |
@@ -67,6 +67,14 @@ logged.
 tool_error, model_refusal, invalid_output, code_exception or cancelled),
 redacts secrets and lists suggested next steps. The UI's failure view and
 `RunService.ExplainFailure` add the path, logs and inputs.
+
+`ajs status` (and `ajs run --wait`) shows each attempt and, with `--json`,
+its `outputs`, `model` and `usage`, plus `reused_from_run_id` for a task a
+retry reused instead of running it. The run's total `usage` covers every
+attempt, failed ones included: `input_tokens`, `output_tokens`, `cost_pusd`
+(pico-USD, exact), `cost_usd` and `cost_complete` (false when a model had no
+price). The text output prints the total on a `Usage:` line and marks
+reused tasks.
 
 ## Output and exit codes
 
