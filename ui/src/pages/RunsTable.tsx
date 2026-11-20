@@ -1,9 +1,9 @@
 import { Link } from "react-router";
 
-import { Badge, NotReported } from "../components";
+import { Badge } from "../components";
 import { durationBetween, formatTime } from "../format";
 import type { Run } from "../gen/ajs/v1/run_pb";
-import { runStatus } from "../status";
+import { runStatus, runTrigger } from "../status";
 
 type Props = {
   runs: readonly Run[];
@@ -46,9 +46,7 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
               <td data-label="Status">
                 <Badge label={label} tone={tone} />
               </td>
-              <td data-label="Trigger">
-                <NotReported />
-              </td>
+              <td data-label="Trigger">{runTrigger(r.trigger)}</td>
               <td data-label="Created">{formatTime(r.createdAt)}</td>
               <td data-label="Duration">{durationBetween(r.startedAt, r.finishedAt, nowMs)}</td>
             </tr>
