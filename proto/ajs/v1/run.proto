@@ -190,6 +190,9 @@ message TaskRun {
   // Set when the attempt did not run: its outputs were reused from this
   // run (a retry from a later task).
   string reused_from_run_id = 12;
+  // The arguments the attempt was started with, as the orchestrator
+  // recorded them, with secrets redacted. Unset when none were recorded.
+  google.protobuf.Struct inputs = 13;
 }
 
 message StartRunRequest {

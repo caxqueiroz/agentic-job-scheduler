@@ -1,15 +1,16 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "react-router";
 
-import { Badge, ErrorBox, Facts, Loading, NotReported, Section } from "../components";
-import { useState } from "react";
-
-import { errorMessage } from "../api";
-import { durationBetween, formatDuration, formatTime, none } from "../format";
-import type { TaskLog } from "../gen/ajs/v1/run_pb";
+import { hasScope } from "../api";
+import { Approvals } from "../Approvals";
+import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
+import { durationBetween, formatCost, formatDuration, formatTime, formatTokens, none, sumUsage } from "../format";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { TaskRunStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
 import { redactText } from "../redact";
-import { useClients } from "../useSession";
+import { useClients, useSession } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
+import { TaskLogsView } from "../TaskLogsView";
 import {
   baseTaskId,
   completionOf,
@@ -36,6 +37,7 @@ export function TaskPage() {
   const taskId = baseTaskId(param);
   const only = instanceIndex(param);
   const { runs, jobs } = useClients();
+  const { session } = useSession();
   const res = useQuery(`run:${id}`, () => runs.getRun({ runId: id }), { pollMs: pollWhileRunning });
   const run = res.data?.run;
   const versionKey = run ? `${run.jobName}@${run.jobVersion}` : "";
@@ -69,6 +71,10 @@ export function TaskPage() {
   const [label, tone] = summaryLabel(summary, wholeFanOut, completion);
   const recorded = summary?.instances.length ?? 0;
 
+  const usage = sumUsage(attempts.map((a) => a.usage));
+  const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
+  const approvals = (res.data?.approvals ?? []).filter((a) => a.taskId === taskId);
+
   return (
     <>
       <p className="crumbs">
@@ -99,9 +105,24 @@ export function TaskPage() {
             ["Started", startMs === null ? none : new Date(startMs).toLocaleString()],
             ["Finished", finishMs === null ? none : new Date(finishMs).toLocaleString()],
             ["Duration", startMs === null ? none : formatDuration((finishMs ?? nowMs) - startMs)],
+            ["Cost", formatCost(usage) ?? "none recorded"],
+            ["Tokens", formatTokens(usage) ?? none],
+            ["Model", models.join(", ") || none],
           ]}
         />
       </Section>
+
+      {approvals.length > 0 && run && (
+        <Section title="Approval">
+          <Approvals
+            runId={run.id}
+            approvals={approvals}
+            canDecide={hasScope(session?.scopes ?? [], Scope.APPROVE)}
+            onDecided={res.reload}
+            linkTasks={false}
+          />
+        </Section>
+      )}
 
       {errors.length > 0 && (
         <Section title="Error">
@@ -129,6 +150,7 @@ export function TaskPage() {
                 <th>Started</th>
                 <th>Finished</th>
                 <th>Duration</th>
+                <th>Cost</th>
                 <th>Error</th>
               </tr>
             </thead>
@@ -159,6 +181,7 @@ export function TaskPage() {
                     <td data-label="Started">{formatTime(a.startedAt)}</td>
                     <td data-label="Finished">{formatTime(a.finishedAt)}</td>
                     <td data-label="Duration">{durationBetween(a.startedAt, a.finishedAt, nowMs)}</td>
+                    <td data-label="Cost">{formatCost(a.usage) ?? none}</td>
                     <td data-label="Error">{a.error ? redactText(a.error) : none}</td>
                   </tr>
                 );
@@ -170,74 +193,66 @@ export function TaskPage() {
 
       <div className="grid">
         <Section title="Inputs">
-          <NotReported />
+          <AttemptValues
+            attempts={attempts}
+            fanOut={fanOut}
+            valueOf={(a) => a.inputs}
+            empty={(a) => (a.status === TaskRunStatus.SKIPPED ? "Skipped, so it had no inputs." : "No inputs recorded.")}
+          />
         </Section>
         <Section title="Outputs">
-          <NotReported />
+          <AttemptValues
+            attempts={attempts.filter((a) => a.status === TaskRunStatus.SUCCEEDED)}
+            fanOut={fanOut}
+            valueOf={(a) => a.outputs}
+            empty={() => "No outputs."}
+            none="No attempt has succeeded yet."
+          />
         </Section>
       </div>
       <Section title="Logs" id="logs">
-        <TaskLogs runId={id} taskId={taskId} item={only} />
+        {run && (
+          <TaskLogsView
+            runId={run.id}
+            taskId={taskId}
+            instance={only}
+            fanOut={fanOut}
+            attempts={attempts.map((a) => a.attempt)}
+            active={!isTerminal(run.status)}
+          />
+        )}
       </Section>
     </>
   );
 }
 
-// logPageSize is the API's largest page of log lines.
-const logPageSize = 500;
+type AttemptValuesProps = {
+  attempts: readonly TaskRun[];
+  fanOut: boolean;
+  valueOf: (a: TaskRun) => TaskRun["inputs"];
+  empty: (a: TaskRun) => string;
+  none?: string;
+};
 
-// TaskLogs shows the stored log lines of a task (or one fan-out instance),
-// oldest first, with secrets in them redacted. More pages load on request,
-// so a verbose task's later attempts are never silently cut off.
-function TaskLogs({ runId, taskId, item }: { runId: string; taskId: string; item: number | null }) {
-  const { runs } = useClients();
-  const key = `logs:${runId}:${taskId}:${item ?? ""}`;
-  const first = useQuery(key, () =>
-    runs.listTaskLogs({ runId, taskId, itemIndex: item ?? undefined, pageSize: logPageSize }),
-  );
-  // Pages loaded with "Load more", for the current key only.
-  const [more, setMore] = useState<{ key: string; logs: TaskLog[]; next: string }>({ key, logs: [], next: "" });
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [moreError, setMoreError] = useState<string | null>(null);
-  const extra = more.key === key ? more : { key, logs: [], next: "" };
-  const logs = [...(first.data?.logs ?? []), ...extra.logs];
-  const next = extra.logs.length > 0 ? extra.next : (first.data?.nextPageToken ?? "");
-
-  const loadMore = async () => {
-    setLoadingMore(true);
-    setMoreError(null);
-    try {
-      const page = await runs.listTaskLogs({
-        runId, taskId, itemIndex: item ?? undefined, pageSize: logPageSize, pageToken: next,
-      });
-      setMore({ key, logs: [...extra.logs, ...page.logs], next: page.nextPageToken });
-    } catch (err) {
-      setMoreError(errorMessage(err));
-    } finally {
-      setLoadingMore(false);
-    }
-  };
-
-  if (first.error) {
-    return <ErrorBox message={first.error} />;
-  }
-  if (logs.length === 0) {
-    return <p className="muted">{first.loading ? "Loading…" : "No log lines were stored for this task."}</p>;
+// AttemptValues shows a JSON object recorded for each attempt (its inputs or
+// outputs) with secret-looking keys redacted. The API stores and returns
+// inputs redacted already; JsonView redacts again on the way to the page.
+function AttemptValues({ attempts, fanOut, valueOf, empty, none = "No attempt has started yet." }: AttemptValuesProps) {
+  if (attempts.length === 0) {
+    return <p className="muted">{none}</p>;
   }
   return (
     <>
-      <pre className="logs" aria-label="Task logs">
-        {logs.map((l) => `${l.taskRowId}#${l.attempt} ${redactText(l.line?.message ?? "")}`).join("\n")}
-      </pre>
-      <p className="muted">
-        {logs.length} line(s){next ? ", more stored." : "."}{" "}
-        {next && (
-          <button type="button" onClick={() => void loadMore()} disabled={loadingMore}>
-            Load more
-          </button>
-        )}
-      </p>
-      <ErrorBox message={moreError} />
+      {attempts.map((a) => {
+        const v = valueOf(a);
+        const name = `${fanOut ? a.taskId : "Attempt"} #${a.attempt}`;
+        return (
+          <div key={`${a.taskId}#${a.attempt}`} className="attempt-value" role="group" aria-label={name}>
+            <h3 className="mono">{name}</h3>
+            {v && Object.keys(v).length > 0 ? <JsonView value={v} /> : <p className="muted">{empty(a)}</p>}
+          </div>
+        );
+      })}
     </>
   );
 }

@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
@@ -231,7 +233,31 @@ func taskRunToProto(t db.TaskRun) (*ajsv1.TaskRun, error) {
 		}
 		out.Outputs = outputs
 	}
+	if len(t.Inputs) > 0 {
+		inputs, err := redactedInputs(t.Inputs)
+		if err != nil {
+			return nil, err
+		}
+		out.Inputs = inputs
+	}
 	return out, nil
+}
+
+// redactedInputs decodes a task attempt's recorded inputs and redacts them
+// like the failure explanation does. JSON null decodes to no inputs.
+func redactedInputs(raw []byte) (*structpb.Struct, error) {
+	var args map[string]any
+	if err := json.Unmarshal(raw, &args); err != nil {
+		return nil, fmt.Errorf("decode task inputs: %w", err)
+	}
+	if args == nil {
+		return nil, nil
+	}
+	s, err := structpb.NewStruct(explain.RedactMap(args))
+	if err != nil {
+		return nil, fmt.Errorf("encode task inputs: %w", err)
+	}
+	return s, nil
 }
 
 var scopeToProto = map[auth.Scope]ajsv1.Scope{

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatDuration } from "./format";
+import { formatCost, formatDuration, formatTokens, pusdToUsd, sumUsage } from "./format";
 import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
 import { RunStatus, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { redact, redacted } from "./redact";
@@ -16,7 +16,7 @@ import {
   type Completion,
   type TaskSummary,
 } from "./status";
-import { specJSON, t0, taskRun } from "./test/backend";
+import { specJSON, t0, taskRun, usage } from "./test/backend";
 import { timeline } from "./timeline";
 
 describe("parseSpec and graphOf", () => {
@@ -243,5 +243,28 @@ describe("formatDuration", () => {
     [-1, "—"],
   ])("%d ms is %s", (ms, want) => {
     expect(formatDuration(ms)).toBe(want);
+  });
+});
+
+describe("redact on task inputs", () => {
+  it("hides secret keys of an attempt's inputs, at any depth, and keeps the rest", () => {
+    const inputs = { topic: "weather", api_key: "synthetic-key", options: { session_token: "t", limit: 3 } };
+    expect(redact(inputs)).toEqual({ topic: "weather", api_key: redacted, options: { session_token: redacted, limit: 3 } });
+  });
+});
+
+describe("cost formatting", () => {
+  it("renders pico-USD exactly", () => {
+    expect(pusdToUsd(67_500_000_000n)).toBe("0.0675");
+    expect(pusdToUsd(2_000_000_000_000n)).toBe("2");
+    expect(pusdToUsd(1n)).toBe("0.000000000001");
+  });
+
+  it("sums attempts and notes a partial cost", () => {
+    const total = sumUsage([usage(1000, 200, "0.05"), undefined, usage(200, 100, "0.0175", false)]);
+    expect(formatCost(total)).toBe("$0.0675 (partial: some calls had no price)");
+    expect(formatTokens(total)).toBe("1,200 in / 300 out");
+    expect(formatCost(sumUsage([undefined]))).toBeNull();
+    expect(formatCost(usage(10, 5, "0.001"))).toBe("$0.001");
   });
 });

@@ -75,8 +75,10 @@ the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
 `ListRuns` filters by job, statuses, triggers and creation time, newest
 first.
-`GetRun` returns the run with its task attempts, and the outputs of each
-succeeded attempt. `CancelRun` asks Temporal to cancel the workflow.
+`GetRun` returns the run with its task attempts, the outputs of each
+succeeded attempt, and the inputs each attempt was started with as the
+orchestrator recorded them, with secrets redacted the same way as in
+`ExplainFailure`. `CancelRun` asks Temporal to cancel the workflow.
 `ListTaskLogs` returns the log lines of a run's tasks in (task, fan-out item,
 attempt, seq) order, optionally for one task, item or attempt. Each line has
 a `task_row_id` that matches the task attempt in `GetRun` (`fetch[2]` for item

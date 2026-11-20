@@ -3,24 +3,31 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
 import { ErrorBox, Loading } from "../components";
-import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { useClients } from "../useSession";
-import { filterableRunStatuses, runStatus } from "../status";
+import { filterableRunStatuses, filterableRunTriggers, runStatus, runTrigger } from "../status";
 import { useQuery } from "../useQuery";
 import { RunsTable } from "./RunsTable";
 
-// Filters live in the URL: job, status (repeated), after and before (local
-// date-time strings from <input type="datetime-local">).
-type Filters = { job: string; statuses: RunStatus[]; after: string; before: string };
+// Filters live in the URL: job, status and trigger (repeated), after and
+// before (local date-time strings from <input type="datetime-local">).
+type Filters = { job: string; statuses: RunStatus[]; triggers: RunTrigger[]; after: string; before: string };
+
+const noFilters: Filters = { job: "", statuses: [], triggers: [], after: "", before: "" };
 
 function readFilters(params: URLSearchParams): Filters {
   const valid = new Set<number>(filterableRunStatuses);
+  const validTriggers = new Set<number>(filterableRunTriggers);
   return {
     job: params.get("job") ?? "",
     statuses: params
       .getAll("status")
       .map((s) => RunStatus[s.toUpperCase() as keyof typeof RunStatus])
       .filter((s): s is RunStatus => valid.has(s)),
+    triggers: params
+      .getAll("trigger")
+      .map((t) => RunTrigger[t.toUpperCase() as keyof typeof RunTrigger])
+      .filter((t): t is RunTrigger => validTriggers.has(t)),
     after: params.get("after") ?? "",
     before: params.get("before") ?? "",
   };
@@ -30,6 +37,7 @@ function toParams(f: Filters): URLSearchParams {
   const p = new URLSearchParams();
   if (f.job) p.set("job", f.job);
   for (const s of f.statuses) p.append("status", runStatus(s)[0]);
+  for (const t of f.triggers) p.append("trigger", runTrigger(t));
   if (f.after) p.set("after", f.after);
   if (f.before) p.set("before", f.before);
   return p;
@@ -62,6 +70,7 @@ function RunsList({ filters }: { filters: Filters }) {
       runs.listRuns({
         jobName: filters.job,
         statuses: filters.statuses,
+        triggers: filters.triggers,
         createdAfter: localTimestamp(filters.after),
         createdBefore: localTimestamp(filters.before),
         pageSize: 50,
@@ -102,6 +111,11 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
       ...cur,
       statuses: cur.statuses.includes(s) ? cur.statuses.filter((x) => x !== s) : [...cur.statuses, s],
     }));
+  const toggleTrigger = (t: RunTrigger) =>
+    setF((cur) => ({
+      ...cur,
+      triggers: cur.triggers.includes(t) ? cur.triggers.filter((x) => x !== t) : [...cur.triggers, t],
+    }));
   return (
     <form className="filters" onSubmit={submit} aria-label="Filter runs">
       <label>
@@ -117,15 +131,15 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
           </label>
         ))}
       </fieldset>
-      <label>
-        Trigger
-        <select disabled aria-describedby="trigger-note">
-          <option>any</option>
-        </select>
-        <small id="trigger-note" className="muted">
-          not reported yet
-        </small>
-      </label>
+      <fieldset>
+        <legend>Trigger</legend>
+        {filterableRunTriggers.map((t) => (
+          <label key={t} className="check">
+            <input type="checkbox" checked={f.triggers.includes(t)} onChange={() => toggleTrigger(t)} />
+            {runTrigger(t)}
+          </label>
+        ))}
+      </fieldset>
       <label>
         Created after
         <input type="datetime-local" value={f.after} onChange={(e) => setF({ ...f, after: e.target.value })} />
@@ -136,7 +150,7 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
       </label>
       <div className="actions">
         <button type="submit">Apply</button>
-        <button type="button" onClick={() => onApply({ job: "", statuses: [], after: "", before: "" })}>
+        <button type="button" onClick={() => onApply(noFilters)}>
           Clear
         </button>
       </div>
