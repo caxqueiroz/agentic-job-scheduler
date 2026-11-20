@@ -134,6 +134,22 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	start := workflow.GetInfo(ctx).WorkflowStartTime
 
 	lctx := workflow.WithActivityOptions(ctx, loadOptions)
+	if r.in.RunID == "" {
+		// Started by a Temporal Schedule: record the run first. Without a
+		// run row there is nothing to index, so a failure ends here.
+		var created CreateScheduledRunResult
+		err := workflow.ExecuteActivity(lctx, ActivityCreateScheduledRun, CreateScheduledRunInput{
+			NamespaceID: r.in.NamespaceID, JobVersionID: r.in.JobVersionID,
+		}).Get(ctx, &created)
+		if err != nil {
+			if ctx.Err() != nil || isCanceled(err) {
+				return RunResult{Status: runs.StatusCancelled}, temporal.NewCanceledError()
+			}
+			msg := "create scheduled run: " + message(err)
+			return RunResult{Status: runs.StatusFailed}, temporal.NewNonRetryableApplicationError(msg, ErrTypeRunFailed, nil)
+		}
+		r.in.RunID = created.RunID
+	}
 	err := workflow.ExecuteActivity(lctx, ActivityLoadRun, LoadRunInput{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, JobVersionID: r.in.JobVersionID,
 	}).Get(ctx, &r.loaded)

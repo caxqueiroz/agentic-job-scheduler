@@ -20,7 +20,7 @@ import (
 // describe runs that may still be in flight.
 var replayShapes = []string{
 	"linear", "fan_out_in", "conditional", "retry_then_success", "retry_then_failure",
-	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure",
+	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure", "scheduled",
 }
 
 // TestReplayRecordedHistories replays histories recorded on a real Temporal
