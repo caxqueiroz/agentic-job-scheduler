@@ -128,7 +128,7 @@ func ClassifyStartError(err error) error {
 
 // Describe reports whether the workflow exists and is running.
 func (l *TemporalLauncher) Describe(ctx context.Context, workflowID string) (WorkflowInfo, error) {
-	resp, err := l.client.DescribeWorkflowExecution(ctx, workflowID, "")
+	desc, err := l.client.DescribeWorkflow(ctx, workflowID, "")
 	if err != nil {
 		var nf *serviceerror.NotFound
 		if errors.As(err, &nf) {
@@ -136,10 +136,9 @@ func (l *TemporalLauncher) Describe(ctx context.Context, workflowID string) (Wor
 		}
 		return WorkflowInfo{}, fmt.Errorf("describe workflow: %w", err)
 	}
-	info := resp.GetWorkflowExecutionInfo()
 	return WorkflowInfo{
-		TemporalRunID: info.GetExecution().GetRunId(),
-		Running:       info.GetStatus() == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING,
+		TemporalRunID: desc.WorkflowExecution.RunID,
+		Running:       desc.Status == enumspb.WORKFLOW_EXECUTION_STATUS_RUNNING,
 	}, nil
 }
 

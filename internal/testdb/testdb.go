@@ -73,7 +73,7 @@ func NewEmpty(t testing.TB) string {
 	if err != nil {
 		t.Fatalf("connect to test server: %v", err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(ctx) }()
 
 	name := "t_" + randomHex(8)
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+name); err != nil {

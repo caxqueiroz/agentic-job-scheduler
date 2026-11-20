@@ -43,7 +43,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(ctx) }()
 
 	for _, tbl := range tables {
 		if !tableExists(ctx, t, conn, tbl) {
@@ -125,7 +125,7 @@ func TestConstraints(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(ctx) }()
 	f := newFixture(ctx, t, conn)
 
 	// A second job in namespace A, to test a run pointing at another job's version.
