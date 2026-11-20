@@ -59,14 +59,23 @@ func run(ctx context.Context, s Service, logger *slog.Logger) error {
 			return fmt.Errorf("register routes: %w", err)
 		}
 	}
-	if s.Setup != nil {
-		cleanup, err := s.Setup(ctx, mux, logger)
-		if err != nil {
-			return fmt.Errorf("set up service: %w", err)
-		}
-		if cleanup != nil {
-			defer cleanup()
-		}
+	if s.Setup == nil {
+		return server.ListenAndRun(ctx, logger, addr, mux)
 	}
-	return server.ListenAndRun(ctx, logger, addr, mux)
+
+	// Background work started by Setup gets its own context, cancelled as
+	// soon as the server returns for any reason (shutdown or a listen
+	// error), and only then is cleanup run, which may wait for that work.
+	setupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cleanup, err := s.Setup(setupCtx, mux, logger)
+	if err != nil {
+		return fmt.Errorf("set up service: %w", err)
+	}
+	err = server.ListenAndRun(ctx, logger, addr, mux)
+	cancel()
+	if cleanup != nil {
+		cleanup()
+	}
+	return err
 }
