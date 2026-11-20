@@ -104,6 +104,12 @@ smoke: ## Start the stack on Docker-assigned ports, check every service, stop it
 	trap 'bash deploy/smoke.sh down' EXIT; \
 	bash deploy/smoke.sh up && bash deploy/smoke.sh check
 
+.PHONY: e2e
+e2e: ## Start the stack, run the example jobs end to end (deploy/e2e_check.py), stop it
+	@export SMOKE_PROJECT="ajs-e2e-$$$$"; \
+	trap 'bash deploy/smoke.sh down' EXIT; \
+	bash deploy/smoke.sh up && bash deploy/smoke.sh check && bash deploy/smoke.sh e2e
+
 .PHONY: logs
 logs: ## Follow logs of the local stack
 	$(COMPOSE) logs -f

@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
-# Smoke test for the compose stack with Docker-assigned host ports.
-# Usage: bash deploy/smoke.sh up|check|logs|down
+# Smoke and end-to-end tests for the compose stack with Docker-assigned host
+# ports.
+# Usage: bash deploy/smoke.sh up|check|e2e|logs|down
+#   check  every service answers; the API refuses requests without a token
+#   e2e    starts the Python worker with a token, deploys the example jobs in
+#          sdk/python/examples/e2e.py and checks their runs (deploy/e2e_check.py)
 # Set SMOKE_PROJECT to a unique compose project name (default: ajs-smoke-$$).
 set -euo pipefail
 
@@ -62,18 +66,59 @@ check() {
   fi
   curl -fsS -H 'Content-Type: application/json' -H "Authorization: Bearer $token" -d '{}' "$check"
   echo
+}
 
-  if [ -z "$("${compose[@]}" ps python-worker --status running --quiet)" ]; then
-    echo "python-worker is not running" >&2
+# mint_token NAMESPACE SCOPES prints a new token minted with the bootstrap path.
+mint_token() {
+  "${compose[@]}" run --rm -T ajs token create --bootstrap \
+    --namespace "$1" --name e2e --scopes "$2" | awk '/^token:/ {print $2}'
+}
+
+# worker_started succeeds once the Python worker has logged that it polls its
+# task queues. (No grep -q in a pipe: with pipefail, SIGPIPE would fail it.)
+worker_started() {
+  local logs
+  logs="$("${compose[@]}" logs --no-color python-worker 2>&1)" || return 1
+  [[ "$logs" == *'"worker started"'* ]]
+}
+
+e2e() {
+  local token spec_dir api
+  token="$(mint_token e2e admin)"
+  if [ -z "$token" ]; then
+    echo "ajs token create --bootstrap printed no token" >&2
     return 1
   fi
-  echo "ok python-worker running"
+
+  # The worker asks the API for its task queues and stores task logs with
+  # this token, so it serves the jobs of the e2e namespace.
+  AJS_API_TOKEN="$token" "${compose[@]}" up -d --no-deps --force-recreate python-worker
+  for _ in $(seq 1 60); do
+    worker_started && break
+    sleep 2
+  done
+  if ! worker_started; then
+    echo "python-worker did not start" >&2
+    return 1
+  fi
+  echo "ok python-worker started"
+
+  spec_dir="$(mktemp -d)"
+  for job in e2e_ok e2e_fail; do
+    "${compose[@]}" run --rm --no-deps -T python-worker spec examples.e2e --job "$job" >"$spec_dir/$job.json"
+  done
+  api="$(url_for api 8080 "")"
+  local status=0
+  AJS_E2E_TOKEN="$token" python3 -I "$here/e2e_check.py" "$api" "$spec_dir" || status=$?
+  rm -rf "$spec_dir"
+  return "$status"
 }
 
 case "${1:-}" in
   up) "${compose[@]}" up -d --build ;;
   check) check ;;
+  e2e) e2e ;;
   logs) "${compose[@]}" logs --no-color ;;
   down) "${compose[@]}" down -v ;;
-  *) echo "usage: $0 up|check|logs|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|check|e2e|logs|down" >&2; exit 2 ;;
 esac

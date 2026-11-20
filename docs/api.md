@@ -20,8 +20,8 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun` |
-| `run` | `RunService.StartRun`, `RunService.CancelRun` |
+| `read` | `HealthService.Check`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs` |
+| `run` | `RunService.StartRun`, `RunService.CancelRun`, `WorkerService.*` |
 | `approve` | none yet (approval steps come with the agent task kinds) |
 | `admin` | `JobService.DeployJobVersion`, `TokenService.*`, and every other scope |
 
@@ -70,8 +70,12 @@ the value. It records the run, then starts the `RunJob` Temporal workflow on
 the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
 `ListRuns` filters by job, statuses and creation time, newest first.
-`GetRun` returns the run with its task attempts. `CancelRun` asks Temporal to
-cancel the workflow.
+`GetRun` returns the run with its task attempts, and the outputs of each
+succeeded attempt. `CancelRun` asks Temporal to cancel the workflow.
+`ListTaskLogs` returns the log lines of a run's tasks in (task, fan-out item,
+attempt, seq) order, optionally for one task, item or attempt. Each line has
+a `task_row_id` that matches the task attempt in `GetRun` (`fetch[2]` for item
+2 of a fan-out task).
 
 Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
 `cancelled`.
@@ -88,6 +92,16 @@ Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
   `cancelled` once the workflow stops. A run whose workflow never started is
   marked `cancelled` by the reconciler after a grace period.
 - The API never overwrites `succeeded`, `failed` or `cancelled`.
+
+**WorkerService** (scope `run`), called by Python task workers.
+`GetTaskQueue` returns the Temporal task queue of a job in the caller's
+namespace (`ajs.<namespace id>.<job name>`, or `AJS_TASK_QUEUE_OVERRIDE`); the
+job need not be deployed yet. `AppendTaskLogs` stores log lines of one task
+attempt (task, optional fan-out item, attempt): at most 500 lines and 1 MiB
+of messages per call; messages over 8 KiB are cut and marked `[truncated]`.
+A line already stored (same attempt and seq) is ignored, so a worker can
+retry a call safely. Logs are stored in Postgres (`task_logs`) behind the
+`api.LogStore` interface.
 
 **TokenService** (admin). `CreateToken`, `ListTokens`, `RevokeToken`, all
 in the caller's namespace.
@@ -107,6 +121,7 @@ Lists take `page_size` (default 50, at most 500) and return a
 | `PORT` | `8080` | API port |
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
+| `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP. Without it, no spans leave the process |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
