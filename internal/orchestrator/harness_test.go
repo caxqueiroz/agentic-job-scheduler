@@ -345,6 +345,7 @@ func succeed(out map[string]any) taskFunc {
 // saw the cancel, waits a little (cleanup) and logs that it returned.
 func waitForCancel(store *fakeStore, name string) taskFunc {
 	return func(ctx context.Context, _ TaskInput) (map[string]any, error) {
+		store.log(name + " started")
 		for {
 			activity.RecordHeartbeat(ctx)
 			select {
