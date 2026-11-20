@@ -17,6 +17,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
@@ -96,7 +97,8 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		return nil, fmt.Errorf("create temporal client: %w", err)
 	}
 	svc := runs.NewService(db.New(pool), runs.NewTemporalLauncher(tc, cfg.TaskQueue), logger, runs.Config{})
-	if err := Register(mux, Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
+	if err := Register(mux, Deps{Pool: pool, Runs: svc, Logger: logger, Schedules: syncer}); err != nil {
 		tc.Close()
 		pool.Close()
 		return nil, err
@@ -124,11 +126,17 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		defer close(reconcilerDone)
 		svc.RunReconciler(ctx, cfg.ReconcileInterval)
 	}()
+	scheduleReconcilerDone := make(chan struct{})
+	go func() {
+		defer close(scheduleReconcilerDone)
+		syncer.RunReconciler(ctx, cfg.ReconcileInterval)
+	}()
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 		"metrics_addr", ln.Addr().String(), "traces_exported", tel.TracesExported)
 
 	return func() {
 		<-reconcilerDone
+		<-scheduleReconcilerDone
 		<-metricsDone
 		tc.Close()
 		pool.Close()

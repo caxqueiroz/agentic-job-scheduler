@@ -18,6 +18,7 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_job_proto,
 	ajsv1.File_ajs_v1_run_proto,
 	ajsv1.File_ajs_v1_token_proto,
+	ajsv1.File_ajs_v1_schedule_proto,
 }
 
 func allProcedures() []string {
@@ -87,6 +88,18 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.RunService/CancelRun": func(ctx context.Context, c clients) error {
 		_, err := c.runs.CancelRun(ctx, connect.NewRequest(&ajsv1.CancelRunRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.ScheduleService/GetSchedule": func(ctx context.Context, c clients) error {
+		_, err := c.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.ScheduleService/PauseSchedule": func(ctx context.Context, c clients) error {
+		_, err := c.schedules.PauseSchedule(ctx, connect.NewRequest(&ajsv1.PauseScheduleRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.ScheduleService/ResumeSchedule": func(ctx context.Context, c clients) error {
+		_, err := c.schedules.ResumeSchedule(ctx, connect.NewRequest(&ajsv1.ResumeScheduleRequest{JobName: "none"}))
 		return err
 	},
 	"/ajs.v1.TokenService/CreateToken": func(ctx context.Context, c clients) error {

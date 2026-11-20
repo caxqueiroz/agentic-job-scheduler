@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 
@@ -19,11 +20,17 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/testdb"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/testtemporal"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
 
-func TestMain(m *testing.M) { testdb.Main(m) }
+func TestMain(m *testing.M) {
+	code := testdb.Run(m)
+	testtemporal.Stop()
+	os.Exit(code)
+}
 
 // fakeLauncher accepts every start and remembers workflows, like a healthy
 // Temporal with no worker.
@@ -89,6 +96,12 @@ type harness struct {
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
+	return newHarnessWith(t, nil)
+}
+
+// newHarnessWith is newHarness with schedules applied by sched.
+func newHarnessWith(t *testing.T, sched schedules.Scheduler) *harness {
+	t.Helper()
 	pool, err := pgxpool.New(context.Background(), testdb.New(t))
 	if err != nil {
 		t.Fatalf("pool: %v", err)
@@ -99,7 +112,11 @@ func newHarness(t *testing.T) *harness {
 	f := &fakeLauncher{workflows: map[string]bool{}}
 	svc := runs.NewService(db.New(pool), f, logger, runs.Config{})
 	mux := http.NewServeMux()
-	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	deps := api.Deps{Pool: pool, Runs: svc, Logger: logger}
+	if sched != nil {
+		deps.Schedules = schedules.NewSyncer(pool, sched, logger, schedules.Config{})
+	}
+	if err := api.Register(mux, deps); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
@@ -137,20 +154,24 @@ func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.
 }
 
 type clients struct {
-	health ajsv1connect.HealthServiceClient
-	jobs   ajsv1connect.JobServiceClient
-	runs   ajsv1connect.RunServiceClient
-	tokens ajsv1connect.TokenServiceClient
+	health    ajsv1connect.HealthServiceClient
+	jobs      ajsv1connect.JobServiceClient
+	runs      ajsv1connect.RunServiceClient
+	tokens    ajsv1connect.TokenServiceClient
+	schedules ajsv1connect.ScheduleServiceClient
+	webhooks  ajsv1connect.WebhookServiceClient
 }
 
 func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 	opts = append(opts, connect.WithInterceptors(bearer(token)))
 	c, u := h.srv.Client(), h.srv.URL
 	return clients{
-		health: ajsv1connect.NewHealthServiceClient(c, u, opts...),
-		jobs:   ajsv1connect.NewJobServiceClient(c, u, opts...),
-		runs:   ajsv1connect.NewRunServiceClient(c, u, opts...),
-		tokens: ajsv1connect.NewTokenServiceClient(c, u, opts...),
+		health:    ajsv1connect.NewHealthServiceClient(c, u, opts...),
+		jobs:      ajsv1connect.NewJobServiceClient(c, u, opts...),
+		runs:      ajsv1connect.NewRunServiceClient(c, u, opts...),
+		tokens:    ajsv1connect.NewTokenServiceClient(c, u, opts...),
+		schedules: ajsv1connect.NewScheduleServiceClient(c, u, opts...),
+		webhooks:  ajsv1connect.NewWebhookServiceClient(c, u, opts...),
 	}
 }
 

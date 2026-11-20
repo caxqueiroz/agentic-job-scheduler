@@ -16,6 +16,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
@@ -25,6 +26,9 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Runs   *runs.Service
 	Logger *slog.Logger
+	// Schedules applies job schedules to Temporal. Nil leaves them unsynced
+	// (tests that do not need Temporal).
+	Schedules *schedules.Syncer
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -39,12 +43,13 @@ func Register(mux *http.ServeMux, d Deps) error {
 	authI := auth.NewInterceptor(tokens.NewStore(q), Scopes, d.Logger)
 	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger), authI)
 
-	h := &handlers{pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024)}
+	h := &handlers{pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024), schedules: d.Schedules}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewScheduleServiceHandler(&ScheduleServer{h}, opts) },
 	} {
 		path, handler := svc()
 		mux.Handle(path, handler)
@@ -60,6 +65,8 @@ type handlers struct {
 	runs    *runs.Service
 	logger  *slog.Logger
 	schemas *schemaCache
+	// schedules may be nil.
+	schedules *schedules.Syncer
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

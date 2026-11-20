@@ -16,6 +16,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 )
 
 const (
@@ -63,18 +64,32 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 	if len(specJSON) > maxSpecBytes {
 		return nil, invalidArgument("spec is larger than %d bytes", maxSpecBytes)
 	}
-	if _, err := inputschema.FromSpec(specJSON); err != nil {
+	schema, err := inputschema.FromSpec(specJSON)
+	if err != nil {
 		return nil, invalidArgument("spec: %v", err)
+	}
+	sched, hasSched, err := schedules.FromSpec(specJSON)
+	if err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	if hasSched {
+		// Scheduled runs start with empty inputs.
+		if err := schema.Validate([]byte("{}")); err != nil {
+			return nil, invalidArgument("spec: a scheduled job's input schema must accept empty inputs: %v", err)
+		}
 	}
 	digest := sha256.Sum256(specJSON)
 
-	var v db.JobVersion
+	var (
+		v   db.JobVersion
+		job db.Job
+	)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		if err := q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()}); err != nil {
 			return fmt.Errorf("ensure job: %w", err)
 		}
-		job, err := q.LockJob(ctx, db.LockJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()})
+		job, err = q.LockJob(ctx, db.LockJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()})
 		if err != nil {
 			return fmt.Errorf("lock job: %w", err)
 		}
@@ -94,18 +109,37 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		}); err != nil {
 			return fmt.Errorf("set latest version: %w", err)
 		}
+		// The job's schedule follows its latest version.
+		if hasSched {
+			if _, err := q.PutScheduleWanted(ctx, db.PutScheduleWantedParams{
+				NamespaceID: p.NamespaceID, JobID: job.ID, JobVersionID: v.ID,
+				TemporalScheduleID: schedules.ScheduleID(p.NamespaceID, job.ID),
+				Cron:               sched.Cron, Timezone: sched.Timezone, Overlap: sched.Overlap,
+			}); err != nil {
+				return fmt.Errorf("put schedule: %w", err)
+			}
+		} else if _, err := q.TombstoneSchedule(ctx, db.TombstoneScheduleParams{NamespaceID: p.NamespaceID, JobID: job.ID}); err != nil {
+			return fmt.Errorf("remove schedule: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
 		return nil, s.internalError(ctx, "deploy job version failed", err)
 	}
+	s.syncSchedule(ctx, p.NamespaceID, job.ID)
 	out, err := versionToProto(m.GetJobName(), v)
 	if err != nil {
 		return nil, s.internalError(ctx, "encode job version failed", err)
 	}
+	resp := &ajsv1.DeployJobVersionResponse{Version: out}
+	if hasSched {
+		if resp.Schedule, err = s.schedule(ctx, job); err != nil {
+			return nil, err
+		}
+	}
 	s.logger.InfoContext(ctx, "job version deployed",
-		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version)
-	return connect.NewResponse(&ajsv1.DeployJobVersionResponse{Version: out}), nil
+		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version, "scheduled", hasSched)
+	return connect.NewResponse(resp), nil
 }
 
 // ListJobs lists jobs by name.
