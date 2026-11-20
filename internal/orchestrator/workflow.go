@@ -189,6 +189,11 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	if r.g, err = NewGraph(spec); err != nil {
 		return r.finish(runs.StatusFailed, "load run: "+err.Error())
 	}
+	// A query handler adds no commands, so histories recorded before it
+	// existed replay unchanged.
+	if err := workflow.SetQueryHandler(ctx, QueryReuseSnapshot, r.reuseSnapshot); err != nil {
+		workflow.GetLogger(ctx).Warn("register reuse snapshot query failed", "error", err)
+	}
 	if err := json.Unmarshal(r.loaded.Inputs, &r.inputs); err != nil || r.inputs == nil {
 		return r.finish(runs.StatusFailed, "load run: run inputs are not a JSON object")
 	}
@@ -219,6 +224,11 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	r.local(r.bg, ActivityRunStarted, RunUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, At: workflow.Now(ctx),
 	})
+	// A retry from a task: settle the reused tasks before scheduling. Only
+	// runs with reuse data take this path, so other histories are unchanged.
+	if err := r.restoreReused(ctx); err != nil {
+		return r.shutdown(runs.StatusFailed, "retry: "+err.Error())
+	}
 
 	r.schedule()
 	for {
@@ -505,7 +515,7 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 			return
 		}
 		started := workflow.Now(bg)
-		r.indexAttempt(bg, rowID, attempt, taskRunning, &started, nil, "")
+		r.indexRunning(bg, rowID, attempt, started, args)
 		input.Attempt = attempt
 		var raw map[string]any
 		err := workflow.ExecuteActivity(actCtx, t.GetFunction(), input).Get(bg, &raw)
@@ -630,6 +640,15 @@ func (r *runner) indexAttempt(ctx workflow.Context, rowID string, attempt int, s
 	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
 		Status: status, StartedAt: started, FinishedAt: finished, Error: errMsg,
+	})
+}
+
+// indexRunning records a started attempt with its resolved inputs. The
+// index activity redacts them before writing.
+func (r *runner) indexRunning(ctx workflow.Context, rowID string, attempt int, started time.Time, args map[string]any) {
+	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
+		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
+		Status: taskRunning, StartedAt: &started, Inputs: args,
 	})
 }
 

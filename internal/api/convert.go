@@ -166,7 +166,7 @@ func fromGetRow(r db.GetRunRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
-		TriggeredBy: r.TriggeredBy,
+		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
@@ -176,7 +176,7 @@ func fromListRow(r db.ListRunsRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
-		TriggeredBy: r.TriggeredBy,
+		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
@@ -185,7 +185,7 @@ func runToProto(r runRow) (*ajsv1.Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &ajsv1.Run{
+	out := &ajsv1.Run{
 		Id:                r.ID.String(),
 		JobName:           r.JobName,
 		JobVersion:        r.JobVersion,
@@ -198,7 +198,12 @@ func runToProto(r runRow) (*ajsv1.Run, error) {
 		CancelRequestedAt: optTS(r.CancelRequestedAt),
 		Error:             r.Error.String,
 		Trigger:           runTriggerToProto[r.TriggeredBy],
-	}, nil
+		RetryFromTaskId:   r.RetryFromTaskID.String,
+	}
+	if r.RetryOfRunID != nil {
+		out.RetryOfRunId = r.RetryOfRunID.String()
+	}
+	return out, nil
 }
 
 func taskRunToProto(t db.TaskRun) (*ajsv1.TaskRun, error) {
@@ -212,6 +217,9 @@ func taskRunToProto(t db.TaskRun) (*ajsv1.TaskRun, error) {
 		ErrorType:  t.ErrorType.String,
 		Model:      t.Model.String,
 		Provider:   t.Provider.String,
+	}
+	if t.ReusedFromRunID != nil {
+		out.ReusedFromRunId = t.ReusedFromRunID.String()
 	}
 	if t.LlmCalls != nil {
 		out.Usage = usageToProto(t.InputTokens, t.OutputTokens, t.CostPusd.Int64, t.CostComplete)

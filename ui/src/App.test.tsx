@@ -202,7 +202,8 @@ describe("task page", () => {
     const rows = screen.getAllByRole("row").filter((r) => within(r).queryByText(/^#\d$/));
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("5.0s")).toBeInTheDocument();
-    for (const title of ["Inputs", "Outputs", "Logs"]) {
+    expect(await screen.findByText("No log lines were stored for this task.")).toBeInTheDocument();
+    for (const title of ["Inputs", "Outputs"]) {
       expect(screen.getByRole("heading", { name: title }).parentElement).toHaveTextContent("not reported yet");
     }
   });

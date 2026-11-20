@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/temporal"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
 )
 
 // Activity names registered by the orchestrator worker.
@@ -25,7 +26,10 @@ const (
 	errTypeNotFound     = "NotFound"
 	errTypeInvalidRun   = "InvalidRun"
 	maxIndexErrorLength = 4000
-	defaultStartToClose = 10 * time.Minute
+	// maxIndexedInputBytes bounds the task inputs written to the index;
+	// larger inputs are not recorded.
+	maxIndexedInputBytes = 64 << 10
+	defaultStartToClose  = 10 * time.Minute
 )
 
 // Config tunes the orchestrator activities. Zero values take the defaults.
@@ -80,6 +84,9 @@ type LoadRunResult struct {
 	TaskQueue           string          `json:"task_queue"`
 	DefaultRunTimeout   time.Duration   `json:"default_run_timeout"`
 	DefaultStartToClose time.Duration   `json:"default_start_to_close"`
+	// Reuse is set for a retry from a task: the outputs to reuse, frozen
+	// when the retry was created.
+	Reuse *Reuse `json:"reuse,omitempty"`
 }
 
 // LoadRun reads the run's inputs and job name and its job version's spec,
@@ -119,14 +126,23 @@ func (a *Activities) LoadRun(ctx context.Context, in LoadRunInput) (LoadRunResul
 	if len(inputs) == 0 {
 		inputs = json.RawMessage(`{}`)
 	}
-	return LoadRunResult{
+	res := LoadRunResult{
 		Spec:                json.RawMessage(v.Spec),
 		Inputs:              inputs,
 		JobName:             run.JobName,
 		TaskQueue:           queue,
 		DefaultRunTimeout:   a.Config.DefaultRunTimeout,
 		DefaultStartToClose: startToClose,
-	}, nil
+	}
+	if len(run.Reuse) > 0 {
+		var reuse Reuse
+		if err := json.Unmarshal(run.Reuse, &reuse); err != nil {
+			return LoadRunResult{}, temporal.NewNonRetryableApplicationError(
+				"run reuse data is invalid", errTypeInvalidRun, nil)
+		}
+		res.Reuse = &reuse
+	}
+	return res, nil
 }
 
 // RunUpdate is an index write for a run.
@@ -154,6 +170,12 @@ type TaskAttemptUpdate struct {
 	ErrorType string `json:"error_type,omitempty"`
 	// Usage is the token use and cost of the attempt, succeeded or not.
 	Usage *Usage `json:"usage,omitempty"`
+	// Inputs are the attempt's resolved inputs. They are redacted before
+	// they are written, so secrets never reach the index.
+	Inputs map[string]any `json:"inputs,omitempty"`
+	// ReusedFromRunID marks an attempt that did not run: its outputs were
+	// reused from this run.
+	ReusedFromRunID string `json:"reused_from_run_id,omitempty"`
 }
 
 // IndexRunStarted marks the run running.
@@ -197,6 +219,22 @@ func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) 
 	}
 	if err := setUsage(&p, u.Usage); err != nil {
 		return err
+	}
+	if u.Inputs != nil {
+		data, err := json.Marshal(explain.RedactMap(u.Inputs))
+		if err != nil {
+			return fmt.Errorf("encode task inputs: %w", err)
+		}
+		if len(data) <= maxIndexedInputBytes {
+			p.Inputs = data
+		}
+	}
+	if u.ReusedFromRunID != "" {
+		id, err := uuid.Parse(u.ReusedFromRunID)
+		if err != nil {
+			return fmt.Errorf("reused from run id: %w", err)
+		}
+		p.ReusedFromRunID = &id
 	}
 	if err := a.Index.UpsertTaskRun(ctx, p); err != nil {
 		return fmt.Errorf("index task attempt: %w", err)

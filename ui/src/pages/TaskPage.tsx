@@ -2,7 +2,12 @@ import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Link, useParams } from "react-router";
 
 import { Badge, ErrorBox, Facts, Loading, NotReported, Section } from "../components";
+import { useState } from "react";
+
+import { errorMessage } from "../api";
 import { durationBetween, formatDuration, formatTime, none } from "../format";
+import type { TaskLog } from "../gen/ajs/v1/run_pb";
+import { redactText } from "../redact";
 import { useClients } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
 import {
@@ -103,7 +108,7 @@ export function TaskPage() {
           {errors.map((a) => (
             <div key={a.taskId}>
               {fanOut && <p className="mono">{a.taskId}</p>}
-              <pre className="json error-text">{a.error}</pre>
+              <pre className="json error-text">{redactText(a.error)}</pre>
             </div>
           ))}
         </Section>
@@ -142,11 +147,19 @@ export function TaskPage() {
                     <td data-label="Attempt">#{a.attempt}</td>
                     <td data-label="Status">
                       <Badge label={label} tone={tone} />
+                      {a.reusedFromRunId && (
+                        <>
+                          {" "}
+                          <Link to={`/runs/${a.reusedFromRunId}`} title="Outputs reused from the retried run">
+                            <Badge label="reused" tone="info" />
+                          </Link>
+                        </>
+                      )}
                     </td>
                     <td data-label="Started">{formatTime(a.startedAt)}</td>
                     <td data-label="Finished">{formatTime(a.finishedAt)}</td>
                     <td data-label="Duration">{durationBetween(a.startedAt, a.finishedAt, nowMs)}</td>
-                    <td data-label="Error">{a.error || none}</td>
+                    <td data-label="Error">{a.error ? redactText(a.error) : none}</td>
                   </tr>
                 );
               })}
@@ -163,9 +176,68 @@ export function TaskPage() {
           <NotReported />
         </Section>
       </div>
-      <Section title="Logs">
-        <NotReported />
+      <Section title="Logs" id="logs">
+        <TaskLogs runId={id} taskId={taskId} item={only} />
       </Section>
+    </>
+  );
+}
+
+// logPageSize is the API's largest page of log lines.
+const logPageSize = 500;
+
+// TaskLogs shows the stored log lines of a task (or one fan-out instance),
+// oldest first, with secrets in them redacted. More pages load on request,
+// so a verbose task's later attempts are never silently cut off.
+function TaskLogs({ runId, taskId, item }: { runId: string; taskId: string; item: number | null }) {
+  const { runs } = useClients();
+  const key = `logs:${runId}:${taskId}:${item ?? ""}`;
+  const first = useQuery(key, () =>
+    runs.listTaskLogs({ runId, taskId, itemIndex: item ?? undefined, pageSize: logPageSize }),
+  );
+  // Pages loaded with "Load more", for the current key only.
+  const [more, setMore] = useState<{ key: string; logs: TaskLog[]; next: string }>({ key, logs: [], next: "" });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const extra = more.key === key ? more : { key, logs: [], next: "" };
+  const logs = [...(first.data?.logs ?? []), ...extra.logs];
+  const next = extra.logs.length > 0 ? extra.next : (first.data?.nextPageToken ?? "");
+
+  const loadMore = async () => {
+    setLoadingMore(true);
+    setMoreError(null);
+    try {
+      const page = await runs.listTaskLogs({
+        runId, taskId, itemIndex: item ?? undefined, pageSize: logPageSize, pageToken: next,
+      });
+      setMore({ key, logs: [...extra.logs, ...page.logs], next: page.nextPageToken });
+    } catch (err) {
+      setMoreError(errorMessage(err));
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  if (first.error) {
+    return <ErrorBox message={first.error} />;
+  }
+  if (logs.length === 0) {
+    return <p className="muted">{first.loading ? "Loading…" : "No log lines were stored for this task."}</p>;
+  }
+  return (
+    <>
+      <pre className="logs" aria-label="Task logs">
+        {logs.map((l) => `${l.taskRowId}#${l.attempt} ${redactText(l.line?.message ?? "")}`).join("\n")}
+      </pre>
+      <p className="muted">
+        {logs.length} line(s){next ? ", more stored." : "."}{" "}
+        {next && (
+          <button type="button" onClick={() => void loadMore()} disabled={loadingMore}>
+            Load more
+          </button>
+        )}
+      </p>
+      <ErrorBox message={moreError} />
     </>
   );
 }

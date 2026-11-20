@@ -334,6 +334,135 @@ func (LogLevel) EnumDescriptor() ([]byte, []int) {
 	return file_ajs_v1_run_proto_rawDescGZIP(), []int{4}
 }
 
+// FailureClass is what kind of failure a task error is.
+type FailureClass int32
+
+const (
+	// No error was recorded.
+	FailureClass_FAILURE_CLASS_UNSPECIFIED FailureClass = 0
+	// The task, a tool or the run took longer than its timeout.
+	FailureClass_FAILURE_CLASS_TIMEOUT FailureClass = 1
+	// A model provider or a tool refused calls because of a rate limit.
+	FailureClass_FAILURE_CLASS_RATE_LIMIT FailureClass = 2
+	// A tool call failed or was called with invalid arguments.
+	FailureClass_FAILURE_CLASS_TOOL_ERROR FailureClass = 3
+	// The model refused to answer.
+	FailureClass_FAILURE_CLASS_MODEL_REFUSAL FailureClass = 4
+	// The task's outputs (or the model's answer) did not match what the job
+	// declares.
+	FailureClass_FAILURE_CLASS_INVALID_OUTPUT FailureClass = 5
+	// The task's code raised an error.
+	FailureClass_FAILURE_CLASS_CODE_EXCEPTION FailureClass = 6
+	// The task or the run was cancelled.
+	FailureClass_FAILURE_CLASS_CANCELLED FailureClass = 7
+)
+
+// Enum value maps for FailureClass.
+var (
+	FailureClass_name = map[int32]string{
+		0: "FAILURE_CLASS_UNSPECIFIED",
+		1: "FAILURE_CLASS_TIMEOUT",
+		2: "FAILURE_CLASS_RATE_LIMIT",
+		3: "FAILURE_CLASS_TOOL_ERROR",
+		4: "FAILURE_CLASS_MODEL_REFUSAL",
+		5: "FAILURE_CLASS_INVALID_OUTPUT",
+		6: "FAILURE_CLASS_CODE_EXCEPTION",
+		7: "FAILURE_CLASS_CANCELLED",
+	}
+	FailureClass_value = map[string]int32{
+		"FAILURE_CLASS_UNSPECIFIED":    0,
+		"FAILURE_CLASS_TIMEOUT":        1,
+		"FAILURE_CLASS_RATE_LIMIT":     2,
+		"FAILURE_CLASS_TOOL_ERROR":     3,
+		"FAILURE_CLASS_MODEL_REFUSAL":  4,
+		"FAILURE_CLASS_INVALID_OUTPUT": 5,
+		"FAILURE_CLASS_CODE_EXCEPTION": 6,
+		"FAILURE_CLASS_CANCELLED":      7,
+	}
+)
+
+func (x FailureClass) Enum() *FailureClass {
+	p := new(FailureClass)
+	*p = x
+	return p
+}
+
+func (x FailureClass) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (FailureClass) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_run_proto_enumTypes[5].Descriptor()
+}
+
+func (FailureClass) Type() protoreflect.EnumType {
+	return &file_ajs_v1_run_proto_enumTypes[5]
+}
+
+func (x FailureClass) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use FailureClass.Descriptor instead.
+func (FailureClass) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{5}
+}
+
+// LlmSummaryStatus says whether an explanation has a language model summary.
+type LlmSummaryStatus int32
+
+const (
+	LlmSummaryStatus_LLM_SUMMARY_STATUS_UNSPECIFIED LlmSummaryStatus = 0
+	// Not asked for, or the server's setting is off (the default).
+	LlmSummaryStatus_LLM_SUMMARY_STATUS_DISABLED LlmSummaryStatus = 1
+	LlmSummaryStatus_LLM_SUMMARY_STATUS_OK       LlmSummaryStatus = 2
+	// Asked for and enabled, but the summary could not be made in time.
+	LlmSummaryStatus_LLM_SUMMARY_STATUS_UNAVAILABLE LlmSummaryStatus = 3
+)
+
+// Enum value maps for LlmSummaryStatus.
+var (
+	LlmSummaryStatus_name = map[int32]string{
+		0: "LLM_SUMMARY_STATUS_UNSPECIFIED",
+		1: "LLM_SUMMARY_STATUS_DISABLED",
+		2: "LLM_SUMMARY_STATUS_OK",
+		3: "LLM_SUMMARY_STATUS_UNAVAILABLE",
+	}
+	LlmSummaryStatus_value = map[string]int32{
+		"LLM_SUMMARY_STATUS_UNSPECIFIED": 0,
+		"LLM_SUMMARY_STATUS_DISABLED":    1,
+		"LLM_SUMMARY_STATUS_OK":          2,
+		"LLM_SUMMARY_STATUS_UNAVAILABLE": 3,
+	}
+)
+
+func (x LlmSummaryStatus) Enum() *LlmSummaryStatus {
+	p := new(LlmSummaryStatus)
+	*p = x
+	return p
+}
+
+func (x LlmSummaryStatus) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LlmSummaryStatus) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_run_proto_enumTypes[6].Descriptor()
+}
+
+func (LlmSummaryStatus) Type() protoreflect.EnumType {
+	return &file_ajs_v1_run_proto_enumTypes[6]
+}
+
+func (x LlmSummaryStatus) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LlmSummaryStatus.Descriptor instead.
+func (LlmSummaryStatus) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{6}
+}
+
 // Approval is the approval step of an approval task.
 type Approval struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -770,8 +899,12 @@ type Run struct {
 	CancelRequestedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=cancel_requested_at,json=cancelRequestedAt,proto3" json:"cancel_requested_at,omitempty"`
 	Error             string                 `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
 	Trigger           RunTrigger             `protobuf:"varint,12,opt,name=trigger,proto3,enum=ajs.v1.RunTrigger" json:"trigger,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Set on a run started by RetryRun: the run it retries.
+	RetryOfRunId string `protobuf:"bytes,13,opt,name=retry_of_run_id,json=retryOfRunId,proto3" json:"retry_of_run_id,omitempty"`
+	// Set when the retry started from a task: that task's id.
+	RetryFromTaskId string `protobuf:"bytes,14,opt,name=retry_from_task_id,json=retryFromTaskId,proto3" json:"retry_from_task_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
@@ -888,6 +1021,20 @@ func (x *Run) GetTrigger() RunTrigger {
 	return RunTrigger_RUN_TRIGGER_UNSPECIFIED
 }
 
+func (x *Run) GetRetryOfRunId() string {
+	if x != nil {
+		return x.RetryOfRunId
+	}
+	return ""
+}
+
+func (x *Run) GetRetryFromTaskId() string {
+	if x != nil {
+		return x.RetryFromTaskId
+	}
+	return ""
+}
+
 // TaskRun is one attempt of one task of a run.
 type TaskRun struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
@@ -904,10 +1051,13 @@ type TaskRun struct {
 	// Token use and cost of the attempt (llm tasks), failed or not.
 	Usage *Usage `protobuf:"bytes,9,opt,name=usage,proto3" json:"usage,omitempty"`
 	// The model and provider of the attempt's language model calls.
-	Model         string `protobuf:"bytes,10,opt,name=model,proto3" json:"model,omitempty"`
-	Provider      string `protobuf:"bytes,11,opt,name=provider,proto3" json:"provider,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Model    string `protobuf:"bytes,10,opt,name=model,proto3" json:"model,omitempty"`
+	Provider string `protobuf:"bytes,11,opt,name=provider,proto3" json:"provider,omitempty"`
+	// Set when the attempt did not run: its outputs were reused from this
+	// run (a retry from a later task).
+	ReusedFromRunId string `protobuf:"bytes,12,opt,name=reused_from_run_id,json=reusedFromRunId,proto3" json:"reused_from_run_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *TaskRun) Reset() {
@@ -1013,6 +1163,13 @@ func (x *TaskRun) GetModel() string {
 func (x *TaskRun) GetProvider() string {
 	if x != nil {
 		return x.Provider
+	}
+	return ""
+}
+
+func (x *TaskRun) GetReusedFromRunId() string {
+	if x != nil {
+		return x.ReusedFromRunId
 	}
 	return ""
 }
@@ -1776,6 +1933,501 @@ func (x *ListTaskLogsResponse) GetNextPageToken() string {
 	return ""
 }
 
+// FailedTaskExplanation explains one failed task (or fan-out item).
+type FailedTaskExplanation struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The task as the run index names it: "<task_id>[<item_index>]" for a
+	// fan-out item, else the task id.
+	TaskRowId string `protobuf:"bytes,1,opt,name=task_row_id,json=taskRowId,proto3" json:"task_row_id,omitempty"`
+	// The task id in the job spec.
+	TaskId string `protobuf:"bytes,2,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// The fan-out item, unset for a task that does not fan out.
+	ItemIndex *int32 `protobuf:"varint,3,opt,name=item_index,json=itemIndex,proto3,oneof" json:"item_index,omitempty"`
+	Attempts  int32  `protobuf:"varint,4,opt,name=attempts,proto3" json:"attempts,omitempty"`
+	// The last attempt's error, with secrets redacted.
+	Error          string       `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	ErrorType      string       `protobuf:"bytes,6,opt,name=error_type,json=errorType,proto3" json:"error_type,omitempty"`
+	Classification FailureClass `protobuf:"varint,7,opt,name=classification,proto3,enum=ajs.v1.FailureClass" json:"classification,omitempty"`
+	SuggestedSteps []string     `protobuf:"bytes,8,rep,name=suggested_steps,json=suggestedSteps,proto3" json:"suggested_steps,omitempty"`
+	// Every attempt, oldest first. Errors are redacted.
+	History []*TaskRun `protobuf:"bytes,9,rep,name=history,proto3" json:"history,omitempty"`
+	// The last log lines of the last attempt, oldest first, redacted.
+	LastLogs []*LogLine `protobuf:"bytes,10,rep,name=last_logs,json=lastLogs,proto3" json:"last_logs,omitempty"`
+	// The task's resolved inputs, redacted. Unset when they were not recorded.
+	Inputs        *structpb.Struct `protobuf:"bytes,11,opt,name=inputs,proto3" json:"inputs,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FailedTaskExplanation) Reset() {
+	*x = FailedTaskExplanation{}
+	mi := &file_ajs_v1_run_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FailedTaskExplanation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FailedTaskExplanation) ProtoMessage() {}
+
+func (x *FailedTaskExplanation) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FailedTaskExplanation.ProtoReflect.Descriptor instead.
+func (*FailedTaskExplanation) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *FailedTaskExplanation) GetTaskRowId() string {
+	if x != nil {
+		return x.TaskRowId
+	}
+	return ""
+}
+
+func (x *FailedTaskExplanation) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *FailedTaskExplanation) GetItemIndex() int32 {
+	if x != nil && x.ItemIndex != nil {
+		return *x.ItemIndex
+	}
+	return 0
+}
+
+func (x *FailedTaskExplanation) GetAttempts() int32 {
+	if x != nil {
+		return x.Attempts
+	}
+	return 0
+}
+
+func (x *FailedTaskExplanation) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *FailedTaskExplanation) GetErrorType() string {
+	if x != nil {
+		return x.ErrorType
+	}
+	return ""
+}
+
+func (x *FailedTaskExplanation) GetClassification() FailureClass {
+	if x != nil {
+		return x.Classification
+	}
+	return FailureClass_FAILURE_CLASS_UNSPECIFIED
+}
+
+func (x *FailedTaskExplanation) GetSuggestedSteps() []string {
+	if x != nil {
+		return x.SuggestedSteps
+	}
+	return nil
+}
+
+func (x *FailedTaskExplanation) GetHistory() []*TaskRun {
+	if x != nil {
+		return x.History
+	}
+	return nil
+}
+
+func (x *FailedTaskExplanation) GetLastLogs() []*LogLine {
+	if x != nil {
+		return x.LastLogs
+	}
+	return nil
+}
+
+func (x *FailedTaskExplanation) GetInputs() *structpb.Struct {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
+}
+
+// FailureExplanation says why a run failed.
+type FailureExplanation struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	RunId      string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	JobName    string                 `protobuf:"bytes,2,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	JobVersion int32                  `protobuf:"varint,3,opt,name=job_version,json=jobVersion,proto3" json:"job_version,omitempty"`
+	Status     RunStatus              `protobuf:"varint,4,opt,name=status,proto3,enum=ajs.v1.RunStatus" json:"status,omitempty"`
+	// One plain sentence on what failed.
+	Summary string `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	// The classification of the failure that ended the run.
+	Classification FailureClass `protobuf:"varint,6,opt,name=classification,proto3,enum=ajs.v1.FailureClass" json:"classification,omitempty"`
+	SuggestedSteps []string     `protobuf:"bytes,7,rep,name=suggested_steps,json=suggestedSteps,proto3" json:"suggested_steps,omitempty"`
+	// The run-level error, redacted.
+	RunError string `protobuf:"bytes,8,opt,name=run_error,json=runError,proto3" json:"run_error,omitempty"`
+	// The task whose failure ended the run. Unset when no task failed (a run
+	// timeout, a cancel, or a run that did not fail).
+	FailedTask *FailedTaskExplanation `protobuf:"bytes,9,opt,name=failed_task,json=failedTask,proto3" json:"failed_task,omitempty"`
+	// Task ids from a first task to the failed task, along edges that ran.
+	Path []string `protobuf:"bytes,10,rep,name=path,proto3" json:"path,omitempty"`
+	// Other tasks whose last attempt failed (optional tasks, other fan-out
+	// items).
+	OtherFailedTasks []*FailedTaskExplanation `protobuf:"bytes,11,rep,name=other_failed_tasks,json=otherFailedTasks,proto3" json:"other_failed_tasks,omitempty"`
+	// The run's inputs, redacted.
+	RunInputs        *structpb.Struct `protobuf:"bytes,12,opt,name=run_inputs,json=runInputs,proto3" json:"run_inputs,omitempty"`
+	LlmSummary       string           `protobuf:"bytes,13,opt,name=llm_summary,json=llmSummary,proto3" json:"llm_summary,omitempty"`
+	LlmSummaryStatus LlmSummaryStatus `protobuf:"varint,14,opt,name=llm_summary_status,json=llmSummaryStatus,proto3,enum=ajs.v1.LlmSummaryStatus" json:"llm_summary_status,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *FailureExplanation) Reset() {
+	*x = FailureExplanation{}
+	mi := &file_ajs_v1_run_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FailureExplanation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FailureExplanation) ProtoMessage() {}
+
+func (x *FailureExplanation) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FailureExplanation.ProtoReflect.Descriptor instead.
+func (*FailureExplanation) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *FailureExplanation) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *FailureExplanation) GetJobName() string {
+	if x != nil {
+		return x.JobName
+	}
+	return ""
+}
+
+func (x *FailureExplanation) GetJobVersion() int32 {
+	if x != nil {
+		return x.JobVersion
+	}
+	return 0
+}
+
+func (x *FailureExplanation) GetStatus() RunStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RunStatus_RUN_STATUS_UNSPECIFIED
+}
+
+func (x *FailureExplanation) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+func (x *FailureExplanation) GetClassification() FailureClass {
+	if x != nil {
+		return x.Classification
+	}
+	return FailureClass_FAILURE_CLASS_UNSPECIFIED
+}
+
+func (x *FailureExplanation) GetSuggestedSteps() []string {
+	if x != nil {
+		return x.SuggestedSteps
+	}
+	return nil
+}
+
+func (x *FailureExplanation) GetRunError() string {
+	if x != nil {
+		return x.RunError
+	}
+	return ""
+}
+
+func (x *FailureExplanation) GetFailedTask() *FailedTaskExplanation {
+	if x != nil {
+		return x.FailedTask
+	}
+	return nil
+}
+
+func (x *FailureExplanation) GetPath() []string {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+func (x *FailureExplanation) GetOtherFailedTasks() []*FailedTaskExplanation {
+	if x != nil {
+		return x.OtherFailedTasks
+	}
+	return nil
+}
+
+func (x *FailureExplanation) GetRunInputs() *structpb.Struct {
+	if x != nil {
+		return x.RunInputs
+	}
+	return nil
+}
+
+func (x *FailureExplanation) GetLlmSummary() string {
+	if x != nil {
+		return x.LlmSummary
+	}
+	return ""
+}
+
+func (x *FailureExplanation) GetLlmSummaryStatus() LlmSummaryStatus {
+	if x != nil {
+		return x.LlmSummaryStatus
+	}
+	return LlmSummaryStatus_LLM_SUMMARY_STATUS_UNSPECIFIED
+}
+
+type ExplainFailureRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Ask for a language model summary. Ignored unless the server enables it.
+	IncludeLlmSummary bool `protobuf:"varint,2,opt,name=include_llm_summary,json=includeLlmSummary,proto3" json:"include_llm_summary,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ExplainFailureRequest) Reset() {
+	*x = ExplainFailureRequest{}
+	mi := &file_ajs_v1_run_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainFailureRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainFailureRequest) ProtoMessage() {}
+
+func (x *ExplainFailureRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainFailureRequest.ProtoReflect.Descriptor instead.
+func (*ExplainFailureRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ExplainFailureRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *ExplainFailureRequest) GetIncludeLlmSummary() bool {
+	if x != nil {
+		return x.IncludeLlmSummary
+	}
+	return false
+}
+
+type ExplainFailureResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Explanation   *FailureExplanation    `protobuf:"bytes,1,opt,name=explanation,proto3" json:"explanation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExplainFailureResponse) Reset() {
+	*x = ExplainFailureResponse{}
+	mi := &file_ajs_v1_run_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExplainFailureResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExplainFailureResponse) ProtoMessage() {}
+
+func (x *ExplainFailureResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExplainFailureResponse.ProtoReflect.Descriptor instead.
+func (*ExplainFailureResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ExplainFailureResponse) GetExplanation() *FailureExplanation {
+	if x != nil {
+		return x.Explanation
+	}
+	return nil
+}
+
+type RetryRunRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	// Empty retries the whole run. Otherwise a task id of the run's job spec:
+	// the tasks that succeeded upstream of it are reused.
+	FromTaskId string `protobuf:"bytes,2,opt,name=from_task_id,json=fromTaskId,proto3" json:"from_task_id,omitempty"`
+	// As for StartRun: MANUAL, AGENT or API. Unset means API.
+	Trigger       RunTrigger `protobuf:"varint,3,opt,name=trigger,proto3,enum=ajs.v1.RunTrigger" json:"trigger,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RetryRunRequest) Reset() {
+	*x = RetryRunRequest{}
+	mi := &file_ajs_v1_run_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RetryRunRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RetryRunRequest) ProtoMessage() {}
+
+func (x *RetryRunRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RetryRunRequest.ProtoReflect.Descriptor instead.
+func (*RetryRunRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *RetryRunRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RetryRunRequest) GetFromTaskId() string {
+	if x != nil {
+		return x.FromTaskId
+	}
+	return ""
+}
+
+func (x *RetryRunRequest) GetTrigger() RunTrigger {
+	if x != nil {
+		return x.Trigger
+	}
+	return RunTrigger_RUN_TRIGGER_UNSPECIFIED
+}
+
+type RetryRunResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Run           *Run                   `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RetryRunResponse) Reset() {
+	*x = RetryRunResponse{}
+	mi := &file_ajs_v1_run_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RetryRunResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RetryRunResponse) ProtoMessage() {}
+
+func (x *RetryRunResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_run_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RetryRunResponse.ProtoReflect.Descriptor instead.
+func (*RetryRunResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *RetryRunResponse) GetRun() *Run {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
 var File_ajs_v1_run_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_run_proto_rawDesc = "" +
@@ -1818,7 +2470,7 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\routput_tokens\x18\x02 \x01(\x03R\foutputTokens\x12\x1b\n" +
 	"\tcost_pusd\x18\x03 \x01(\x03R\bcostPusd\x12\x19\n" +
 	"\bcost_usd\x18\x04 \x01(\tR\acostUsd\x12#\n" +
-	"\rcost_complete\x18\x05 \x01(\bR\fcostComplete\"\x91\x04\n" +
+	"\rcost_complete\x18\x05 \x01(\bR\fcostComplete\"\xe5\x04\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bjob_name\x18\x02 \x01(\tR\ajobName\x12\x1f\n" +
@@ -1837,7 +2489,9 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x13cancel_requested_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x11cancelRequestedAt\x12\x14\n" +
 	"\x05error\x18\v \x01(\tR\x05error\x12,\n" +
-	"\atrigger\x18\f \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"\xa2\x03\n" +
+	"\atrigger\x18\f \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\x12%\n" +
+	"\x0fretry_of_run_id\x18\r \x01(\tR\fretryOfRunId\x12+\n" +
+	"\x12retry_from_task_id\x18\x0e \x01(\tR\x0fretryFromTaskId\"\xcf\x03\n" +
 	"\aTaskRun\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\x05R\aattempt\x12-\n" +
@@ -1853,7 +2507,8 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x05usage\x18\t \x01(\v2\r.ajs.v1.UsageR\x05usage\x12\x14\n" +
 	"\x05model\x18\n" +
 	" \x01(\tR\x05model\x12\x1a\n" +
-	"\bprovider\x18\v \x01(\tR\bprovider\"\xa5\x01\n" +
+	"\bprovider\x18\v \x01(\tR\bprovider\x12+\n" +
+	"\x12reused_from_run_id\x18\f \x01(\tR\x0freusedFromRunId\"\xa5\x01\n" +
 	"\x0fStartRunRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\x12/\n" +
@@ -1909,7 +2564,55 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\v_item_index\"c\n" +
 	"\x14ListTaskLogsResponse\x12#\n" +
 	"\x04logs\x18\x01 \x03(\v2\x0f.ajs.v1.TaskLogR\x04logs\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken*\xc8\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xc5\x03\n" +
+	"\x15FailedTaskExplanation\x12\x1e\n" +
+	"\vtask_row_id\x18\x01 \x01(\tR\ttaskRowId\x12\x17\n" +
+	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\"\n" +
+	"\n" +
+	"item_index\x18\x03 \x01(\x05H\x00R\titemIndex\x88\x01\x01\x12\x1a\n" +
+	"\battempts\x18\x04 \x01(\x05R\battempts\x12\x14\n" +
+	"\x05error\x18\x05 \x01(\tR\x05error\x12\x1d\n" +
+	"\n" +
+	"error_type\x18\x06 \x01(\tR\terrorType\x12<\n" +
+	"\x0eclassification\x18\a \x01(\x0e2\x14.ajs.v1.FailureClassR\x0eclassification\x12'\n" +
+	"\x0fsuggested_steps\x18\b \x03(\tR\x0esuggestedSteps\x12)\n" +
+	"\ahistory\x18\t \x03(\v2\x0f.ajs.v1.TaskRunR\ahistory\x12,\n" +
+	"\tlast_logs\x18\n" +
+	" \x03(\v2\x0f.ajs.v1.LogLineR\blastLogs\x12/\n" +
+	"\x06inputs\x18\v \x01(\v2\x17.google.protobuf.StructR\x06inputsB\r\n" +
+	"\v_item_index\"\xf2\x04\n" +
+	"\x12FailureExplanation\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x19\n" +
+	"\bjob_name\x18\x02 \x01(\tR\ajobName\x12\x1f\n" +
+	"\vjob_version\x18\x03 \x01(\x05R\n" +
+	"jobVersion\x12)\n" +
+	"\x06status\x18\x04 \x01(\x0e2\x11.ajs.v1.RunStatusR\x06status\x12\x18\n" +
+	"\asummary\x18\x05 \x01(\tR\asummary\x12<\n" +
+	"\x0eclassification\x18\x06 \x01(\x0e2\x14.ajs.v1.FailureClassR\x0eclassification\x12'\n" +
+	"\x0fsuggested_steps\x18\a \x03(\tR\x0esuggestedSteps\x12\x1b\n" +
+	"\trun_error\x18\b \x01(\tR\brunError\x12>\n" +
+	"\vfailed_task\x18\t \x01(\v2\x1d.ajs.v1.FailedTaskExplanationR\n" +
+	"failedTask\x12\x12\n" +
+	"\x04path\x18\n" +
+	" \x03(\tR\x04path\x12K\n" +
+	"\x12other_failed_tasks\x18\v \x03(\v2\x1d.ajs.v1.FailedTaskExplanationR\x10otherFailedTasks\x126\n" +
+	"\n" +
+	"run_inputs\x18\f \x01(\v2\x17.google.protobuf.StructR\trunInputs\x12\x1f\n" +
+	"\vllm_summary\x18\r \x01(\tR\n" +
+	"llmSummary\x12F\n" +
+	"\x12llm_summary_status\x18\x0e \x01(\x0e2\x18.ajs.v1.LlmSummaryStatusR\x10llmSummaryStatus\"^\n" +
+	"\x15ExplainFailureRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12.\n" +
+	"\x13include_llm_summary\x18\x02 \x01(\bR\x11includeLlmSummary\"V\n" +
+	"\x16ExplainFailureResponse\x12<\n" +
+	"\vexplanation\x18\x01 \x01(\v2\x1a.ajs.v1.FailureExplanationR\vexplanation\"x\n" +
+	"\x0fRetryRunRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12 \n" +
+	"\ffrom_task_id\x18\x02 \x01(\tR\n" +
+	"fromTaskId\x12,\n" +
+	"\atrigger\x18\x03 \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"1\n" +
+	"\x10RetryRunResponse\x12\x1d\n" +
+	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run*\xc8\x01\n" +
 	"\x0eApprovalStatus\x12\x1f\n" +
 	"\x1bAPPROVAL_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17APPROVAL_STATUS_WAITING\x10\x01\x12\x1c\n" +
@@ -1947,7 +2650,21 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x0fLOG_LEVEL_DEBUG\x10\x01\x12\x12\n" +
 	"\x0eLOG_LEVEL_INFO\x10\x02\x12\x12\n" +
 	"\x0eLOG_LEVEL_WARN\x10\x03\x12\x13\n" +
-	"\x0fLOG_LEVEL_ERROR\x10\x042\xd3\x03\n" +
+	"\x0fLOG_LEVEL_ERROR\x10\x04*\x86\x02\n" +
+	"\fFailureClass\x12\x1d\n" +
+	"\x19FAILURE_CLASS_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15FAILURE_CLASS_TIMEOUT\x10\x01\x12\x1c\n" +
+	"\x18FAILURE_CLASS_RATE_LIMIT\x10\x02\x12\x1c\n" +
+	"\x18FAILURE_CLASS_TOOL_ERROR\x10\x03\x12\x1f\n" +
+	"\x1bFAILURE_CLASS_MODEL_REFUSAL\x10\x04\x12 \n" +
+	"\x1cFAILURE_CLASS_INVALID_OUTPUT\x10\x05\x12 \n" +
+	"\x1cFAILURE_CLASS_CODE_EXCEPTION\x10\x06\x12\x1b\n" +
+	"\x17FAILURE_CLASS_CANCELLED\x10\a*\x96\x01\n" +
+	"\x10LlmSummaryStatus\x12\"\n" +
+	"\x1eLLM_SUMMARY_STATUS_UNSPECIFIED\x10\x00\x12\x1f\n" +
+	"\x1bLLM_SUMMARY_STATUS_DISABLED\x10\x01\x12\x19\n" +
+	"\x15LLM_SUMMARY_STATUS_OK\x10\x02\x12\"\n" +
+	"\x1eLLM_SUMMARY_STATUS_UNAVAILABLE\x10\x032\xe7\x04\n" +
 	"\n" +
 	"RunService\x12?\n" +
 	"\bStartRun\x12\x17.ajs.v1.StartRunRequest\x1a\x18.ajs.v1.StartRunResponse\"\x00\x12?\n" +
@@ -1956,7 +2673,9 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\tCancelRun\x12\x18.ajs.v1.CancelRunRequest\x1a\x19.ajs.v1.CancelRunResponse\"\x00\x12K\n" +
 	"\fListTaskLogs\x12\x1b.ajs.v1.ListTaskLogsRequest\x1a\x1c.ajs.v1.ListTaskLogsResponse\"\x00\x12<\n" +
 	"\aApprove\x12\x16.ajs.v1.ApproveRequest\x1a\x17.ajs.v1.ApproveResponse\"\x00\x129\n" +
-	"\x06Reject\x12\x15.ajs.v1.RejectRequest\x1a\x16.ajs.v1.RejectResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\x06Reject\x12\x15.ajs.v1.RejectRequest\x1a\x16.ajs.v1.RejectResponse\"\x00\x12Q\n" +
+	"\x0eExplainFailure\x12\x1d.ajs.v1.ExplainFailureRequest\x1a\x1e.ajs.v1.ExplainFailureResponse\"\x00\x12?\n" +
+	"\bRetryRun\x12\x17.ajs.v1.RetryRunRequest\x1a\x18.ajs.v1.RetryRunResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_run_proto_rawDescOnce sync.Once
@@ -1970,90 +2689,115 @@ func file_ajs_v1_run_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_run_proto_rawDescData
 }
 
-var file_ajs_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_ajs_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_ajs_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_ajs_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_ajs_v1_run_proto_goTypes = []any{
-	(ApprovalStatus)(0),           // 0: ajs.v1.ApprovalStatus
-	(RunStatus)(0),                // 1: ajs.v1.RunStatus
-	(RunTrigger)(0),               // 2: ajs.v1.RunTrigger
-	(TaskRunStatus)(0),            // 3: ajs.v1.TaskRunStatus
-	(LogLevel)(0),                 // 4: ajs.v1.LogLevel
-	(*Approval)(nil),              // 5: ajs.v1.Approval
-	(*ApproveRequest)(nil),        // 6: ajs.v1.ApproveRequest
-	(*ApproveResponse)(nil),       // 7: ajs.v1.ApproveResponse
-	(*RejectRequest)(nil),         // 8: ajs.v1.RejectRequest
-	(*RejectResponse)(nil),        // 9: ajs.v1.RejectResponse
-	(*Usage)(nil),                 // 10: ajs.v1.Usage
-	(*Run)(nil),                   // 11: ajs.v1.Run
-	(*TaskRun)(nil),               // 12: ajs.v1.TaskRun
-	(*StartRunRequest)(nil),       // 13: ajs.v1.StartRunRequest
-	(*StartRunResponse)(nil),      // 14: ajs.v1.StartRunResponse
-	(*ListRunsRequest)(nil),       // 15: ajs.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),      // 16: ajs.v1.ListRunsResponse
-	(*GetRunRequest)(nil),         // 17: ajs.v1.GetRunRequest
-	(*GetRunResponse)(nil),        // 18: ajs.v1.GetRunResponse
-	(*CancelRunRequest)(nil),      // 19: ajs.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),     // 20: ajs.v1.CancelRunResponse
-	(*LogLine)(nil),               // 21: ajs.v1.LogLine
-	(*TaskLog)(nil),               // 22: ajs.v1.TaskLog
-	(*ListTaskLogsRequest)(nil),   // 23: ajs.v1.ListTaskLogsRequest
-	(*ListTaskLogsResponse)(nil),  // 24: ajs.v1.ListTaskLogsResponse
-	(*timestamppb.Timestamp)(nil), // 25: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),       // 26: google.protobuf.Struct
+	(ApprovalStatus)(0),            // 0: ajs.v1.ApprovalStatus
+	(RunStatus)(0),                 // 1: ajs.v1.RunStatus
+	(RunTrigger)(0),                // 2: ajs.v1.RunTrigger
+	(TaskRunStatus)(0),             // 3: ajs.v1.TaskRunStatus
+	(LogLevel)(0),                  // 4: ajs.v1.LogLevel
+	(FailureClass)(0),              // 5: ajs.v1.FailureClass
+	(LlmSummaryStatus)(0),          // 6: ajs.v1.LlmSummaryStatus
+	(*Approval)(nil),               // 7: ajs.v1.Approval
+	(*ApproveRequest)(nil),         // 8: ajs.v1.ApproveRequest
+	(*ApproveResponse)(nil),        // 9: ajs.v1.ApproveResponse
+	(*RejectRequest)(nil),          // 10: ajs.v1.RejectRequest
+	(*RejectResponse)(nil),         // 11: ajs.v1.RejectResponse
+	(*Usage)(nil),                  // 12: ajs.v1.Usage
+	(*Run)(nil),                    // 13: ajs.v1.Run
+	(*TaskRun)(nil),                // 14: ajs.v1.TaskRun
+	(*StartRunRequest)(nil),        // 15: ajs.v1.StartRunRequest
+	(*StartRunResponse)(nil),       // 16: ajs.v1.StartRunResponse
+	(*ListRunsRequest)(nil),        // 17: ajs.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),       // 18: ajs.v1.ListRunsResponse
+	(*GetRunRequest)(nil),          // 19: ajs.v1.GetRunRequest
+	(*GetRunResponse)(nil),         // 20: ajs.v1.GetRunResponse
+	(*CancelRunRequest)(nil),       // 21: ajs.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),      // 22: ajs.v1.CancelRunResponse
+	(*LogLine)(nil),                // 23: ajs.v1.LogLine
+	(*TaskLog)(nil),                // 24: ajs.v1.TaskLog
+	(*ListTaskLogsRequest)(nil),    // 25: ajs.v1.ListTaskLogsRequest
+	(*ListTaskLogsResponse)(nil),   // 26: ajs.v1.ListTaskLogsResponse
+	(*FailedTaskExplanation)(nil),  // 27: ajs.v1.FailedTaskExplanation
+	(*FailureExplanation)(nil),     // 28: ajs.v1.FailureExplanation
+	(*ExplainFailureRequest)(nil),  // 29: ajs.v1.ExplainFailureRequest
+	(*ExplainFailureResponse)(nil), // 30: ajs.v1.ExplainFailureResponse
+	(*RetryRunRequest)(nil),        // 31: ajs.v1.RetryRunRequest
+	(*RetryRunResponse)(nil),       // 32: ajs.v1.RetryRunResponse
+	(*timestamppb.Timestamp)(nil),  // 33: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),        // 34: google.protobuf.Struct
 }
 var file_ajs_v1_run_proto_depIdxs = []int32{
 	0,  // 0: ajs.v1.Approval.status:type_name -> ajs.v1.ApprovalStatus
-	25, // 1: ajs.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
-	25, // 2: ajs.v1.Approval.expires_at:type_name -> google.protobuf.Timestamp
-	25, // 3: ajs.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
+	33, // 1: ajs.v1.Approval.requested_at:type_name -> google.protobuf.Timestamp
+	33, // 2: ajs.v1.Approval.expires_at:type_name -> google.protobuf.Timestamp
+	33, // 3: ajs.v1.Approval.decided_at:type_name -> google.protobuf.Timestamp
 	1,  // 4: ajs.v1.Run.status:type_name -> ajs.v1.RunStatus
-	26, // 5: ajs.v1.Run.inputs:type_name -> google.protobuf.Struct
-	25, // 6: ajs.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	25, // 7: ajs.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	25, // 8: ajs.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	25, // 9: ajs.v1.Run.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	34, // 5: ajs.v1.Run.inputs:type_name -> google.protobuf.Struct
+	33, // 6: ajs.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	33, // 7: ajs.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	33, // 8: ajs.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	33, // 9: ajs.v1.Run.cancel_requested_at:type_name -> google.protobuf.Timestamp
 	2,  // 10: ajs.v1.Run.trigger:type_name -> ajs.v1.RunTrigger
 	3,  // 11: ajs.v1.TaskRun.status:type_name -> ajs.v1.TaskRunStatus
-	25, // 12: ajs.v1.TaskRun.started_at:type_name -> google.protobuf.Timestamp
-	25, // 13: ajs.v1.TaskRun.finished_at:type_name -> google.protobuf.Timestamp
-	26, // 14: ajs.v1.TaskRun.outputs:type_name -> google.protobuf.Struct
-	10, // 15: ajs.v1.TaskRun.usage:type_name -> ajs.v1.Usage
-	26, // 16: ajs.v1.StartRunRequest.inputs:type_name -> google.protobuf.Struct
+	33, // 12: ajs.v1.TaskRun.started_at:type_name -> google.protobuf.Timestamp
+	33, // 13: ajs.v1.TaskRun.finished_at:type_name -> google.protobuf.Timestamp
+	34, // 14: ajs.v1.TaskRun.outputs:type_name -> google.protobuf.Struct
+	12, // 15: ajs.v1.TaskRun.usage:type_name -> ajs.v1.Usage
+	34, // 16: ajs.v1.StartRunRequest.inputs:type_name -> google.protobuf.Struct
 	2,  // 17: ajs.v1.StartRunRequest.trigger:type_name -> ajs.v1.RunTrigger
-	11, // 18: ajs.v1.StartRunResponse.run:type_name -> ajs.v1.Run
+	13, // 18: ajs.v1.StartRunResponse.run:type_name -> ajs.v1.Run
 	1,  // 19: ajs.v1.ListRunsRequest.statuses:type_name -> ajs.v1.RunStatus
-	25, // 20: ajs.v1.ListRunsRequest.created_after:type_name -> google.protobuf.Timestamp
-	25, // 21: ajs.v1.ListRunsRequest.created_before:type_name -> google.protobuf.Timestamp
+	33, // 20: ajs.v1.ListRunsRequest.created_after:type_name -> google.protobuf.Timestamp
+	33, // 21: ajs.v1.ListRunsRequest.created_before:type_name -> google.protobuf.Timestamp
 	2,  // 22: ajs.v1.ListRunsRequest.triggers:type_name -> ajs.v1.RunTrigger
-	11, // 23: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
-	11, // 24: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
-	12, // 25: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
-	10, // 26: ajs.v1.GetRunResponse.usage:type_name -> ajs.v1.Usage
-	5,  // 27: ajs.v1.GetRunResponse.approvals:type_name -> ajs.v1.Approval
-	11, // 28: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
-	25, // 29: ajs.v1.LogLine.time:type_name -> google.protobuf.Timestamp
+	13, // 23: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
+	13, // 24: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
+	14, // 25: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
+	12, // 26: ajs.v1.GetRunResponse.usage:type_name -> ajs.v1.Usage
+	7,  // 27: ajs.v1.GetRunResponse.approvals:type_name -> ajs.v1.Approval
+	13, // 28: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
+	33, // 29: ajs.v1.LogLine.time:type_name -> google.protobuf.Timestamp
 	4,  // 30: ajs.v1.LogLine.level:type_name -> ajs.v1.LogLevel
-	21, // 31: ajs.v1.TaskLog.line:type_name -> ajs.v1.LogLine
-	22, // 32: ajs.v1.ListTaskLogsResponse.logs:type_name -> ajs.v1.TaskLog
-	13, // 33: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
-	15, // 34: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
-	17, // 35: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
-	19, // 36: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
-	23, // 37: ajs.v1.RunService.ListTaskLogs:input_type -> ajs.v1.ListTaskLogsRequest
-	6,  // 38: ajs.v1.RunService.Approve:input_type -> ajs.v1.ApproveRequest
-	8,  // 39: ajs.v1.RunService.Reject:input_type -> ajs.v1.RejectRequest
-	14, // 40: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
-	16, // 41: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
-	18, // 42: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
-	20, // 43: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
-	24, // 44: ajs.v1.RunService.ListTaskLogs:output_type -> ajs.v1.ListTaskLogsResponse
-	7,  // 45: ajs.v1.RunService.Approve:output_type -> ajs.v1.ApproveResponse
-	9,  // 46: ajs.v1.RunService.Reject:output_type -> ajs.v1.RejectResponse
-	40, // [40:47] is the sub-list for method output_type
-	33, // [33:40] is the sub-list for method input_type
-	33, // [33:33] is the sub-list for extension type_name
-	33, // [33:33] is the sub-list for extension extendee
-	0,  // [0:33] is the sub-list for field type_name
+	23, // 31: ajs.v1.TaskLog.line:type_name -> ajs.v1.LogLine
+	24, // 32: ajs.v1.ListTaskLogsResponse.logs:type_name -> ajs.v1.TaskLog
+	5,  // 33: ajs.v1.FailedTaskExplanation.classification:type_name -> ajs.v1.FailureClass
+	14, // 34: ajs.v1.FailedTaskExplanation.history:type_name -> ajs.v1.TaskRun
+	23, // 35: ajs.v1.FailedTaskExplanation.last_logs:type_name -> ajs.v1.LogLine
+	34, // 36: ajs.v1.FailedTaskExplanation.inputs:type_name -> google.protobuf.Struct
+	1,  // 37: ajs.v1.FailureExplanation.status:type_name -> ajs.v1.RunStatus
+	5,  // 38: ajs.v1.FailureExplanation.classification:type_name -> ajs.v1.FailureClass
+	27, // 39: ajs.v1.FailureExplanation.failed_task:type_name -> ajs.v1.FailedTaskExplanation
+	27, // 40: ajs.v1.FailureExplanation.other_failed_tasks:type_name -> ajs.v1.FailedTaskExplanation
+	34, // 41: ajs.v1.FailureExplanation.run_inputs:type_name -> google.protobuf.Struct
+	6,  // 42: ajs.v1.FailureExplanation.llm_summary_status:type_name -> ajs.v1.LlmSummaryStatus
+	28, // 43: ajs.v1.ExplainFailureResponse.explanation:type_name -> ajs.v1.FailureExplanation
+	2,  // 44: ajs.v1.RetryRunRequest.trigger:type_name -> ajs.v1.RunTrigger
+	13, // 45: ajs.v1.RetryRunResponse.run:type_name -> ajs.v1.Run
+	15, // 46: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
+	17, // 47: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
+	19, // 48: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
+	21, // 49: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
+	25, // 50: ajs.v1.RunService.ListTaskLogs:input_type -> ajs.v1.ListTaskLogsRequest
+	8,  // 51: ajs.v1.RunService.Approve:input_type -> ajs.v1.ApproveRequest
+	10, // 52: ajs.v1.RunService.Reject:input_type -> ajs.v1.RejectRequest
+	29, // 53: ajs.v1.RunService.ExplainFailure:input_type -> ajs.v1.ExplainFailureRequest
+	31, // 54: ajs.v1.RunService.RetryRun:input_type -> ajs.v1.RetryRunRequest
+	16, // 55: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
+	18, // 56: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
+	20, // 57: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
+	22, // 58: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
+	26, // 59: ajs.v1.RunService.ListTaskLogs:output_type -> ajs.v1.ListTaskLogsResponse
+	9,  // 60: ajs.v1.RunService.Approve:output_type -> ajs.v1.ApproveResponse
+	11, // 61: ajs.v1.RunService.Reject:output_type -> ajs.v1.RejectResponse
+	30, // 62: ajs.v1.RunService.ExplainFailure:output_type -> ajs.v1.ExplainFailureResponse
+	32, // 63: ajs.v1.RunService.RetryRun:output_type -> ajs.v1.RetryRunResponse
+	55, // [55:64] is the sub-list for method output_type
+	46, // [46:55] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_run_proto_init() }
@@ -2063,13 +2807,14 @@ func file_ajs_v1_run_proto_init() {
 	}
 	file_ajs_v1_run_proto_msgTypes[17].OneofWrappers = []any{}
 	file_ajs_v1_run_proto_msgTypes[18].OneofWrappers = []any{}
+	file_ajs_v1_run_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_run_proto_rawDesc), len(file_ajs_v1_run_proto_rawDesc)),
-			NumEnums:      5,
-			NumMessages:   20,
+			NumEnums:      7,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

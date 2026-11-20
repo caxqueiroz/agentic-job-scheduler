@@ -31,8 +31,8 @@ var (
 	}
 	goldenTaskRuns = []*ajsv1.TaskRun{
 		{TaskId: "plan", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SUCCEEDED, StartedAt: at(time.Second), FinishedAt: at(3 * time.Second)},
-		{TaskId: "fetch", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(4 * time.Second), FinishedAt: at(34 * time.Second), Error: "rate limited by provider\n(429)"},
-		{TaskId: "fetch", Attempt: 2, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(40 * time.Second), FinishedAt: at(70 * time.Second), Error: "timeout after 30s"},
+		{TaskId: "fetch", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(4 * time.Second), FinishedAt: at(34 * time.Second), Error: "rate limited by provider\n(429)", ErrorType: "RateLimited"},
+		{TaskId: "fetch", Attempt: 2, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(40 * time.Second), FinishedAt: at(70 * time.Second), Error: "timeout after 30s", ErrorType: "Timeout"},
 		{TaskId: "summarize", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SKIPPED},
 	}
 	goldenRunning = &ajsv1.Run{
