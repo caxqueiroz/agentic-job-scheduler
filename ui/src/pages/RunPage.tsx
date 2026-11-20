@@ -1,0 +1,146 @@
+import { useCallback, useMemo, useState } from "react";
+import { Link, useParams } from "react-router";
+
+import { errorMessage, hasScope } from "../api";
+import { Badge, ErrorBox, Facts, JsonView, Loading, NotReported, Section } from "../components";
+import { durationBetween, formatTime, none } from "../format";
+import { GraphView } from "../GraphView";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { useClients, useSession } from "../useSession";
+import { graphOf, parseSpec } from "../spec";
+import {
+  canCancel,
+  isTerminal,
+  latestAttempts,
+  pollWhileRunning,
+  runPollMs,
+  runStatus,
+  taskStatus,
+  type Tone,
+} from "../status";
+import { TimelineView } from "../TimelineView";
+import { useQuery } from "../useQuery";
+
+export function RunPage() {
+  const id = useParams().id ?? "";
+  const { runs, jobs } = useClients();
+  const { session } = useSession();
+  const res = useQuery(`run:${id}`, () => runs.getRun({ runId: id }), { pollMs: pollWhileRunning });
+  const run = res.data?.run;
+  const taskRuns = useMemo(() => res.data?.taskRuns ?? [], [res.data]);
+
+  const versionKey = run ? `${run.jobName}@${run.jobVersion}` : "";
+  const version = useQuery(`run-version:${versionKey}`, async () =>
+    run ? jobs.getJobVersion({ jobName: run.jobName, version: run.jobVersion }) : null,
+  );
+  const graph = useMemo(() => {
+    const spec = parseSpec(version.data?.version?.spec);
+    return spec ? graphOf(spec) : null;
+  }, [version.data]);
+
+  const latest = useMemo(() => latestAttempts(taskRuns), [taskRuns]);
+  const statusOf = useCallback(
+    (taskId: string): [string, Tone] => {
+      const tr = latest.get(taskId);
+      return tr ? taskStatus(tr.status) : ["not started", "neutral"];
+    },
+    [latest],
+  );
+  const linkFor = useCallback((taskId: string) => `/runs/${id}/tasks/${encodeURIComponent(taskId)}`, [id]);
+
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const cancel = async () => {
+    if (!window.confirm("Cancel this run?")) {
+      return;
+    }
+    setCancelling(true);
+    setCancelError(null);
+    try {
+      await runs.cancelRun({ runId: id });
+      res.reload();
+    } catch (err) {
+      setCancelError(errorMessage(err));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  if (!run) {
+    return (
+      <>
+        <h1>Run</h1>
+        <ErrorBox message={res.error} />
+        <Loading show={res.loading} />
+      </>
+    );
+  }
+
+  const [label, tone] = runStatus(run.status);
+  const mayCancel = canCancel(run.status) && hasScope(session?.scopes ?? [], Scope.RUN);
+  const nowMs = Date.now();
+  return (
+    <>
+      <p className="crumbs">
+        <Link to="/runs">Runs</Link> /
+      </p>
+      <div className="title-row">
+        <h1>
+          Run <span className="mono">{run.id.slice(0, 8)}</span> <Badge label={label} tone={tone} />
+        </h1>
+        <div className="actions">
+          {mayCancel && (
+            <button type="button" className="danger" onClick={() => void cancel()} disabled={cancelling}>
+              Cancel run
+            </button>
+          )}
+        </div>
+      </div>
+      {!isTerminal(run.status) && <p className="muted live">Live: refreshing every {runPollMs / 1000}s.</p>}
+      <ErrorBox message={cancelError ?? res.error} />
+      {run.error && (
+        <p className="error" role="alert">
+          {run.error}
+        </p>
+      )}
+
+      <Section title="Summary">
+        <Facts
+          items={[
+            [
+              "Job",
+              <Link to={`/jobs/${encodeURIComponent(run.jobName)}?version=${run.jobVersion}`}>
+                {run.jobName} v{run.jobVersion}
+              </Link>,
+            ],
+            ["Created", formatTime(run.createdAt)],
+            ["Started", formatTime(run.startedAt)],
+            ["Finished", formatTime(run.finishedAt)],
+            ["Duration", durationBetween(run.startedAt, run.finishedAt, nowMs)],
+            ["Cancel requested", run.cancelRequestedAt ? formatTime(run.cancelRequestedAt) : none],
+            ["Total cost", <NotReported />],
+            ["Trigger", <NotReported />],
+            ["Approvals", <NotReported />],
+            ["Workflow", <span className="mono">{run.workflowId}</span>],
+          ]}
+        />
+      </Section>
+
+      <Section title="Graph">
+        {graph ? (
+          <GraphView graph={graph} statusOf={statusOf} linkFor={linkFor} />
+        ) : (
+          <p className="muted">{version.loading ? "Loading…" : "The graph is unavailable for this version."}</p>
+        )}
+      </Section>
+
+      <Section title="Timeline">
+        <TimelineView taskRuns={taskRuns} nowMs={nowMs} linkFor={linkFor} />
+      </Section>
+
+      <Section title="Inputs">
+        <JsonView value={run.inputs} />
+      </Section>
+    </>
+  );
+}

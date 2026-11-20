@@ -1,0 +1,66 @@
+import { Code, ConnectError, createClient, type Client, type Interceptor, type Transport } from "@connectrpc/connect";
+import { createConnectTransport } from "@connectrpc/connect-web";
+
+import { AuthService } from "./gen/ajs/v1/auth_pb";
+import { JobService } from "./gen/ajs/v1/job_pb";
+import { RunService } from "./gen/ajs/v1/run_pb";
+import { Scope } from "./gen/ajs/v1/token_pb";
+
+export type Clients = {
+  auth: Client<typeof AuthService>;
+  jobs: Client<typeof JobService>;
+  runs: Client<typeof RunService>;
+};
+
+export function makeClients(transport: Transport): Clients {
+  return {
+    auth: createClient(AuthService, transport),
+    jobs: createClient(JobService, transport),
+    runs: createClient(RunService, transport),
+  };
+}
+
+// bearer adds the token to every call and reports rejected tokens, so the app
+// can send the user back to sign-in.
+export function bearer(getToken: () => string | null, onUnauthenticated: () => void): Interceptor {
+  return (next) => async (req) => {
+    const token = getToken();
+    if (token) {
+      req.header.set("Authorization", `Bearer ${token}`);
+    }
+    try {
+      return await next(req);
+    } catch (err) {
+      if (ConnectError.from(err).code === Code.Unauthenticated) {
+        onUnauthenticated();
+      }
+      throw err;
+    }
+  };
+}
+
+// webTransport talks to the API on the UI's own origin: nginx (and the Vite
+// dev server) proxy /ajs.v1.* to the API, so no CORS is needed.
+export function webTransport(interceptor: Interceptor): Transport {
+  return createConnectTransport({ baseUrl: window.location.origin, interceptors: [interceptor] });
+}
+
+// hasScope reports whether scopes grant want. Admin grants every scope.
+export function hasScope(scopes: readonly Scope[], want: Scope): boolean {
+  return scopes.includes(Scope.ADMIN) || scopes.includes(want);
+}
+
+// errorMessage turns any thrown value into a short message for the page.
+export function errorMessage(err: unknown): string {
+  return ConnectError.from(err).rawMessage;
+}
+
+const tokenKey = "ajs.token";
+
+// The token lives in sessionStorage: it is gone when the tab closes and is
+// never logged.
+export const tokenStore = {
+  get: (): string | null => sessionStorage.getItem(tokenKey),
+  set: (token: string) => sessionStorage.setItem(tokenKey, token),
+  clear: () => sessionStorage.removeItem(tokenKey),
+};
