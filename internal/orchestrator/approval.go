@@ -21,9 +21,9 @@ import (
 const (
 	// ActivityApproval writes the approvals index.
 	ActivityApproval = "ajs.IndexApproval"
-	// ErrTypeUnsupportedFanOut: an approval task cannot fan out.
+	// ErrTypeUnsupportedFanOut is the error type of an approval task that fans out.
 	ErrTypeUnsupportedFanOut = "UnsupportedFanOut"
-	// ErrTypeInvalidApproval: an approval task's config is invalid.
+	// ErrTypeInvalidApproval is the error type of an approval task with an invalid config.
 	ErrTypeInvalidApproval = "InvalidApprovalConfig"
 	taskWaiting            = "waiting"
 	// decidedByTimeout is the decided_by output of a timed-out approval.
