@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -41,7 +40,8 @@ func TestHealthHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			NewMux().ServeHTTP(rec, httptest.NewRequest(tt.method, "/healthz", nil))
+			req := httptest.NewRequestWithContext(t.Context(), tt.method, "/healthz", nil)
+			NewMux().ServeHTTP(rec, req)
 			if rec.Code != tt.wantCode {
 				t.Fatalf("code = %d, want %d", rec.Code, tt.wantCode)
 			}
@@ -53,17 +53,22 @@ func TestHealthHandler(t *testing.T) {
 }
 
 func TestRunServesAndShutsDown(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	var lc net.ListenConfig
+	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("listen: %v", err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	ctx, cancel := context.WithCancel(t.Context())
+	logger := slog.New(slog.DiscardHandler)
 
 	done := make(chan error, 1)
 	go func() { done <- Run(ctx, logger, ln, NewMux()) }()
 
-	resp, err := http.Get("http://" + ln.Addr().String() + "/healthz")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ln.Addr().String()+"/healthz", nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatalf("get healthz: %v", err)
 	}

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +15,7 @@ import (
 
 func TestHealthCheckOverConnect(t *testing.T) {
 	mux := http.NewServeMux()
-	if err := Register(mux, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
+	if err := Register(mux, slog.New(slog.DiscardHandler)); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
