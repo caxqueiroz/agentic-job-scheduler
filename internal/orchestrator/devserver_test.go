@@ -115,6 +115,18 @@ func startWorkers(t *testing.T, c client.Client, s *ajsv1.JobSpec, acts *Activit
 	queue := "orch-" + uuid.NewString()
 	ow := worker.New(c, queue, worker.Options{})
 	Register(ow, acts)
+	if err := ow.Start(); err != nil {
+		t.Fatalf("start worker: %v", err)
+	}
+	t.Cleanup(ow.Stop)
+	startJobWorker(t, c, s, ns, tasks)
+	return queue
+}
+
+// startJobWorker stands in for the job's Python worker: it runs the fake
+// tasks on the job's queue.
+func startJobWorker(t *testing.T, c client.Client, s *ajsv1.JobSpec, ns string, tasks map[string]taskFunc) {
+	t.Helper()
 	jw := worker.New(c, TaskQueueFor(ns, s.GetName()), worker.Options{})
 	for _, task := range s.GetTasks() {
 		if task.GetFunction() == "" {
@@ -126,13 +138,10 @@ func startWorkers(t *testing.T, c client.Client, s *ajsv1.JobSpec, acts *Activit
 		}
 		jw.RegisterActivityWithOptions(fn, activity.RegisterOptions{Name: task.GetFunction()})
 	}
-	for _, w := range []worker.Worker{ow, jw} {
-		if err := w.Start(); err != nil {
-			t.Fatalf("start worker: %v", err)
-		}
-		t.Cleanup(w.Stop)
+	if err := jw.Start(); err != nil {
+		t.Fatalf("start job worker: %v", err)
 	}
-	return queue
+	t.Cleanup(jw.Stop)
 }
 
 func newDevRun(t *testing.T, s *ajsv1.JobSpec, tasks func(*fakeStore) map[string]taskFunc) *devRun {

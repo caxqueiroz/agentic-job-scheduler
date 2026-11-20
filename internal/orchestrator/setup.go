@@ -1,0 +1,111 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"go.temporal.io/sdk/client"
+	temporallog "go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/worker"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+)
+
+// ServiceConfig is the orchestrator's runtime configuration, read from the
+// environment.
+type ServiceConfig struct {
+	DatabaseURL       string // DATABASE_URL (required)
+	TemporalAddress   string // TEMPORAL_ADDRESS, default localhost:7233
+	TemporalNamespace string // TEMPORAL_NAMESPACE, default "default"
+	TaskQueue         string // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
+	Activities        Config // AJS_TASK_QUEUE_OVERRIDE, AJS_RUN_TIMEOUT, AJS_TASK_START_TO_CLOSE
+}
+
+// ServiceConfigFromEnv reads ServiceConfig from environment variables.
+func ServiceConfigFromEnv() (ServiceConfig, error) {
+	c := ServiceConfig{
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		TemporalAddress:   envOr("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace: envOr("TEMPORAL_NAMESPACE", "default"),
+		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
+		Activities:        Config{TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE")},
+	}
+	if c.DatabaseURL == "" {
+		return ServiceConfig{}, errors.New("DATABASE_URL is not set")
+	}
+	var err error
+	if c.Activities.DefaultRunTimeout, err = envDuration("AJS_RUN_TIMEOUT", 0); err != nil {
+		return ServiceConfig{}, err
+	}
+	if c.Activities.DefaultStartToClose, err = envDuration("AJS_TASK_START_TO_CLOSE", defaultStartToClose); err != nil {
+		return ServiceConfig{}, err
+	}
+	if c.Activities.DefaultStartToClose <= 0 {
+		return ServiceConfig{}, errors.New("AJS_TASK_START_TO_CLOSE must be positive")
+	}
+	return c, nil
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func envDuration(key string, def time.Duration) (time.Duration, error) {
+	v := os.Getenv(key)
+	if v == "" {
+		return def, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid %s %q", key, v)
+	}
+	return d, nil
+}
+
+// Setup starts the orchestrator for app.Service: a database pool, a
+// Temporal client and a worker running RunJob on the orchestrator's task
+// queue. The returned cleanup stops the worker and closes both.
+func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), error) {
+	cfg, err := ServiceConfigFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, fmt.Errorf("open database pool: %w", err)
+	}
+	tc, err := client.DialContext(ctx, client.Options{
+		HostPort:  cfg.TemporalAddress,
+		Namespace: cfg.TemporalNamespace,
+		Logger:    temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+	})
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("connect to temporal: %w", err)
+	}
+	q := db.New(pool)
+	w := worker.New(tc, cfg.TaskQueue, worker.Options{})
+	Register(w, &Activities{Load: q, Index: q, Config: cfg.Activities})
+	if err := w.Start(); err != nil {
+		tc.Close()
+		pool.Close()
+		return nil, fmt.Errorf("start worker: %w", err)
+	}
+	logger.Info("orchestrator ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
+		"run_timeout", cfg.Activities.DefaultRunTimeout.String(), "task_queue_override", cfg.Activities.TaskQueueOverride)
+	return func() {
+		w.Stop()
+		tc.Close()
+		pool.Close()
+	}, nil
+}

@@ -2,21 +2,16 @@ package orchestrator
 
 import (
 	"go.temporal.io/sdk/activity"
+	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
-// Registry is the part of a Temporal worker (or test environment) that
-// registers workflows and activities.
-type Registry interface {
-	RegisterWorkflowWithOptions(w interface{}, options workflow.RegisterOptions) //nolint:revive // Temporal's signature
-	RegisterActivityWithOptions(a interface{}, options activity.RegisterOptions) //nolint:revive // Temporal's signature
-}
-
-// Register adds RunJob and the orchestrator's own activities to r. Task
-// activities run on the jobs' Python workers, not here.
-func Register(r Registry, a *Activities) {
+// Register adds RunJob and the orchestrator's own activities to r (a worker
+// or a test environment). Task activities run on the jobs' Python workers,
+// not here.
+func Register(r worker.Registry, a *Activities) {
 	r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
 	r.RegisterActivityWithOptions(a.LoadRun, activity.RegisterOptions{Name: ActivityLoadRun})
 	r.RegisterActivityWithOptions(a.IndexRunStarted, activity.RegisterOptions{Name: ActivityRunStarted})

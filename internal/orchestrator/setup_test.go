@@ -1,0 +1,116 @@
+package orchestrator
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
+)
+
+func TestServiceConfigFromEnv(t *testing.T) {
+	cases := []struct {
+		name string
+		env  map[string]string
+		want ServiceConfig
+		err  string
+	}{
+		{name: "missing database", env: map[string]string{}, err: "DATABASE_URL"},
+		{
+			name: "defaults",
+			env:  map[string]string{"DATABASE_URL": "postgres://x"},
+			want: ServiceConfig{
+				DatabaseURL: "postgres://x", TemporalAddress: "localhost:7233", TemporalNamespace: "default",
+				TaskQueue: runs.DefaultTaskQueue, Activities: Config{DefaultStartToClose: 10 * time.Minute},
+			},
+		},
+		{
+			name: "everything set",
+			env: map[string]string{
+				"DATABASE_URL": "postgres://x", "TEMPORAL_ADDRESS": "t:7233", "TEMPORAL_NAMESPACE": "ns",
+				"TEMPORAL_TASK_QUEUE": "q", "AJS_TASK_QUEUE_OVERRIDE": "dev", "AJS_RUN_TIMEOUT": "1h",
+				"AJS_TASK_START_TO_CLOSE": "5m",
+			},
+			want: ServiceConfig{
+				DatabaseURL: "postgres://x", TemporalAddress: "t:7233", TemporalNamespace: "ns", TaskQueue: "q",
+				Activities: Config{TaskQueueOverride: "dev", DefaultRunTimeout: time.Hour, DefaultStartToClose: 5 * time.Minute},
+			},
+		},
+		{name: "bad run timeout", env: map[string]string{"DATABASE_URL": "x", "AJS_RUN_TIMEOUT": "soon"}, err: "AJS_RUN_TIMEOUT"},
+		{name: "zero start to close", env: map[string]string{"DATABASE_URL": "x", "AJS_TASK_START_TO_CLOSE": "0s"}, err: "must be positive"},
+	}
+	keys := []string{
+		"DATABASE_URL", "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "TEMPORAL_TASK_QUEUE",
+		"AJS_TASK_QUEUE_OVERRIDE", "AJS_RUN_TIMEOUT", "AJS_TASK_START_TO_CLOSE",
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, k := range keys {
+				t.Setenv(k, tc.env[k])
+			}
+			got, err := ServiceConfigFromEnv()
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Fatalf("err %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil || got != tc.want {
+				t.Fatalf("got %+v, %v; want %+v", got, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestSetupRunsJobs starts the production wiring (Setup) against Postgres
+// and the Temporal dev server and runs a job through runs.Service. Only the
+// job's Python worker is faked.
+func TestSetupRunsJobs(t *testing.T) {
+	c := temporalClient(t)
+	s := spec("setup-"+uuid.NewString()[:8], []*ajsv1.TaskSpec{pyTask("a")})
+	p := newPG(t, s)
+	queue := "orch-setup-" + uuid.NewString()
+	t.Setenv("DATABASE_URL", p.pool.Config().ConnString())
+	t.Setenv("TEMPORAL_ADDRESS", devServer.FrontendHostPort())
+	t.Setenv("TEMPORAL_NAMESPACE", "default")
+	t.Setenv("TEMPORAL_TASK_QUEUE", queue)
+	t.Setenv("AJS_TASK_QUEUE_OVERRIDE", "")
+	t.Setenv("AJS_RUN_TIMEOUT", "")
+	t.Setenv("AJS_TASK_START_TO_CLOSE", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cleanup, err := Setup(ctx, server.NewMux(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatalf("Setup: %v", err)
+	}
+	defer cleanup()
+	startJobWorker(t, c, s, p.ns.String(), nil)
+
+	svc := runs.NewService(p.q, runs.NewTemporalLauncher(c, queue), slog.New(slog.DiscardHandler), runs.Config{})
+	runID := p.newRun(t, map[string]any{})
+	if err := svc.Launch(ctx, p.ns, runID, p.version); err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, waitCancel := context.WithTimeout(ctx, time.Minute)
+	defer waitCancel()
+	var res RunResult
+	if err := c.GetWorkflow(waitCtx, runs.WorkflowID(runID), "").Get(waitCtx, &res); err != nil {
+		t.Fatal(err)
+	}
+	if r := p.run(t, runID); r.Status != runs.StatusSucceeded {
+		t.Fatalf("run status %s", r.Status)
+	}
+}
+
+func TestSetupNeedsADatabase(t *testing.T) {
+	t.Setenv("DATABASE_URL", "")
+	if _, err := Setup(context.Background(), server.NewMux(), slog.New(slog.DiscardHandler)); err == nil {
+		t.Fatal("want an error without DATABASE_URL")
+	}
+}

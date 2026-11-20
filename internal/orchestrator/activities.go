@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -60,7 +59,6 @@ type Activities struct {
 	Load   LoadStore
 	Index  IndexStore
 	Config Config
-	Logger *slog.Logger
 }
 
 // LoadRunInput identifies the run to load.
