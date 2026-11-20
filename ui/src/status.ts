@@ -1,4 +1,12 @@
-import { RunStatus, TaskRunStatus, type GetRunResponse, type TaskRun } from "./gen/ajs/v1/run_pb";
+import {
+  ApprovalStatus,
+  LogLevel,
+  RunStatus,
+  RunTrigger,
+  TaskRunStatus,
+  type GetRunResponse,
+  type TaskRun,
+} from "./gen/ajs/v1/run_pb";
 
 // A run page refreshes every runPollMs until the run finishes.
 export const runPollMs = 2000;
@@ -37,6 +45,54 @@ export function runStatus(s: RunStatus): [string, Tone] {
 
 export function taskStatus(s: TaskRunStatus): [string, Tone] {
   return taskStatuses[s] ?? taskStatuses[TaskRunStatus.UNSPECIFIED];
+}
+
+const runTriggers: Record<RunTrigger, string> = {
+  [RunTrigger.UNSPECIFIED]: "unknown",
+  [RunTrigger.MANUAL]: "manual",
+  [RunTrigger.SCHEDULE]: "schedule",
+  [RunTrigger.WEBHOOK]: "webhook",
+  [RunTrigger.AGENT]: "agent",
+  [RunTrigger.API]: "api",
+};
+
+// runTrigger names what started a run.
+export function runTrigger(t: RunTrigger): string {
+  return runTriggers[t] ?? runTriggers[RunTrigger.UNSPECIFIED];
+}
+
+// Triggers a run can be filtered by, in display order.
+export const filterableRunTriggers = [
+  RunTrigger.MANUAL,
+  RunTrigger.SCHEDULE,
+  RunTrigger.WEBHOOK,
+  RunTrigger.AGENT,
+  RunTrigger.API,
+];
+
+const approvalStatuses: Record<ApprovalStatus, [string, Tone]> = {
+  [ApprovalStatus.UNSPECIFIED]: ["unknown", "neutral"],
+  [ApprovalStatus.WAITING]: ["waiting", "info"],
+  [ApprovalStatus.APPROVED]: ["approved", "ok"],
+  [ApprovalStatus.REJECTED]: ["rejected", "bad"],
+  [ApprovalStatus.TIMED_OUT]: ["timed out", "warn"],
+  [ApprovalStatus.CANCELLED]: ["cancelled", "warn"],
+};
+
+export function approvalStatus(s: ApprovalStatus): [string, Tone] {
+  return approvalStatuses[s] ?? approvalStatuses[ApprovalStatus.UNSPECIFIED];
+}
+
+const logLevels: Record<LogLevel, [string, Tone]> = {
+  [LogLevel.UNSPECIFIED]: ["info", "neutral"],
+  [LogLevel.DEBUG]: ["debug", "neutral"],
+  [LogLevel.INFO]: ["info", "neutral"],
+  [LogLevel.WARN]: ["warn", "warn"],
+  [LogLevel.ERROR]: ["error", "bad"],
+};
+
+export function logLevel(l: LogLevel): [string, Tone] {
+  return logLevels[l] ?? logLevels[LogLevel.UNSPECIFIED];
 }
 
 // Statuses a run can be filtered by, in display order.
