@@ -1,0 +1,234 @@
+package orchestrator
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"go.temporal.io/sdk/temporal"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+)
+
+// Activity names registered by the orchestrator worker.
+const (
+	ActivityLoadRun     = "ajs.LoadRun"
+	ActivityRunStarted  = "ajs.IndexRunStarted"
+	ActivityTaskAttempt = "ajs.IndexTaskAttempt"
+	ActivityRunFinished = "ajs.IndexRunFinished"
+	errTypeNotFound     = "NotFound"
+	errTypeInvalidRun   = "InvalidRun"
+	maxIndexErrorLength = 4000
+	defaultStartToClose = 10 * time.Minute
+)
+
+// Config tunes the orchestrator activities. Zero values take the defaults.
+type Config struct {
+	// TaskQueueOverride sends every task to this queue instead of the job's
+	// own queue (local development only). Empty means TaskQueueFor.
+	TaskQueueOverride string
+	// DefaultRunTimeout applies to jobs without a run_timeout. Zero means none.
+	DefaultRunTimeout time.Duration
+	// DefaultStartToClose applies to tasks without a start_to_close timeout.
+	// Default 10 minutes.
+	DefaultStartToClose time.Duration
+}
+
+// LoadStore reads what a run needs to start. *db.Queries implements it.
+type LoadStore interface {
+	GetRun(ctx context.Context, arg db.GetRunParams) (db.GetRunRow, error)
+	GetJobVersionByID(ctx context.Context, arg db.GetJobVersionByIDParams) (db.JobVersion, error)
+}
+
+// IndexStore writes the run index. *db.Queries implements it.
+type IndexStore interface {
+	OrchestratorMarkRunRunning(ctx context.Context, arg db.OrchestratorMarkRunRunningParams) (int64, error)
+	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (int64, error)
+	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) error
+}
+
+// Activities are the orchestrator's own activities: loading a run and
+// writing the run index.
+type Activities struct {
+	Load   LoadStore
+	Index  IndexStore
+	Config Config
+	Logger *slog.Logger
+}
+
+// LoadRunInput identifies the run to load.
+type LoadRunInput struct {
+	NamespaceID  string `json:"namespace_id"`
+	RunID        string `json:"run_id"`
+	JobVersionID string `json:"job_version_id"`
+}
+
+// LoadRunResult is everything the workflow reads from outside. It is
+// recorded in the workflow history, so replays never read the database.
+type LoadRunResult struct {
+	Spec                json.RawMessage `json:"spec"`
+	Inputs              json.RawMessage `json:"inputs"`
+	JobName             string          `json:"job_name"`
+	TaskQueue           string          `json:"task_queue"`
+	DefaultRunTimeout   time.Duration   `json:"default_run_timeout"`
+	DefaultStartToClose time.Duration   `json:"default_start_to_close"`
+}
+
+// LoadRun reads the run's inputs and job name and its job version's spec,
+// both scoped by namespace, and picks the job's task queue.
+func (a *Activities) LoadRun(ctx context.Context, in LoadRunInput) (LoadRunResult, error) {
+	nsID, runID, versionID, err := parseIDs(in.NamespaceID, in.RunID, in.JobVersionID)
+	if err != nil {
+		return LoadRunResult{}, temporal.NewNonRetryableApplicationError(err.Error(), errTypeInvalidRun, nil)
+	}
+	run, err := a.Load.GetRun(ctx, db.GetRunParams{NamespaceID: nsID, ID: runID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LoadRunResult{}, temporal.NewNonRetryableApplicationError("run not found", errTypeNotFound, nil)
+	}
+	if err != nil {
+		return LoadRunResult{}, fmt.Errorf("get run: %w", err)
+	}
+	if run.JobVersionID != versionID {
+		return LoadRunResult{}, temporal.NewNonRetryableApplicationError(
+			"run belongs to another job version", errTypeInvalidRun, nil)
+	}
+	v, err := a.Load.GetJobVersionByID(ctx, db.GetJobVersionByIDParams{NamespaceID: nsID, ID: versionID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return LoadRunResult{}, temporal.NewNonRetryableApplicationError("job version not found", errTypeNotFound, nil)
+	}
+	if err != nil {
+		return LoadRunResult{}, fmt.Errorf("get job version: %w", err)
+	}
+	queue := a.Config.TaskQueueOverride
+	if queue == "" {
+		queue = TaskQueueFor(in.NamespaceID, run.JobName)
+	}
+	startToClose := a.Config.DefaultStartToClose
+	if startToClose <= 0 {
+		startToClose = defaultStartToClose
+	}
+	inputs := json.RawMessage(run.Inputs)
+	if len(inputs) == 0 {
+		inputs = json.RawMessage(`{}`)
+	}
+	return LoadRunResult{
+		Spec:                json.RawMessage(v.Spec),
+		Inputs:              inputs,
+		JobName:             run.JobName,
+		TaskQueue:           queue,
+		DefaultRunTimeout:   a.Config.DefaultRunTimeout,
+		DefaultStartToClose: startToClose,
+	}, nil
+}
+
+// RunUpdate is an index write for a run.
+type RunUpdate struct {
+	NamespaceID string    `json:"namespace_id"`
+	RunID       string    `json:"run_id"`
+	Status      string    `json:"status,omitempty"`
+	Error       string    `json:"error,omitempty"`
+	At          time.Time `json:"at"`
+}
+
+// TaskAttemptUpdate is an index write for one task attempt.
+type TaskAttemptUpdate struct {
+	NamespaceID string     `json:"namespace_id"`
+	RunID       string     `json:"run_id"`
+	TaskID      string     `json:"task_id"`
+	Attempt     int32      `json:"attempt"`
+	Status      string     `json:"status"`
+	StartedAt   *time.Time `json:"started_at,omitempty"`
+	FinishedAt  *time.Time `json:"finished_at,omitempty"`
+	Error       string     `json:"error,omitempty"`
+}
+
+// IndexRunStarted marks the run running.
+func (a *Activities) IndexRunStarted(ctx context.Context, u RunUpdate) error {
+	nsID, runID, err := parseRunIDs(u.NamespaceID, u.RunID)
+	if err != nil {
+		return err
+	}
+	if _, err := a.Index.OrchestratorMarkRunRunning(ctx, db.OrchestratorMarkRunRunningParams{
+		NamespaceID: nsID, ID: runID, StartedAt: u.At,
+	}); err != nil {
+		return fmt.Errorf("index run started: %w", err)
+	}
+	return nil
+}
+
+// IndexRunFinished writes the run's terminal status.
+func (a *Activities) IndexRunFinished(ctx context.Context, u RunUpdate) error {
+	nsID, runID, err := parseRunIDs(u.NamespaceID, u.RunID)
+	if err != nil {
+		return err
+	}
+	if _, err := a.Index.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{
+		NamespaceID: nsID, ID: runID, Status: u.Status, Error: text(u.Error), FinishedAt: u.At,
+	}); err != nil {
+		return fmt.Errorf("index run finished: %w", err)
+	}
+	return nil
+}
+
+// IndexTaskAttempt records one task attempt.
+func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) error {
+	nsID, runID, err := parseRunIDs(u.NamespaceID, u.RunID)
+	if err != nil {
+		return err
+	}
+	if err := a.Index.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
+		NamespaceID: nsID, RunID: runID, TaskID: u.TaskID, Attempt: u.Attempt, Status: u.Status,
+		StartedAt: timestamp(u.StartedAt), FinishedAt: timestamp(u.FinishedAt), Error: text(u.Error),
+	}); err != nil {
+		return fmt.Errorf("index task attempt: %w", err)
+	}
+	return nil
+}
+
+func parseIDs(ns, run, version string) (uuid.UUID, uuid.UUID, uuid.UUID, error) {
+	nsID, runID, err := parseRunIDs(ns, run)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, uuid.Nil, err
+	}
+	versionID, err := uuid.Parse(version)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, uuid.Nil, fmt.Errorf("job version id: %w", err)
+	}
+	return nsID, runID, versionID, nil
+}
+
+func parseRunIDs(ns, run string) (uuid.UUID, uuid.UUID, error) {
+	nsID, err := uuid.Parse(ns)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("namespace id: %w", err)
+	}
+	runID, err := uuid.Parse(run)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("run id: %w", err)
+	}
+	return nsID, runID, nil
+}
+
+func text(s string) pgtype.Text {
+	if s == "" {
+		return pgtype.Text{}
+	}
+	if len(s) > maxIndexErrorLength {
+		s = strings.ToValidUTF8(s[:maxIndexErrorLength], "")
+	}
+	return pgtype.Text{String: s, Valid: true}
+}
+
+func timestamp(t *time.Time) pgtype.Timestamptz {
+	if t == nil {
+		return pgtype.Timestamptz{}
+	}
+	return pgtype.Timestamptz{Time: *t, Valid: true}
+}
