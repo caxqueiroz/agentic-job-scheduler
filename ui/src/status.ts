@@ -28,6 +28,7 @@ const taskStatuses: Record<TaskRunStatus, [string, Tone]> = {
   [TaskRunStatus.FAILED]: ["failed", "bad"],
   [TaskRunStatus.CANCELLED]: ["cancelled", "warn"],
   [TaskRunStatus.SKIPPED]: ["skipped", "neutral"],
+  [TaskRunStatus.WAITING]: ["waiting for approval", "info"],
 };
 
 export function runStatus(s: RunStatus): [string, Tone] {
@@ -79,7 +80,7 @@ export function aggregateStatus(statuses: readonly TaskRunStatus[]): TaskRunStat
   if (statuses.length === 0) {
     return null;
   }
-  for (const s of [TaskRunStatus.RUNNING, TaskRunStatus.PENDING, TaskRunStatus.FAILED, TaskRunStatus.CANCELLED]) {
+  for (const s of [TaskRunStatus.RUNNING, TaskRunStatus.WAITING, TaskRunStatus.PENDING, TaskRunStatus.FAILED, TaskRunStatus.CANCELLED]) {
     if (statuses.includes(s)) {
       return s;
     }
@@ -117,7 +118,7 @@ export function summarizeTasks(taskRuns: readonly TaskRun[]): Map<string, TaskSu
 }
 
 function isDone(s: TaskRunStatus): boolean {
-  return s !== TaskRunStatus.RUNNING && s !== TaskRunStatus.PENDING;
+  return s !== TaskRunStatus.RUNNING && s !== TaskRunStatus.PENDING && s !== TaskRunStatus.WAITING;
 }
 
 // Evidence that no more instances of a fan-out will be recorded.

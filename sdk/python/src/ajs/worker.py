@@ -44,12 +44,12 @@ from temporalio.client import Client as TemporalClient
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Worker
 
-from ajs import __version__, runtime
+from ajs import __version__, agent, runtime
 from ajs.api import APIError, Client
 from ajs.builder import jobs_in, spec_from_job
 from ajs.cli import import_job_module
 from ajs.definition import run_body
-from ajs.errors import SpecError
+from ajs.errors import SafeError, SpecError
 from ajs.logship import APITransport, LogShipper, TaskLogRouter
 
 SERVICE = "python-worker"
@@ -190,10 +190,12 @@ def load_jobs(module: ModuleType) -> list[JobFunctions]:
     return jobs
 
 
-async def _heartbeat_loop(interval: float) -> None:
+async def _heartbeat_loop(interval: float, ctx: runtime.TaskContext | None = None) -> None:
     while True:
         await asyncio.sleep(interval)
-        activity.heartbeat()
+        # The usage so far rides along, so a timed-out llm attempt still
+        # reports the tokens it billed.
+        activity.heartbeat(*(agent.heartbeat_details(ctx) if ctx is not None else ()))
 
 
 async def run_task(
@@ -216,24 +218,50 @@ async def run_task(
     ctx = runtime.TaskContext(task, runtime.idempotency_key(task), _heartbeat=heartbeat)
     token = runtime.set_current(ctx)
     interval = runtime.heartbeat_interval(heartbeat_timeout)
-    beater = asyncio.create_task(_heartbeat_loop(interval)) if interval else None
+    beater = asyncio.create_task(_heartbeat_loop(interval, ctx)) if interval else None
     try:
         if inspect.iscoroutinefunction(fn):
             result = await fn(**task.args)
         else:
             result = await asyncio.to_thread(fn, **task.args)
-        return runtime.encode_outputs(result, max_output_bytes)
+        if task.kind in ("llm", "tool"):
+            # May call a model provider or a tool: blocking I/O.
+            result = await asyncio.to_thread(agent.finish, result, task, ctx)
+        return agent.result(runtime.encode_outputs(result, max_output_bytes), task, ctx)
     except asyncio.CancelledError:
         ctx.cancelled.set()
         raise
     except runtime.OutputError as exc:
         ctx.logger.error("%s", exc)
-        raise ApplicationError(str(exc), type=exc.error_type, non_retryable=True) from None
-    except ApplicationError:
-        raise
+        f = agent.failure(exc, ctx)
+        raise ApplicationError(
+            str(exc), *f.details, type=exc.error_type, non_retryable=True
+        ) from None
+    except ApplicationError as exc:
+        # The task's own error: keep its message, type, retryability and
+        # details, and add the usage of any model calls made before it.
+        details = agent.with_usage(exc.details, ctx)
+        if details is None:
+            raise
+        raise ApplicationError(
+            exc.message,
+            *details,
+            type=exc.type,
+            non_retryable=exc.non_retryable,
+            next_retry_delay=exc.next_retry_delay,
+        ) from exc
+    except SafeError as exc:
+        # Provider and tool failures: a safe message, no traceback, and no
+        # cause chain that could carry a response body.
+        f = agent.failure(exc, ctx)
+        ctx.logger.error("task failed: %s", f.message)
+        raise ApplicationError(
+            f.message, *f.details, type=f.error_type, non_retryable=f.non_retryable
+        ) from None
     except Exception as exc:
         ctx.logger.exception("task failed")
-        raise ApplicationError(runtime.error_message(exc), type=type(exc).__name__) from exc
+        f = agent.failure(exc, ctx)
+        raise ApplicationError(f.message, *f.details, type=f.error_type) from exc
     finally:
         # Flush while the heartbeats go on: a slow or unavailable log API
         # must not make a finished task miss its heartbeat timeout.

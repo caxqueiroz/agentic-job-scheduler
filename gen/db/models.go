@@ -22,6 +22,22 @@ type ApiToken struct {
 	RevokedAt   pgtype.Timestamptz
 }
 
+type Approval struct {
+	NamespaceID      uuid.UUID
+	RunID            uuid.UUID
+	TaskID           string
+	Message          string
+	Status           string
+	OnTimeout        string
+	ExpiresAt        pgtype.Timestamptz
+	RequestedAt      time.Time
+	DecidedByTokenID *uuid.UUID
+	DecidedByName    pgtype.Text
+	DecidedAt        pgtype.Timestamptz
+	Comment          pgtype.Text
+	RequestID        pgtype.Text
+}
+
 type Job struct {
 	ID            uuid.UUID
 	NamespaceID   uuid.UUID
@@ -114,15 +130,23 @@ type TaskLog struct {
 }
 
 type TaskRun struct {
-	ID          uuid.UUID
-	NamespaceID uuid.UUID
-	RunID       uuid.UUID
-	TaskID      string
-	Attempt     int32
-	Status      string
-	StartedAt   pgtype.Timestamptz
-	FinishedAt  pgtype.Timestamptz
-	Error       pgtype.Text
-	CreatedAt   time.Time
-	Outputs     []byte
+	ID           uuid.UUID
+	NamespaceID  uuid.UUID
+	RunID        uuid.UUID
+	TaskID       string
+	Attempt      int32
+	Status       string
+	StartedAt    pgtype.Timestamptz
+	FinishedAt   pgtype.Timestamptz
+	Error        pgtype.Text
+	CreatedAt    time.Time
+	Outputs      []byte
+	InputTokens  int64
+	OutputTokens int64
+	CostPusd     pgtype.Int8
+	CostComplete bool
+	Model        pgtype.Text
+	Provider     pgtype.Text
+	LlmCalls     []byte
+	ErrorType    pgtype.Text
 }

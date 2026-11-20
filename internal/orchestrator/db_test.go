@@ -179,6 +179,100 @@ func TestIndexQueries(t *testing.T) {
 	}
 }
 
+func TestIndexUsageAndApprovals(t *testing.T) {
+	ctx := context.Background()
+	p := newPG(t, spec("usage", []*ajsv1.TaskSpec{llmTask("a")}))
+	a := &Activities{Load: p.q, Index: p.q}
+	runID := p.newRun(t, map[string]any{})
+	other := p.newRun(t, map[string]any{})
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	done := now.Add(time.Second)
+	write := func(u TaskAttemptUpdate) {
+		t.Helper()
+		u.NamespaceID, u.RunID = p.ns.String(), runID.String()
+		if err := a.IndexTaskAttempt(ctx, u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 0.0375 and 0.15 USD per million tokens are 37,500 and 150,000 pico-USD
+	// per token: 1000*37500 + 200*150000 = 67,500,000 pico-USD.
+	failed := &Usage{
+		InputTokens: 1000, OutputTokens: 200, CostPusd: pusd(67_500_000), CostComplete: true,
+		Model: "stub-model", Provider: "stub",
+		Calls: []UsageCall{{Provider: "stub", Model: "stub-model", InputTokens: 1000, OutputTokens: 200, CostPusd: pusd(67_500_000)}},
+	}
+	write(TaskAttemptUpdate{TaskID: "a", Attempt: 1, Status: "running", StartedAt: &now})
+	for range 2 { // a repeated write never adds twice
+		write(TaskAttemptUpdate{
+			TaskID: "a", Attempt: 1, Status: "failed", StartedAt: &now, FinishedAt: &done,
+			Error: "schema", ErrorType: "InvalidModelOutput", Usage: failed,
+		})
+	}
+	unpriced := &Usage{
+		InputTokens: 10, OutputTokens: 5, CostComplete: false,
+		Calls: []UsageCall{{Provider: "stub", Model: "unpriced", InputTokens: 10, OutputTokens: 5}},
+	}
+	write(TaskAttemptUpdate{TaskID: "a", Attempt: 2, Status: "running", StartedAt: &now})
+	write(TaskAttemptUpdate{TaskID: "a", Attempt: 2, Status: "succeeded", StartedAt: &now, FinishedAt: &done, Outputs: []byte(`{}`), Usage: unpriced})
+	// A write without usage leaves the indexed usage alone.
+	write(TaskAttemptUpdate{TaskID: "a", Attempt: 2, Status: "succeeded", StartedAt: &now, FinishedAt: &done})
+	// Another task of the run, without usage.
+	write(TaskAttemptUpdate{TaskID: "b", Attempt: 1, Status: "succeeded", StartedAt: &now, FinishedAt: &done})
+
+	u, err := p.q.GetRunUsage(ctx, db.GetRunUsageParams{NamespaceID: p.ns, RunID: runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.TotalInputTokens != 1010 || u.TotalOutputTokens != 205 || u.TotalCostPusd != 67_500_000 || u.CostComplete {
+		t.Fatalf("run usage %+v", u)
+	}
+	rows, err := p.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: p.ns, RunID: runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].ErrorType.String != "InvalidModelOutput" || rows[0].Model.String != "stub-model" || rows[1].CostPusd.Valid {
+		t.Fatalf("rows %+v", rows)
+	}
+	if u, _ := p.q.GetRunUsage(ctx, db.GetRunUsageParams{NamespaceID: uuid.New(), RunID: runID}); u.TotalInputTokens != 0 || !u.CostComplete {
+		t.Fatalf("usage seen from another namespace: %+v", u)
+	}
+	if u, _ := p.q.GetRunUsage(ctx, db.GetRunUsageParams{NamespaceID: p.ns, RunID: other}); u.TotalInputTokens != 0 || !u.CostComplete {
+		t.Fatalf("usage of a run without tasks: %+v", u)
+	}
+
+	// Approvals: the first outcome is kept.
+	appr := ApprovalUpdate{
+		NamespaceID: p.ns.String(), RunID: runID.String(), TaskID: "review", Message: "ok?",
+		Status: "waiting", OnTimeout: "reject", RequestedAt: now,
+	}
+	decided := appr
+	decided.Status, decided.DecidedAt, decided.Comment, decided.RequestID = "approved", &done, "fine", "r1"
+	decided.DecidedBy = runs.Decider{TokenID: reviewer, Name: "synthetic-reviewer"}
+	late := appr
+	late.Status, late.DecidedAt = "timed_out", &done
+	for _, w := range []ApprovalUpdate{appr, decided, late, appr} {
+		if err := a.IndexApproval(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := p.q.GetApproval(ctx, db.GetApprovalParams{NamespaceID: p.ns, RunID: runID, TaskID: "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != "approved" || got.DecidedByTokenID == nil || got.DecidedByTokenID.String() != reviewer ||
+		got.DecidedByName.String != "synthetic-reviewer" || got.Comment.String != "fine" || !got.DecidedAt.Time.Equal(done) {
+		t.Fatalf("approval %+v", got)
+	}
+	cross := appr
+	cross.NamespaceID, cross.TaskID = uuid.NewString(), "other"
+	if err := a.IndexApproval(ctx, cross); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := p.q.ListApprovals(ctx, db.ListApprovalsParams{NamespaceID: p.ns, RunID: runID}); len(list) != 1 {
+		t.Fatalf("approvals %+v", list)
+	}
+}
+
 func TestIndexKeepsCancelling(t *testing.T) {
 	ctx := context.Background()
 	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))

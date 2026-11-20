@@ -316,11 +316,11 @@ func TestBadIdempotencyKeyFailsWithoutRetry(t *testing.T) {
 	wantFinal(t, h, runs.StatusFailed, "unknown placeholder {nope}")
 }
 
-func TestApprovalTasksAreNotSupportedYet(t *testing.T) {
-	gate := &ajsv1.TaskSpec{Id: "gate", Kind: ajsv1.TaskKind_TASK_KIND_APPROVAL}
+func TestUnspecifiedTaskKindIsNotSupported(t *testing.T) {
+	gate := &ajsv1.TaskSpec{Id: "gate"}
 	h := newHarness(t, spec("a", []*ajsv1.TaskSpec{gate}), nil)
 	if _, err := h.run(); err == nil {
 		t.Fatal("want failure")
 	}
-	wantFinal(t, h, runs.StatusFailed, "not supported yet")
+	wantFinal(t, h, runs.StatusFailed, "is not supported")
 }

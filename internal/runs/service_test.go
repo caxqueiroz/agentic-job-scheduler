@@ -84,6 +84,15 @@ func (f *fakeLauncher) Cancel(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeLauncher) Signal(_ context.Context, id string, _ runs.ApprovalSignal) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.workflows[id]; !ok {
+		return runs.ErrNotFound
+	}
+	return nil
+}
+
 type env struct {
 	pool    *pgxpool.Pool
 	q       *db.Queries

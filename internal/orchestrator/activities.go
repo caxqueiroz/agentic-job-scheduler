@@ -51,6 +51,7 @@ type IndexStore interface {
 	OrchestratorMarkRunRunning(ctx context.Context, arg db.OrchestratorMarkRunRunningParams) (int64, error)
 	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (int64, error)
 	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) error
+	UpsertApproval(ctx context.Context, arg db.UpsertApprovalParams) error
 }
 
 // Activities are the orchestrator's own activities: loading a run and
@@ -149,6 +150,10 @@ type TaskAttemptUpdate struct {
 	Error       string     `json:"error,omitempty"`
 	// Outputs are the outputs of a succeeded attempt (a JSON object).
 	Outputs json.RawMessage `json:"outputs,omitempty"`
+	// ErrorType is the application error type of a failed attempt.
+	ErrorType string `json:"error_type,omitempty"`
+	// Usage is the token use and cost of the attempt, succeeded or not.
+	Usage *Usage `json:"usage,omitempty"`
 }
 
 // IndexRunStarted marks the run running.
@@ -185,13 +190,42 @@ func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) 
 	if err != nil {
 		return err
 	}
-	if err := a.Index.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
+	p := db.UpsertTaskRunParams{
 		NamespaceID: nsID, RunID: runID, TaskID: u.TaskID, Attempt: u.Attempt, Status: u.Status,
 		StartedAt: timestamp(u.StartedAt), FinishedAt: timestamp(u.FinishedAt), Error: text(u.Error),
-		Outputs: u.Outputs,
-	}); err != nil {
+		Outputs: u.Outputs, ErrorType: text(u.ErrorType), CostComplete: true,
+	}
+	if err := setUsage(&p, u.Usage); err != nil {
+		return err
+	}
+	if err := a.Index.UpsertTaskRun(ctx, p); err != nil {
 		return fmt.Errorf("index task attempt: %w", err)
 	}
+	return nil
+}
+
+// setUsage copies an attempt's usage into the index write. Without usage
+// LlmCalls stays nil, which leaves any usage already indexed unchanged.
+func setUsage(p *db.UpsertTaskRunParams, u *Usage) error {
+	if u == nil || !u.valid() {
+		return nil
+	}
+	calls := u.Calls
+	if calls == nil {
+		calls = []UsageCall{}
+	}
+	if len(calls) > maxIndexedCalls {
+		calls = calls[:maxIndexedCalls]
+	}
+	data, err := json.Marshal(calls)
+	if err != nil {
+		return fmt.Errorf("encode llm calls: %w", err)
+	}
+	p.InputTokens, p.OutputTokens, p.CostComplete, p.LlmCalls = u.InputTokens, u.OutputTokens, u.CostComplete, data
+	if u.CostPusd != nil {
+		p.CostPusd = pgtype.Int8{Int64: *u.CostPusd, Valid: true}
+	}
+	p.Model, p.Provider = text(u.Model), text(u.Provider)
 	return nil
 }
 

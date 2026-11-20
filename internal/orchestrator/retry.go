@@ -1,6 +1,7 @@
 package orchestrator
 
 import (
+	"encoding/json"
 	"errors"
 	"math"
 	"slices"
@@ -69,6 +70,56 @@ func (p retryPolicy) backoff(attempt int) time.Duration {
 // exhausted reports whether no attempt is left after attempt.
 func (p retryPolicy) exhausted(attempt int) bool {
 	return p.maxAttempts > 0 && attempt >= p.maxAttempts
+}
+
+// ErrTypeRateLimited is the error type workers raise when a model provider
+// or a tool refused a call because of a rate limit.
+const ErrTypeRateLimited = "RateLimited"
+
+// Rate-limit backoff: separate from a task's own backoff, starting longer
+// and doubling per rate-limited attempt, and never shorter than the wait the
+// provider asked for (capped).
+const (
+	rateLimitInitial = 5 * time.Second
+	rateLimitMax     = 10 * time.Minute
+)
+
+// rateLimitBackoff is the wait after the n-th (1-based) rate-limited attempt
+// of a task item: min(rateLimitMax, max(retryAfter, rateLimitInitial*2^(n-1))).
+func rateLimitBackoff(n int, retryAfter time.Duration) time.Duration {
+	d := rateLimitMax
+	if n < 1 {
+		n = 1
+	}
+	if n <= 20 {
+		d = min(rateLimitMax, rateLimitInitial<<(n-1))
+	}
+	if retryAfter > d {
+		d = retryAfter
+	}
+	return min(d, rateLimitMax)
+}
+
+// rateLimited reports whether err is a rate-limit error and the wait the
+// provider asked for (zero when it gave none).
+func rateLimited(err error) (bool, time.Duration) {
+	var app *temporal.ApplicationError
+	if !errors.As(err, &app) || app.Type() != ErrTypeRateLimited {
+		return false, 0
+	}
+	if !app.HasDetails() {
+		return true, 0
+	}
+	raw, ok := detailField(app.Details, "retry_after_s")
+	if !ok {
+		return true, 0
+	}
+	var secs float64
+	if json.Unmarshal(raw, &secs) != nil || secs <= 0 || math.IsInf(secs, 0) || math.IsNaN(secs) {
+		return true, 0
+	}
+	secs = min(secs, rateLimitMax.Seconds())
+	return true, time.Duration(secs * float64(time.Second))
 }
 
 // retryable reports whether err may be retried, as Temporal decides for

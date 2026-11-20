@@ -22,6 +22,64 @@ service RunService {
   // ListTaskLogs returns the log lines of a run's tasks in (task, item,
   // attempt, seq) order. Requires scope read.
   rpc ListTaskLogs(ListTaskLogsRequest) returns (ListTaskLogsResponse) {}
+  // Approve submits an approval for a waiting approval task. Requires scope
+  // approve. The run's workflow decides: the first decision for a waiting
+  // approval wins, so read the outcome from GetRun.
+  rpc Approve(ApproveRequest) returns (ApproveResponse) {}
+  // Reject submits a rejection for a waiting approval task. Requires scope
+  // approve. As for Approve, the outcome is read from GetRun.
+  rpc Reject(RejectRequest) returns (RejectResponse) {}
+}
+
+// ApprovalStatus is the state of an approval step.
+enum ApprovalStatus {
+  APPROVAL_STATUS_UNSPECIFIED = 0;
+  APPROVAL_STATUS_WAITING = 1;
+  APPROVAL_STATUS_APPROVED = 2;
+  APPROVAL_STATUS_REJECTED = 3;
+  // No decision before the approval's timeout; its default outcome applied.
+  APPROVAL_STATUS_TIMED_OUT = 4;
+  // The run was cancelled or timed out while waiting.
+  APPROVAL_STATUS_CANCELLED = 5;
+}
+
+// Approval is the approval step of an approval task.
+message Approval {
+  string task_id = 1;
+  ApprovalStatus status = 2;
+  string message = 3;
+  google.protobuf.Timestamp requested_at = 4;
+  // Unset without a timeout.
+  google.protobuf.Timestamp expires_at = 5;
+  // "approve" or "reject": the outcome when the approval times out.
+  string on_timeout = 6;
+  // Who decided: the name and id of the API token. Empty for a timeout or a
+  // cancellation.
+  string decided_by = 7;
+  string decided_by_token_id = 8;
+  google.protobuf.Timestamp decided_at = 9;
+  string comment = 10;
+}
+
+message ApproveRequest {
+  string run_id = 1;
+  string task_id = 2;
+  string comment = 3;
+}
+
+message ApproveResponse {
+  // Identifies this decision in the run's history and the approval index.
+  string request_id = 1;
+}
+
+message RejectRequest {
+  string run_id = 1;
+  string task_id = 2;
+  string comment = 3;
+}
+
+message RejectResponse {
+  string request_id = 1;
 }
 
 // RunStatus is the status of a run in the index.
@@ -61,6 +119,20 @@ enum TaskRunStatus {
   TASK_RUN_STATUS_FAILED = 4;
   TASK_RUN_STATUS_CANCELLED = 5;
   TASK_RUN_STATUS_SKIPPED = 6;
+  // An approval task waiting for a decision.
+  TASK_RUN_STATUS_WAITING = 7;
+}
+
+// Usage is token use and cost. Costs are in pico-USD (1e-12 USD), exact.
+message Usage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cost_pusd = 3;
+  // cost_pusd as an exact decimal string in USD, e.g. "0.0675".
+  string cost_usd = 4;
+  // False when a call had no configured price: the cost then covers only
+  // the priced calls.
+  bool cost_complete = 5;
 }
 
 // Run is one execution of a job version.
@@ -90,6 +162,13 @@ message TaskRun {
   string error = 6;
   // The outputs of a succeeded attempt.
   google.protobuf.Struct outputs = 7;
+  // The application error type of a failed attempt, e.g. "RateLimited".
+  string error_type = 8;
+  // Token use and cost of the attempt (llm tasks), failed or not.
+  Usage usage = 9;
+  // The model and provider of the attempt's language model calls.
+  string model = 10;
+  string provider = 11;
 }
 
 message StartRunRequest {
@@ -134,6 +213,10 @@ message GetRunRequest {
 message GetRunResponse {
   Run run = 1;
   repeated TaskRun task_runs = 2;
+  // Totals over every task attempt, failed ones included.
+  Usage usage = 3;
+  // The run's approval steps, in the order they were requested.
+  repeated Approval approvals = 4;
 }
 
 message CancelRunRequest {

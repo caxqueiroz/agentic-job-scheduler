@@ -39,6 +39,24 @@ type fakeLauncher struct {
 	workflows map[string]bool
 	cancels   []string
 	startErr  error
+	signals   []runs.ApprovalSignal
+	signalErr error
+}
+
+func (f *fakeLauncher) Signal(_ context.Context, _ string, sig runs.ApprovalSignal) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.signalErr != nil {
+		return f.signalErr
+	}
+	f.signals = append(f.signals, sig)
+	return nil
+}
+
+func (f *fakeLauncher) sent() []runs.ApprovalSignal {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]runs.ApprovalSignal(nil), f.signals...)
 }
 
 func (f *fakeLauncher) Start(_ context.Context, p runs.StartParams) (runs.StartResult, error) {

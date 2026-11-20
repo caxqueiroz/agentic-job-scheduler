@@ -30,12 +30,17 @@ type Querier interface {
 	// A later InsertScheduledRun then hits the row and changes nothing.
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
+	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
+	// Token and cost totals of a run over every attempt, failed ones included.
+	// cost_complete is false when any attempt had a call without a price;
+	// total_cost_pusd then covers only the priced calls.
+	GetRunUsage(ctx context.Context, arg GetRunUsageParams) (GetRunUsageRow, error)
 	GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSchedule, error)
 	GetToken(ctx context.Context, arg GetTokenParams) (ApiToken, error)
 	// Authentication lookup. This is the one query not filtered by namespace:
@@ -53,6 +58,7 @@ type Querier interface {
 	// already running with its workflow's IDs, so the reconciler never starts
 	// it. Repeating it (an activity retry) inserts nothing.
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
+	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
 	// Used by the reconciler, which then works one namespace at a time.
@@ -110,8 +116,12 @@ type Querier interface {
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
 	// The reconciler's lock: a job another replica is syncing is skipped.
 	TryLockSchedule(ctx context.Context, arg TryLockScheduleParams) (JobSchedule, error)
+	// Records an approval step. Only a waiting approval changes, so the first
+	// outcome the workflow recorded is kept and repeated writes are harmless.
+	UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error
 	// Records one task attempt. Repeating a write is harmless, and a terminal
-	// attempt status is never replaced.
+	// attempt status is never replaced. Usage is set, never added to, so a
+	// repeated write cannot count tokens or cost twice.
 	UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error
 }
 

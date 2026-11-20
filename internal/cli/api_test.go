@@ -52,6 +52,8 @@ func (f *fakeLauncher) Describe(_ context.Context, id string) (runs.WorkflowInfo
 
 func (f *fakeLauncher) Cancel(context.Context, string) error { return nil }
 
+func (f *fakeLauncher) Signal(context.Context, string, runs.ApprovalSignal) error { return nil }
+
 // testAPI is the real API on Postgres, behind an httptest server.
 type testAPI struct {
 	t    *testing.T

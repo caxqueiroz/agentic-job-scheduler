@@ -12,7 +12,212 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/run.proto.
  */
 export const file_ajs_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEilwMKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciLsAQoHVGFza1J1bhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKAUSJQoGc3RhdHVzGAMgASgOMhUuYWpzLnYxLlRhc2tSdW5TdGF0dXMSLgoKc3RhcnRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAYgASgJEigKB291dHB1dHMYByABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0IoIBCg9TdGFydFJ1blJlcXVlc3QSEAoIam9iX25hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBRInCgZpbnB1dHMYAyABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EiMKB3RyaWdnZXIYBCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i/AEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJEiQKCHRyaWdnZXJzGAcgAygOMhIuYWpzLnYxLlJ1blRyaWdnZXIiRgoQTGlzdFJ1bnNSZXNwb25zZRIZCgRydW5zGAEgAygLMgsuYWpzLnYxLlJ1bhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiHwoNR2V0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiTgoOR2V0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1bhIiCgl0YXNrX3J1bnMYAiADKAsyDy5hanMudjEuVGFza1J1biIiChBDYW5jZWxSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSItChFDYW5jZWxSdW5SZXNwb25zZRIYCgNydW4YASABKAsyCy5hanMudjEuUnVuInIKB0xvZ0xpbmUSCwoDc2VxGAEgASgDEigKBHRpbWUYAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEh8KBWxldmVsGAMgASgOMhAuYWpzLnYxLkxvZ0xldmVsEg8KB21lc3NhZ2UYBCABKAkihwEKB1Rhc2tMb2cSDwoHdGFza19pZBgBIAEoCRIXCgppdGVtX2luZGV4GAIgASgFSACIAQESDwoHYXR0ZW1wdBgDIAEoBRITCgt0YXNrX3Jvd19pZBgEIAEoCRIdCgRsaW5lGAUgASgLMg8uYWpzLnYxLkxvZ0xpbmVCDQoLX2l0ZW1faW5kZXgilgEKE0xpc3RUYXNrTG9nc1JlcXVlc3QSDgoGcnVuX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSFwoKaXRlbV9pbmRleBgDIAEoBUgAiAEBEg8KB2F0dGVtcHQYBCABKAUSEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAlCDQoLX2l0ZW1faW5kZXgiTgoUTGlzdFRhc2tMb2dzUmVzcG9uc2USHQoEbG9ncxgBIAMoCzIPLmFqcy52MS5UYXNrTG9nEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBiqgAQoKUnVuVHJpZ2dlchIbChdSVU5fVFJJR0dFUl9VTlNQRUNJRklFRBAAEhYKElJVTl9UUklHR0VSX01BTlVBTBABEhgKFFJVTl9UUklHR0VSX1NDSEVEVUxFEAISFwoTUlVOX1RSSUdHRVJfV0VCSE9PSxADEhUKEVJVTl9UUklHR0VSX0FHRU5UEAQSEwoPUlVOX1RSSUdHRVJfQVBJEAUq4QEKDVRhc2tSdW5TdGF0dXMSHwobVEFTS19SVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19SVU5fU1RBVFVTX1BFTkRJTkcQARIbChdUQVNLX1JVTl9TVEFUVVNfUlVOTklORxACEh0KGVRBU0tfUlVOX1NUQVRVU19TVUNDRUVERUQQAxIaChZUQVNLX1JVTl9TVEFUVVNfRkFJTEVEEAQSHQoZVEFTS19SVU5fU1RBVFVTX0NBTkNFTExFRBAFEhsKF1RBU0tfUlVOX1NUQVRVU19TS0lQUEVEEAYqdwoITG9nTGV2ZWwSGQoVTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASEwoPTE9HX0xFVkVMX0RFQlVHEAESEgoOTE9HX0xFVkVMX0lORk8QAhISCg5MT0dfTEVWRUxfV0FSThADEhMKD0xPR19MRVZFTF9FUlJPUhAEMtoCCgpSdW5TZXJ2aWNlEj8KCFN0YXJ0UnVuEhcuYWpzLnYxLlN0YXJ0UnVuUmVxdWVzdBoYLmFqcy52MS5TdGFydFJ1blJlc3BvbnNlIgASPwoITGlzdFJ1bnMSFy5hanMudjEuTGlzdFJ1bnNSZXF1ZXN0GhguYWpzLnYxLkxpc3RSdW5zUmVzcG9uc2UiABI5CgZHZXRSdW4SFS5hanMudjEuR2V0UnVuUmVxdWVzdBoWLmFqcy52MS5HZXRSdW5SZXNwb25zZSIAEkIKCUNhbmNlbFJ1bhIYLmFqcy52MS5DYW5jZWxSdW5SZXF1ZXN0GhkuYWpzLnYxLkNhbmNlbFJ1blJlc3BvbnNlIgASSwoMTGlzdFRhc2tMb2dzEhsuYWpzLnYxLkxpc3RUYXNrTG9nc1JlcXVlc3QaHC5hanMudjEuTGlzdFRhc2tMb2dzUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEivAIKCEFwcHJvdmFsEg8KB3Rhc2tfaWQYASABKAkSJgoGc3RhdHVzGAIgASgOMhYuYWpzLnYxLkFwcHJvdmFsU3RhdHVzEg8KB21lc3NhZ2UYAyABKAkSMAoMcmVxdWVzdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpvbl90aW1lb3V0GAYgASgJEhIKCmRlY2lkZWRfYnkYByABKAkSGwoTZGVjaWRlZF9ieV90b2tlbl9pZBgIIAEoCRIuCgpkZWNpZGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdjb21tZW50GAogASgJIkIKDkFwcHJvdmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg8KB2NvbW1lbnQYAyABKAkiJQoPQXBwcm92ZVJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkiQQoNUmVqZWN0UmVxdWVzdBIOCgZydW5faWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIPCgdjb21tZW50GAMgASgJIiQKDlJlamVjdFJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkicAoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgDEhUKDW91dHB1dF90b2tlbnMYAiABKAMSEQoJY29zdF9wdXNkGAMgASgDEhAKCGNvc3RfdXNkGAQgASgJEhUKDWNvc3RfY29tcGxldGUYBSABKAgilwMKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciK/AgoHVGFza1J1bhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKAUSJQoGc3RhdHVzGAMgASgOMhUuYWpzLnYxLlRhc2tSdW5TdGF0dXMSLgoKc3RhcnRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAYgASgJEigKB291dHB1dHMYByABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhIKCmVycm9yX3R5cGUYCCABKAkSHAoFdXNhZ2UYCSABKAsyDS5hanMudjEuVXNhZ2USDQoFbW9kZWwYCiABKAkSEAoIcHJvdmlkZXIYCyABKAkiggEKD1N0YXJ0UnVuUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFEicKBmlucHV0cxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSIwoHdHJpZ2dlchgEIAEoDjISLmFqcy52MS5SdW5UcmlnZ2VyIiwKEFN0YXJ0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biL8AQoPTGlzdFJ1bnNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEiMKCHN0YXR1c2VzGAIgAygOMhEuYWpzLnYxLlJ1blN0YXR1cxIxCg1jcmVhdGVkX2FmdGVyGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIyCg5jcmVhdGVkX2JlZm9yZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJcGFnZV9zaXplGAUgASgFEhIKCnBhZ2VfdG9rZW4YBiABKAkSJAoIdHJpZ2dlcnMYByADKA4yEi5hanMudjEuUnVuVHJpZ2dlciJGChBMaXN0UnVuc1Jlc3BvbnNlEhkKBHJ1bnMYASADKAsyCy5hanMudjEuUnVuEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSIfCg1HZXRSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSKRAQoOR2V0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1bhIiCgl0YXNrX3J1bnMYAiADKAsyDy5hanMudjEuVGFza1J1bhIcCgV1c2FnZRgDIAEoCzINLmFqcy52MS5Vc2FnZRIjCglhcHByb3ZhbHMYBCADKAsyEC5hanMudjEuQXBwcm92YWwiIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biJyCgdMb2dMaW5lEgsKA3NlcRgBIAEoAxIoCgR0aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIfCgVsZXZlbBgDIAEoDjIQLmFqcy52MS5Mb2dMZXZlbBIPCgdtZXNzYWdlGAQgASgJIocBCgdUYXNrTG9nEg8KB3Rhc2tfaWQYASABKAkSFwoKaXRlbV9pbmRleBgCIAEoBUgAiAEBEg8KB2F0dGVtcHQYAyABKAUSEwoLdGFza19yb3dfaWQYBCABKAkSHQoEbGluZRgFIAEoCzIPLmFqcy52MS5Mb2dMaW5lQg0KC19pdGVtX2luZGV4IpYBChNMaXN0VGFza0xvZ3NSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIPCgdhdHRlbXB0GAQgASgFEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg0KC19pdGVtX2luZGV4Ik4KFExpc3RUYXNrTG9nc1Jlc3BvbnNlEh0KBGxvZ3MYASADKAsyDy5hanMudjEuVGFza0xvZxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqyAEKDkFwcHJvdmFsU3RhdHVzEh8KG0FQUFJPVkFMX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF0FQUFJPVkFMX1NUQVRVU19XQUlUSU5HEAESHAoYQVBQUk9WQUxfU1RBVFVTX0FQUFJPVkVEEAISHAoYQVBQUk9WQUxfU1RBVFVTX1JFSkVDVEVEEAMSHQoZQVBQUk9WQUxfU1RBVFVTX1RJTUVEX09VVBAEEh0KGUFQUFJPVkFMX1NUQVRVU19DQU5DRUxMRUQQBSq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBiqgAQoKUnVuVHJpZ2dlchIbChdSVU5fVFJJR0dFUl9VTlNQRUNJRklFRBAAEhYKElJVTl9UUklHR0VSX01BTlVBTBABEhgKFFJVTl9UUklHR0VSX1NDSEVEVUxFEAISFwoTUlVOX1RSSUdHRVJfV0VCSE9PSxADEhUKEVJVTl9UUklHR0VSX0FHRU5UEAQSEwoPUlVOX1RSSUdHRVJfQVBJEAUq/gEKDVRhc2tSdW5TdGF0dXMSHwobVEFTS19SVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19SVU5fU1RBVFVTX1BFTkRJTkcQARIbChdUQVNLX1JVTl9TVEFUVVNfUlVOTklORxACEh0KGVRBU0tfUlVOX1NUQVRVU19TVUNDRUVERUQQAxIaChZUQVNLX1JVTl9TVEFUVVNfRkFJTEVEEAQSHQoZVEFTS19SVU5fU1RBVFVTX0NBTkNFTExFRBAFEhsKF1RBU0tfUlVOX1NUQVRVU19TS0lQUEVEEAYSGwoXVEFTS19SVU5fU1RBVFVTX1dBSVRJTkcQByp3CghMb2dMZXZlbBIZChVMT0dfTEVWRUxfVU5TUEVDSUZJRUQQABITCg9MT0dfTEVWRUxfREVCVUcQARISCg5MT0dfTEVWRUxfSU5GTxACEhIKDkxPR19MRVZFTF9XQVJOEAMSEwoPTE9HX0xFVkVMX0VSUk9SEAQy0wMKClJ1blNlcnZpY2USPwoIU3RhcnRSdW4SFy5hanMudjEuU3RhcnRSdW5SZXF1ZXN0GhguYWpzLnYxLlN0YXJ0UnVuUmVzcG9uc2UiABI/CghMaXN0UnVucxIXLmFqcy52MS5MaXN0UnVuc1JlcXVlc3QaGC5hanMudjEuTGlzdFJ1bnNSZXNwb25zZSIAEjkKBkdldFJ1bhIVLmFqcy52MS5HZXRSdW5SZXF1ZXN0GhYuYWpzLnYxLkdldFJ1blJlc3BvbnNlIgASQgoJQ2FuY2VsUnVuEhguYWpzLnYxLkNhbmNlbFJ1blJlcXVlc3QaGS5hanMudjEuQ2FuY2VsUnVuUmVzcG9uc2UiABJLCgxMaXN0VGFza0xvZ3MSGy5hanMudjEuTGlzdFRhc2tMb2dzUmVxdWVzdBocLmFqcy52MS5MaXN0VGFza0xvZ3NSZXNwb25zZSIAEjwKB0FwcHJvdmUSFi5hanMudjEuQXBwcm92ZVJlcXVlc3QaFy5hanMudjEuQXBwcm92ZVJlc3BvbnNlIgASOQoGUmVqZWN0EhUuYWpzLnYxLlJlamVjdFJlcXVlc3QaFi5hanMudjEuUmVqZWN0UmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+
+/**
+ * Approval is the approval step of an approval task.
+ *
+ * @generated from message ajs.v1.Approval
+ */
+export type Approval = Message<"ajs.v1.Approval"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: ajs.v1.ApprovalStatus status = 2;
+   */
+  status: ApprovalStatus;
+
+  /**
+   * @generated from field: string message = 3;
+   */
+  message: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp requested_at = 4;
+   */
+  requestedAt?: Timestamp | undefined;
+
+  /**
+   * Unset without a timeout.
+   *
+   * @generated from field: google.protobuf.Timestamp expires_at = 5;
+   */
+  expiresAt?: Timestamp | undefined;
+
+  /**
+   * "approve" or "reject": the outcome when the approval times out.
+   *
+   * @generated from field: string on_timeout = 6;
+   */
+  onTimeout: string;
+
+  /**
+   * Who decided: the name and id of the API token. Empty for a timeout or a
+   * cancellation.
+   *
+   * @generated from field: string decided_by = 7;
+   */
+  decidedBy: string;
+
+  /**
+   * @generated from field: string decided_by_token_id = 8;
+   */
+  decidedByTokenId: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp decided_at = 9;
+   */
+  decidedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string comment = 10;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message ajs.v1.Approval.
+ * Use `create(ApprovalSchema)` to create a new message.
+ */
+export const ApprovalSchema: GenMessage<Approval> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 0);
+
+/**
+ * @generated from message ajs.v1.ApproveRequest
+ */
+export type ApproveRequest = Message<"ajs.v1.ApproveRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: string comment = 3;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message ajs.v1.ApproveRequest.
+ * Use `create(ApproveRequestSchema)` to create a new message.
+ */
+export const ApproveRequestSchema: GenMessage<ApproveRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 1);
+
+/**
+ * @generated from message ajs.v1.ApproveResponse
+ */
+export type ApproveResponse = Message<"ajs.v1.ApproveResponse"> & {
+  /**
+   * Identifies this decision in the run's history and the approval index.
+   *
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message ajs.v1.ApproveResponse.
+ * Use `create(ApproveResponseSchema)` to create a new message.
+ */
+export const ApproveResponseSchema: GenMessage<ApproveResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 2);
+
+/**
+ * @generated from message ajs.v1.RejectRequest
+ */
+export type RejectRequest = Message<"ajs.v1.RejectRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * @generated from field: string comment = 3;
+   */
+  comment: string;
+};
+
+/**
+ * Describes the message ajs.v1.RejectRequest.
+ * Use `create(RejectRequestSchema)` to create a new message.
+ */
+export const RejectRequestSchema: GenMessage<RejectRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 3);
+
+/**
+ * @generated from message ajs.v1.RejectResponse
+ */
+export type RejectResponse = Message<"ajs.v1.RejectResponse"> & {
+  /**
+   * @generated from field: string request_id = 1;
+   */
+  requestId: string;
+};
+
+/**
+ * Describes the message ajs.v1.RejectResponse.
+ * Use `create(RejectResponseSchema)` to create a new message.
+ */
+export const RejectResponseSchema: GenMessage<RejectResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 4);
+
+/**
+ * Usage is token use and cost. Costs are in pico-USD (1e-12 USD), exact.
+ *
+ * @generated from message ajs.v1.Usage
+ */
+export type Usage = Message<"ajs.v1.Usage"> & {
+  /**
+   * @generated from field: int64 input_tokens = 1;
+   */
+  inputTokens: bigint;
+
+  /**
+   * @generated from field: int64 output_tokens = 2;
+   */
+  outputTokens: bigint;
+
+  /**
+   * @generated from field: int64 cost_pusd = 3;
+   */
+  costPusd: bigint;
+
+  /**
+   * cost_pusd as an exact decimal string in USD, e.g. "0.0675".
+   *
+   * @generated from field: string cost_usd = 4;
+   */
+  costUsd: string;
+
+  /**
+   * False when a call had no configured price: the cost then covers only
+   * the priced calls.
+   *
+   * @generated from field: bool cost_complete = 5;
+   */
+  costComplete: boolean;
+};
+
+/**
+ * Describes the message ajs.v1.Usage.
+ * Use `create(UsageSchema)` to create a new message.
+ */
+export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 5);
 
 /**
  * Run is one execution of a job version.
@@ -88,7 +293,7 @@ export type Run = Message<"ajs.v1.Run"> & {
  * Use `create(RunSchema)` to create a new message.
  */
 export const RunSchema: GenMessage<Run> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 0);
+  messageDesc(file_ajs_v1_run, 6);
 
 /**
  * TaskRun is one attempt of one task of a run.
@@ -132,6 +337,32 @@ export type TaskRun = Message<"ajs.v1.TaskRun"> & {
    * @generated from field: google.protobuf.Struct outputs = 7;
    */
   outputs?: JsonObject | undefined;
+
+  /**
+   * The application error type of a failed attempt, e.g. "RateLimited".
+   *
+   * @generated from field: string error_type = 8;
+   */
+  errorType: string;
+
+  /**
+   * Token use and cost of the attempt (llm tasks), failed or not.
+   *
+   * @generated from field: ajs.v1.Usage usage = 9;
+   */
+  usage?: Usage | undefined;
+
+  /**
+   * The model and provider of the attempt's language model calls.
+   *
+   * @generated from field: string model = 10;
+   */
+  model: string;
+
+  /**
+   * @generated from field: string provider = 11;
+   */
+  provider: string;
 };
 
 /**
@@ -139,7 +370,7 @@ export type TaskRun = Message<"ajs.v1.TaskRun"> & {
  * Use `create(TaskRunSchema)` to create a new message.
  */
 export const TaskRunSchema: GenMessage<TaskRun> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 1);
+  messageDesc(file_ajs_v1_run, 7);
 
 /**
  * @generated from message ajs.v1.StartRunRequest
@@ -176,7 +407,7 @@ export type StartRunRequest = Message<"ajs.v1.StartRunRequest"> & {
  * Use `create(StartRunRequestSchema)` to create a new message.
  */
 export const StartRunRequestSchema: GenMessage<StartRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 2);
+  messageDesc(file_ajs_v1_run, 8);
 
 /**
  * @generated from message ajs.v1.StartRunResponse
@@ -193,7 +424,7 @@ export type StartRunResponse = Message<"ajs.v1.StartRunResponse"> & {
  * Use `create(StartRunResponseSchema)` to create a new message.
  */
 export const StartRunResponseSchema: GenMessage<StartRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 3);
+  messageDesc(file_ajs_v1_run, 9);
 
 /**
  * @generated from message ajs.v1.ListRunsRequest
@@ -252,7 +483,7 @@ export type ListRunsRequest = Message<"ajs.v1.ListRunsRequest"> & {
  * Use `create(ListRunsRequestSchema)` to create a new message.
  */
 export const ListRunsRequestSchema: GenMessage<ListRunsRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 4);
+  messageDesc(file_ajs_v1_run, 10);
 
 /**
  * @generated from message ajs.v1.ListRunsResponse
@@ -274,7 +505,7 @@ export type ListRunsResponse = Message<"ajs.v1.ListRunsResponse"> & {
  * Use `create(ListRunsResponseSchema)` to create a new message.
  */
 export const ListRunsResponseSchema: GenMessage<ListRunsResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 5);
+  messageDesc(file_ajs_v1_run, 11);
 
 /**
  * @generated from message ajs.v1.GetRunRequest
@@ -291,7 +522,7 @@ export type GetRunRequest = Message<"ajs.v1.GetRunRequest"> & {
  * Use `create(GetRunRequestSchema)` to create a new message.
  */
 export const GetRunRequestSchema: GenMessage<GetRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 6);
+  messageDesc(file_ajs_v1_run, 12);
 
 /**
  * @generated from message ajs.v1.GetRunResponse
@@ -306,6 +537,20 @@ export type GetRunResponse = Message<"ajs.v1.GetRunResponse"> & {
    * @generated from field: repeated ajs.v1.TaskRun task_runs = 2;
    */
   taskRuns: TaskRun[];
+
+  /**
+   * Totals over every task attempt, failed ones included.
+   *
+   * @generated from field: ajs.v1.Usage usage = 3;
+   */
+  usage?: Usage | undefined;
+
+  /**
+   * The run's approval steps, in the order they were requested.
+   *
+   * @generated from field: repeated ajs.v1.Approval approvals = 4;
+   */
+  approvals: Approval[];
 };
 
 /**
@@ -313,7 +558,7 @@ export type GetRunResponse = Message<"ajs.v1.GetRunResponse"> & {
  * Use `create(GetRunResponseSchema)` to create a new message.
  */
 export const GetRunResponseSchema: GenMessage<GetRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 7);
+  messageDesc(file_ajs_v1_run, 13);
 
 /**
  * @generated from message ajs.v1.CancelRunRequest
@@ -330,7 +575,7 @@ export type CancelRunRequest = Message<"ajs.v1.CancelRunRequest"> & {
  * Use `create(CancelRunRequestSchema)` to create a new message.
  */
 export const CancelRunRequestSchema: GenMessage<CancelRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 8);
+  messageDesc(file_ajs_v1_run, 14);
 
 /**
  * @generated from message ajs.v1.CancelRunResponse
@@ -347,7 +592,7 @@ export type CancelRunResponse = Message<"ajs.v1.CancelRunResponse"> & {
  * Use `create(CancelRunResponseSchema)` to create a new message.
  */
 export const CancelRunResponseSchema: GenMessage<CancelRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 9);
+  messageDesc(file_ajs_v1_run, 15);
 
 /**
  * LogLine is one log line of a task attempt.
@@ -385,7 +630,7 @@ export type LogLine = Message<"ajs.v1.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 10);
+  messageDesc(file_ajs_v1_run, 16);
 
 /**
  * TaskLog is a stored log line with the task attempt it belongs to.
@@ -429,7 +674,7 @@ export type TaskLog = Message<"ajs.v1.TaskLog"> & {
  * Use `create(TaskLogSchema)` to create a new message.
  */
 export const TaskLogSchema: GenMessage<TaskLog> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 11);
+  messageDesc(file_ajs_v1_run, 17);
 
 /**
  * @generated from message ajs.v1.ListTaskLogsRequest
@@ -479,7 +724,7 @@ export type ListTaskLogsRequest = Message<"ajs.v1.ListTaskLogsRequest"> & {
  * Use `create(ListTaskLogsRequestSchema)` to create a new message.
  */
 export const ListTaskLogsRequestSchema: GenMessage<ListTaskLogsRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 12);
+  messageDesc(file_ajs_v1_run, 18);
 
 /**
  * @generated from message ajs.v1.ListTaskLogsResponse
@@ -503,7 +748,54 @@ export type ListTaskLogsResponse = Message<"ajs.v1.ListTaskLogsResponse"> & {
  * Use `create(ListTaskLogsResponseSchema)` to create a new message.
  */
 export const ListTaskLogsResponseSchema: GenMessage<ListTaskLogsResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 13);
+  messageDesc(file_ajs_v1_run, 19);
+
+/**
+ * ApprovalStatus is the state of an approval step.
+ *
+ * @generated from enum ajs.v1.ApprovalStatus
+ */
+export enum ApprovalStatus {
+  /**
+   * @generated from enum value: APPROVAL_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: APPROVAL_STATUS_WAITING = 1;
+   */
+  WAITING = 1,
+
+  /**
+   * @generated from enum value: APPROVAL_STATUS_APPROVED = 2;
+   */
+  APPROVED = 2,
+
+  /**
+   * @generated from enum value: APPROVAL_STATUS_REJECTED = 3;
+   */
+  REJECTED = 3,
+
+  /**
+   * No decision before the approval's timeout; its default outcome applied.
+   *
+   * @generated from enum value: APPROVAL_STATUS_TIMED_OUT = 4;
+   */
+  TIMED_OUT = 4,
+
+  /**
+   * The run was cancelled or timed out while waiting.
+   *
+   * @generated from enum value: APPROVAL_STATUS_CANCELLED = 5;
+   */
+  CANCELLED = 5,
+}
+
+/**
+ * Describes the enum ajs.v1.ApprovalStatus.
+ */
+export const ApprovalStatusSchema: GenEnum<ApprovalStatus> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 0);
 
 /**
  * RunStatus is the status of a run in the index.
@@ -555,7 +847,7 @@ export enum RunStatus {
  * Describes the enum ajs.v1.RunStatus.
  */
 export const RunStatusSchema: GenEnum<RunStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 0);
+  enumDesc(file_ajs_v1_run, 1);
 
 /**
  * RunTrigger says what started a run.
@@ -608,7 +900,7 @@ export enum RunTrigger {
  * Describes the enum ajs.v1.RunTrigger.
  */
 export const RunTriggerSchema: GenEnum<RunTrigger> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 1);
+  enumDesc(file_ajs_v1_run, 2);
 
 /**
  * TaskRunStatus is the status of one task attempt.
@@ -650,13 +942,20 @@ export enum TaskRunStatus {
    * @generated from enum value: TASK_RUN_STATUS_SKIPPED = 6;
    */
   SKIPPED = 6,
+
+  /**
+   * An approval task waiting for a decision.
+   *
+   * @generated from enum value: TASK_RUN_STATUS_WAITING = 7;
+   */
+  WAITING = 7,
 }
 
 /**
  * Describes the enum ajs.v1.TaskRunStatus.
  */
 export const TaskRunStatusSchema: GenEnum<TaskRunStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 2);
+  enumDesc(file_ajs_v1_run, 3);
 
 /**
  * LogLevel is the severity of a log line.
@@ -694,7 +993,7 @@ export enum LogLevel {
  * Describes the enum ajs.v1.LogLevel.
  */
 export const LogLevelSchema: GenEnum<LogLevel> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 3);
+  enumDesc(file_ajs_v1_run, 4);
 
 /**
  * RunService starts, lists, describes and cancels runs. Every call works in
@@ -754,6 +1053,29 @@ export const RunService: GenService<{
     methodKind: "unary";
     input: typeof ListTaskLogsRequestSchema;
     output: typeof ListTaskLogsResponseSchema;
+  },
+  /**
+   * Approve submits an approval for a waiting approval task. Requires scope
+   * approve. The run's workflow decides: the first decision for a waiting
+   * approval wins, so read the outcome from GetRun.
+   *
+   * @generated from rpc ajs.v1.RunService.Approve
+   */
+  approve: {
+    methodKind: "unary";
+    input: typeof ApproveRequestSchema;
+    output: typeof ApproveResponseSchema;
+  },
+  /**
+   * Reject submits a rejection for a waiting approval task. Requires scope
+   * approve. As for Approve, the outcome is read from GetRun.
+   *
+   * @generated from rpc ajs.v1.RunService.Reject
+   */
+  reject: {
+    methodKind: "unary";
+    input: typeof RejectRequestSchema;
+    output: typeof RejectResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_run, 0);

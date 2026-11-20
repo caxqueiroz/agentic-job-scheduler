@@ -482,20 +482,35 @@ def tool_task(
     )
 
 
-def approval(task_id: str, *, message: str, wait: DurationLike | None = None) -> Task:
+def approval(
+    task_id: str,
+    *,
+    message: str,
+    wait: DurationLike | None = None,
+    on_timeout: Literal["approve", "reject"] | None = None,
+) -> Task:
     """Declare a human approval step.
 
-    The run waits up to ``wait`` for a decision. The task's outputs are
-    ``approved`` (boolean) and ``comment`` (string); branch on them with
+    The run waits for a decision (``RunService.Approve`` or ``Reject``, which
+    need the ``approve`` scope), up to ``wait`` when given. Without a decision
+    by then the outcome is ``on_timeout``: ``"reject"`` (the default) or
+    ``"approve"``. The task's outputs are ``approved`` (boolean),
+    ``comment`` (string), ``decided_by`` (the deciding token's name, or
+    ``"timeout"``) and ``decided_at``; branch on them with
     ``node.when("approved", is_true=True)``. Arguments passed to it in the
     job body are shown to the approver.
     """
+    config: dict[str, object] = {"message": message}
+    if on_timeout is not None:
+        if on_timeout not in ("approve", "reject"):
+            raise SpecError([f"approval {task_id!r}: on_timeout must be 'approve' or 'reject'"])
+        config["on_timeout"] = on_timeout
     return Task(
         None,
         task_id=task_id,
         kind="approval",
         approval_wait=wait,
-        config={"message": message},
+        config=config,
     )
 
 

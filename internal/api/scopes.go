@@ -23,6 +23,8 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.RunServiceGetRunProcedure:       auth.ScopeRead,
 	ajsv1connect.RunServiceCancelRunProcedure:    auth.ScopeRun,
 	ajsv1connect.RunServiceListTaskLogsProcedure: auth.ScopeRead,
+	ajsv1connect.RunServiceApproveProcedure:      auth.ScopeApprove,
+	ajsv1connect.RunServiceRejectProcedure:       auth.ScopeApprove,
 
 	ajsv1connect.WorkerServiceGetTaskQueueProcedure:   auth.ScopeRun,
 	ajsv1connect.WorkerServiceAppendTaskLogsProcedure: auth.ScopeRun,
