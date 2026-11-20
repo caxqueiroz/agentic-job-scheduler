@@ -116,6 +116,7 @@ services:
     environment:
       <<: *go-env
       PORT: "8082"
+      AJS_API_URL: http://api:8080
     ports:
       - "127.0.0.1:8082:8082"
 
