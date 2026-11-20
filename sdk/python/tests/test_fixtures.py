@@ -3,10 +3,10 @@
 import json
 from typing import Any
 
+import gen_fixtures
 import pytest
 
 import ajs
-import gen_fixtures
 from ajs.normalize import normalize_spec
 
 SPEC_FIXTURES = sorted(

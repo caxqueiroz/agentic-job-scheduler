@@ -20,7 +20,7 @@ from ajs.errors import SpecError
 #: Largest integer every JSON implementation reads back exactly (2**53).
 MAX_SAFE_INTEGER = 2**53
 
-type JSONValue = None | bool | int | float | str | Sequence[JSONValue] | Mapping[str, JSONValue]
+type JSONValue = bool | int | float | str | Sequence[JSONValue] | Mapping[str, JSONValue] | None
 
 
 def canonicalize(value: JSONValue) -> str:

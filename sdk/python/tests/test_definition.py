@@ -101,8 +101,17 @@ def test_decorators_work_with_and_without_arguments() -> None:
         (lambda: a() << [b(), c()], [("b", "a"), ("c", "a")]),
         (lambda: (a(), b()) >> c(), [("a", "c"), ("b", "c")]),
     ],
-    ids=["rshift", "lshift", "chain", "lshift chain", "to list", "from list", "list lshift",
-         "lshift list", "from tuple"],
+    ids=[
+        "rshift",
+        "lshift",
+        "chain",
+        "lshift chain",
+        "to list",
+        "from list",
+        "list lshift",
+        "lshift list",
+        "from tuple",
+    ],
 )
 def test_dependency_operators(body: Callable[[], object], expected: list[tuple[str, str]]) -> None:
     assert edges(build(body)) == expected
