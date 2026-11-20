@@ -395,6 +395,36 @@ SETTINGS_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] =
         "non_retryable_errors must be a list of error type names",
     ),
     (
+        "non_retryable_errors as None",
+        with_settings(retries=ajs.RetryPolicy(non_retryable_errors=None)),
+        {},
+        "non_retryable_errors must be a list of error type names",
+    ),
+    (
+        "non_retryable_errors as a number",
+        with_settings(retries=ajs.RetryPolicy(non_retryable_errors=5)),
+        {},
+        "non_retryable_errors must be a list of error type names",
+    ),
+    (
+        "non_retryable_errors as a set",
+        with_settings(retries=ajs.RetryPolicy(non_retryable_errors={"ValueError"})),
+        {},
+        "non_retryable_errors must be a list of error type names",
+    ),
+    (
+        "non_retryable_errors with an empty name",
+        with_settings(retries=ajs.RetryPolicy(non_retryable_errors=["ValueError", ""])),
+        {},
+        "non_retryable_errors must be a list of error type names",
+    ),
+    (
+        "non_retryable_errors with a non-string",
+        with_settings(retries=ajs.RetryPolicy(non_retryable_errors=["ValueError", 3])),
+        {},
+        "non_retryable_errors must be a list of error type names",
+    ),
+    (
         "approval with retries",
         lambda: ajs.Task(None, task_id="review", kind="approval", retries=2)(),
         {},

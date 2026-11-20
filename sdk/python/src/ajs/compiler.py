@@ -350,8 +350,8 @@ def _retry(task: Task, mode: str | None, where: str, problems: _Problems) -> JSO
             )
         else:
             out["backoffCoefficient"] = float(backoff)
-    errors = policy.non_retryable_errors
-    if isinstance(errors, str) or not all(isinstance(e, str) and e for e in errors):
+    errors: object = policy.non_retryable_errors
+    if not isinstance(errors, list | tuple) or not all(isinstance(e, str) and e for e in errors):
         problems.add(where, "non_retryable_errors must be a list of error type names")
     elif errors:
         out["nonRetryableErrors"] = sorted(set(errors))
