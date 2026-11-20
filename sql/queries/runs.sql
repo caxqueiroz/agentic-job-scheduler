@@ -101,16 +101,68 @@ WHERE namespace_id = @namespace_id AND id = @id
 
 -- name: UpsertTaskRun :exec
 -- Records one task attempt. Repeating a write is harmless, and a terminal
--- attempt status is never replaced.
-INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs)
+-- attempt status is never replaced. Usage is set, never added to, so a
+-- repeated write cannot count tokens or cost twice.
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs,
+                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls)
 SELECT r.namespace_id, r.id, @task_id, @attempt, @status, sqlc.narg(started_at)::timestamptz,
-       sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text, sqlc.narg(outputs)::jsonb
+       sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text, sqlc.narg(outputs)::jsonb,
+       sqlc.narg(error_type)::text, @input_tokens::bigint, @output_tokens::bigint,
+       sqlc.narg(cost_pusd)::bigint, @cost_complete::boolean, sqlc.narg(model)::text,
+       sqlc.narg(provider)::text, sqlc.narg(llm_calls)::jsonb
 FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
     error = COALESCE(EXCLUDED.error, task_runs.error),
-    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs)
+    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs),
+    error_type = COALESCE(EXCLUDED.error_type, task_runs.error_type),
+    input_tokens = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.input_tokens ELSE EXCLUDED.input_tokens END,
+    output_tokens = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.output_tokens ELSE EXCLUDED.output_tokens END,
+    cost_pusd = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.cost_pusd ELSE EXCLUDED.cost_pusd END,
+    cost_complete = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.cost_complete ELSE EXCLUDED.cost_complete END,
+    model = COALESCE(EXCLUDED.model, task_runs.model),
+    provider = COALESCE(EXCLUDED.provider, task_runs.provider),
+    llm_calls = COALESCE(EXCLUDED.llm_calls, task_runs.llm_calls)
 WHERE task_runs.namespace_id = EXCLUDED.namespace_id
-  AND task_runs.status IN ('pending', 'running');
+  AND task_runs.status IN ('pending', 'running', 'waiting');
+
+-- name: GetRunUsage :one
+-- Token and cost totals of a run over every attempt, failed ones included.
+-- cost_complete is false when any attempt had a call without a price;
+-- total_cost_pusd then covers only the priced calls.
+SELECT COALESCE(SUM(input_tokens), 0)::bigint AS total_input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS total_output_tokens,
+       COALESCE(SUM(cost_pusd), 0)::bigint AS total_cost_pusd,
+       COALESCE(bool_and(cost_complete), true)::boolean AS cost_complete
+FROM task_runs
+WHERE namespace_id = @namespace_id AND run_id = @run_id;
+
+-- name: UpsertApproval :exec
+-- Records an approval step. Only a waiting approval changes, so the first
+-- outcome the workflow recorded is kept and repeated writes are harmless.
+INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at,
+                       decided_by_token_id, decided_by_name, decided_at, comment, request_id)
+SELECT r.namespace_id, r.id, @task_id, @message, @status, @on_timeout, sqlc.narg(expires_at)::timestamptz,
+       @requested_at, sqlc.narg(decided_by_token_id)::uuid, sqlc.narg(decided_by_name)::text,
+       sqlc.narg(decided_at)::timestamptz, sqlc.narg(comment)::text, sqlc.narg(request_id)::text
+FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
+ON CONFLICT (run_id, task_id) DO UPDATE SET
+    status = EXCLUDED.status,
+    decided_by_token_id = EXCLUDED.decided_by_token_id,
+    decided_by_name = EXCLUDED.decided_by_name,
+    decided_at = EXCLUDED.decided_at,
+    comment = EXCLUDED.comment,
+    request_id = EXCLUDED.request_id
+WHERE approvals.namespace_id = EXCLUDED.namespace_id
+  AND approvals.status = 'waiting';
+
+-- name: GetApproval :one
+SELECT * FROM approvals
+WHERE namespace_id = @namespace_id AND run_id = @run_id AND task_id = @task_id;
+
+-- name: ListApprovals :many
+SELECT * FROM approvals
+WHERE namespace_id = @namespace_id AND run_id = @run_id
+ORDER BY requested_at, task_id;

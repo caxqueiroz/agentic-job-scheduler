@@ -73,6 +73,38 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 	return items, nil
 }
 
+const getApproval = `-- name: GetApproval :one
+SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id FROM approvals
+WHERE namespace_id = $1 AND run_id = $2 AND task_id = $3
+`
+
+type GetApprovalParams struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+	TaskID      string
+}
+
+func (q *Queries) GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error) {
+	row := q.db.QueryRow(ctx, getApproval, arg.NamespaceID, arg.RunID, arg.TaskID)
+	var i Approval
+	err := row.Scan(
+		&i.NamespaceID,
+		&i.RunID,
+		&i.TaskID,
+		&i.Message,
+		&i.Status,
+		&i.OnTimeout,
+		&i.ExpiresAt,
+		&i.RequestedAt,
+		&i.DecidedByTokenID,
+		&i.DecidedByName,
+		&i.DecidedAt,
+		&i.Comment,
+		&i.RequestID,
+	)
+	return i, err
+}
+
 const getRun = `-- name: GetRun :one
 SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, j.name AS job_name, v.version AS job_version
 FROM runs r
@@ -133,6 +165,42 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 	return i, err
 }
 
+const getRunUsage = `-- name: GetRunUsage :one
+SELECT COALESCE(SUM(input_tokens), 0)::bigint AS total_input_tokens,
+       COALESCE(SUM(output_tokens), 0)::bigint AS total_output_tokens,
+       COALESCE(SUM(cost_pusd), 0)::bigint AS total_cost_pusd,
+       COALESCE(bool_and(cost_complete), true)::boolean AS cost_complete
+FROM task_runs
+WHERE namespace_id = $1 AND run_id = $2
+`
+
+type GetRunUsageParams struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+}
+
+type GetRunUsageRow struct {
+	TotalInputTokens  int64
+	TotalOutputTokens int64
+	TotalCostPusd     int64
+	CostComplete      bool
+}
+
+// Token and cost totals of a run over every attempt, failed ones included.
+// cost_complete is false when any attempt had a call without a price;
+// total_cost_pusd then covers only the priced calls.
+func (q *Queries) GetRunUsage(ctx context.Context, arg GetRunUsageParams) (GetRunUsageRow, error) {
+	row := q.db.QueryRow(ctx, getRunUsage, arg.NamespaceID, arg.RunID)
+	var i GetRunUsageRow
+	err := row.Scan(
+		&i.TotalInputTokens,
+		&i.TotalOutputTokens,
+		&i.TotalCostPusd,
+		&i.CostComplete,
+	)
+	return i, err
+}
+
 const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id)
 VALUES ($1, $2, $3, $4, $5, $6)
@@ -177,6 +245,51 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		&i.Error,
 	)
 	return i, err
+}
+
+const listApprovals = `-- name: ListApprovals :many
+SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id FROM approvals
+WHERE namespace_id = $1 AND run_id = $2
+ORDER BY requested_at, task_id
+`
+
+type ListApprovalsParams struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+}
+
+func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error) {
+	rows, err := q.db.Query(ctx, listApprovals, arg.NamespaceID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Approval{}
+	for rows.Next() {
+		var i Approval
+		if err := rows.Scan(
+			&i.NamespaceID,
+			&i.RunID,
+			&i.TaskID,
+			&i.Message,
+			&i.Status,
+			&i.OnTimeout,
+			&i.ExpiresAt,
+			&i.RequestedAt,
+			&i.DecidedByTokenID,
+			&i.DecidedByName,
+			&i.DecidedAt,
+			&i.Comment,
+			&i.RequestID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRuns = `-- name: ListRuns :many
@@ -277,7 +390,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 }
 
 const listTaskRuns = `-- name: ListTaskRuns :many
-SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at, outputs FROM task_runs
+SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at, outputs, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls, error_type FROM task_runs
 WHERE namespace_id = $1 AND run_id = $2
 ORDER BY created_at, task_id, attempt
 `
@@ -308,6 +421,14 @@ func (q *Queries) ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]T
 			&i.Error,
 			&i.CreatedAt,
 			&i.Outputs,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CostPusd,
+			&i.CostComplete,
+			&i.Model,
+			&i.Provider,
+			&i.LlmCalls,
+			&i.ErrorType,
 		); err != nil {
 			return nil, err
 		}
@@ -480,35 +601,111 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 	return status, err
 }
 
+const upsertApproval = `-- name: UpsertApproval :exec
+INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at,
+                       decided_by_token_id, decided_by_name, decided_at, comment, request_id)
+SELECT r.namespace_id, r.id, $1, $2, $3, $4, $5::timestamptz,
+       $6, $7::uuid, $8::text,
+       $9::timestamptz, $10::text, $11::text
+FROM runs r WHERE r.namespace_id = $12 AND r.id = $13
+ON CONFLICT (run_id, task_id) DO UPDATE SET
+    status = EXCLUDED.status,
+    decided_by_token_id = EXCLUDED.decided_by_token_id,
+    decided_by_name = EXCLUDED.decided_by_name,
+    decided_at = EXCLUDED.decided_at,
+    comment = EXCLUDED.comment,
+    request_id = EXCLUDED.request_id
+WHERE approvals.namespace_id = EXCLUDED.namespace_id
+  AND approvals.status = 'waiting'
+`
+
+type UpsertApprovalParams struct {
+	TaskID           string
+	Message          string
+	Status           string
+	OnTimeout        string
+	ExpiresAt        pgtype.Timestamptz
+	RequestedAt      time.Time
+	DecidedByTokenID *uuid.UUID
+	DecidedByName    pgtype.Text
+	DecidedAt        pgtype.Timestamptz
+	Comment          pgtype.Text
+	RequestID        pgtype.Text
+	NamespaceID      uuid.UUID
+	RunID            uuid.UUID
+}
+
+// Records an approval step. Only a waiting approval changes, so the first
+// outcome the workflow recorded is kept and repeated writes are harmless.
+func (q *Queries) UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error {
+	_, err := q.db.Exec(ctx, upsertApproval,
+		arg.TaskID,
+		arg.Message,
+		arg.Status,
+		arg.OnTimeout,
+		arg.ExpiresAt,
+		arg.RequestedAt,
+		arg.DecidedByTokenID,
+		arg.DecidedByName,
+		arg.DecidedAt,
+		arg.Comment,
+		arg.RequestID,
+		arg.NamespaceID,
+		arg.RunID,
+	)
+	return err
+}
+
 const upsertTaskRun = `-- name: UpsertTaskRun :exec
-INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs)
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs,
+                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls)
 SELECT r.namespace_id, r.id, $1, $2, $3, $4::timestamptz,
-       $5::timestamptz, $6::text, $7::jsonb
-FROM runs r WHERE r.namespace_id = $8 AND r.id = $9
+       $5::timestamptz, $6::text, $7::jsonb,
+       $8::text, $9::bigint, $10::bigint,
+       $11::bigint, $12::boolean, $13::text,
+       $14::text, $15::jsonb
+FROM runs r WHERE r.namespace_id = $16 AND r.id = $17
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
     error = COALESCE(EXCLUDED.error, task_runs.error),
-    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs)
+    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs),
+    error_type = COALESCE(EXCLUDED.error_type, task_runs.error_type),
+    input_tokens = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.input_tokens ELSE EXCLUDED.input_tokens END,
+    output_tokens = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.output_tokens ELSE EXCLUDED.output_tokens END,
+    cost_pusd = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.cost_pusd ELSE EXCLUDED.cost_pusd END,
+    cost_complete = CASE WHEN EXCLUDED.llm_calls IS NULL THEN task_runs.cost_complete ELSE EXCLUDED.cost_complete END,
+    model = COALESCE(EXCLUDED.model, task_runs.model),
+    provider = COALESCE(EXCLUDED.provider, task_runs.provider),
+    llm_calls = COALESCE(EXCLUDED.llm_calls, task_runs.llm_calls)
 WHERE task_runs.namespace_id = EXCLUDED.namespace_id
-  AND task_runs.status IN ('pending', 'running')
+  AND task_runs.status IN ('pending', 'running', 'waiting')
 `
 
 type UpsertTaskRunParams struct {
-	TaskID      string
-	Attempt     int32
-	Status      string
-	StartedAt   pgtype.Timestamptz
-	FinishedAt  pgtype.Timestamptz
-	Error       pgtype.Text
-	Outputs     []byte
-	NamespaceID uuid.UUID
-	RunID       uuid.UUID
+	TaskID       string
+	Attempt      int32
+	Status       string
+	StartedAt    pgtype.Timestamptz
+	FinishedAt   pgtype.Timestamptz
+	Error        pgtype.Text
+	Outputs      []byte
+	ErrorType    pgtype.Text
+	InputTokens  int64
+	OutputTokens int64
+	CostPusd     pgtype.Int8
+	CostComplete bool
+	Model        pgtype.Text
+	Provider     pgtype.Text
+	LlmCalls     []byte
+	NamespaceID  uuid.UUID
+	RunID        uuid.UUID
 }
 
 // Records one task attempt. Repeating a write is harmless, and a terminal
-// attempt status is never replaced.
+// attempt status is never replaced. Usage is set, never added to, so a
+// repeated write cannot count tokens or cost twice.
 func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error {
 	_, err := q.db.Exec(ctx, upsertTaskRun,
 		arg.TaskID,
@@ -518,6 +715,14 @@ func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) er
 		arg.FinishedAt,
 		arg.Error,
 		arg.Outputs,
+		arg.ErrorType,
+		arg.InputTokens,
+		arg.OutputTokens,
+		arg.CostPusd,
+		arg.CostComplete,
+		arg.Model,
+		arg.Provider,
+		arg.LlmCalls,
 		arg.NamespaceID,
 		arg.RunID,
 	)
