@@ -26,6 +26,29 @@ func (q *Queries) EnsureJob(ctx context.Context, arg EnsureJobParams) error {
 	return err
 }
 
+const getJobByID = `-- name: GetJobByID :one
+SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND id = $2
+`
+
+type GetJobByIDParams struct {
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error) {
+	row := q.db.QueryRow(ctx, getJobByID, arg.NamespaceID, arg.ID)
+	var i Job
+	err := row.Scan(
+		&i.ID,
+		&i.NamespaceID,
+		&i.Name,
+		&i.LatestVersion,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getJobByName = `-- name: GetJobByName :one
 SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND name = $2
 `

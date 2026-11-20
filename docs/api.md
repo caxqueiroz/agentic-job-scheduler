@@ -7,7 +7,8 @@ SDK all use it.
 
 ## Authentication and scopes
 
-Every RPC needs a bearer token:
+Every RPC needs a bearer token, except webhook calls, which carry the
+webhook's own secret (see [Webhooks](#webhooks)):
 
 ```
 Authorization: Bearer ajs_...
@@ -20,10 +21,10 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs` |
-| `run` | `RunService.StartRun`, `RunService.CancelRun`, `WorkerService.*` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs`, `ScheduleService.GetSchedule` |
+| `run` | `RunService.StartRun`, `RunService.CancelRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | none yet (approval steps come with the agent task kinds) |
-| `admin` | `JobService.DeployJobVersion`, `TokenService.*`, and every other scope |
+| `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -72,7 +73,8 @@ input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on
 the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
-`ListRuns` filters by job, statuses and creation time, newest first.
+`ListRuns` filters by job, statuses, triggers and creation time, newest
+first.
 `GetRun` returns the run with its task attempts, and the outputs of each
 succeeded attempt. `CancelRun` asks Temporal to cancel the workflow.
 `ListTaskLogs` returns the log lines of a run's tasks in (task, fan-out item,
@@ -96,6 +98,17 @@ Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
   marked `cancelled` by the reconciler after a grace period.
 - The API never overwrites `succeeded`, `failed` or `cancelled`.
 
+Every run records its trigger: `manual`, `schedule`, `webhook`, `agent` or
+`api`. A `StartRun` caller says which of `MANUAL` (the UI and CLI), `AGENT`
+(the MCP server) or `API` (the default) it is; `SCHEDULE` and `WEBHOOK` are
+refused there, because only the server starts those runs. The trigger a
+caller declares is not checked: tokens do not say whether they belong to a
+person, a program or an agent.
+
+**ScheduleService.** See [Schedules](#schedules).
+
+**WebhookService** (admin). See [Webhooks](#webhooks).
+
 **WorkerService** (scope `run`), called by Python task workers.
 `GetTaskQueue` returns the Temporal task queue of a job in the caller's
 namespace (`ajs.<namespace id>.<job name>`, or `AJS_TASK_QUEUE_OVERRIDE`); the
@@ -111,6 +124,76 @@ in the caller's namespace.
 
 Lists take `page_size` (default 50, at most 500) and return a
 `next_page_token`.
+
+## Schedules
+
+A job spec may have a `schedule`: a five-field cron expression, an IANA time
+zone (default `UTC`) and an overlap policy. Deploying a version with a
+schedule creates or updates the job's Temporal Schedule
+(`ajs-<namespace id>-<job id>`), which then starts the version just deployed.
+Deploying a version without a schedule removes it. The deploy response
+includes the schedule.
+
+- Overlap policies say what happens when a run is due while an earlier
+  scheduled run is still running: `skip` it (the default), start it when the
+  running one ends (`buffer_one`, at most one waiting), or start it at once
+  (`allow_all`).
+- Scheduled runs start with empty inputs, so deploying a scheduled job whose
+  input schema rejects `{}` fails with `invalid_argument`, as do an invalid
+  cron expression, time zone or overlap policy.
+- `PauseSchedule` (with an optional note) and `ResumeSchedule` need scope
+  `run`. A paused schedule stays paused across deploys until it is resumed.
+- A scheduled run is recorded by its own workflow when it starts, already
+  `running`, with trigger `schedule` and the workflow ID Temporal gave it
+  (`<schedule id>-<time>`). The API's reconciler never starts it.
+
+How changes reach Temporal: deploys, pauses and resumes only change the
+job's row in `job_schedules` and bump its generation. The API then applies the
+row to Temporal while holding the row's lock and marks that generation
+synced. Syncs of one job never overlap, even across API replicas, and a
+write waits for a sync in progress, so the newest row is always the last state
+written to Temporal. Temporal calls in a sync time out after 10 seconds, so a
+deploy or pause may wait that long while Temporal is slow. If Temporal is
+down, the deploy or pause still succeeds and the schedule shows
+`sync_pending`; the reconciler (`AJS_RECONCILE_INTERVAL`) applies it later.
+For an hour after a delete, the reconciler also checks that Temporal has no
+schedule for the job, in case a create whose outcome was unknown landed late.
+Each pass handles up to 100 schedules per namespace; unsynced schedules that
+keep failing and tombstones checked most recently go last, so every one gets
+its turn.
+
+## Webhooks
+
+`WebhookService.CreateWebhook` gives a job a webhook URL path and a secret.
+The secret is shown once and only its SHA-256 is stored. Creating a webhook
+again rotates it: the old one stops working. `GetWebhook` shows it (never the
+secret), `DeleteWebhook` revokes it.
+
+A sender starts a run by posting a JSON object to the path with the secret
+in a header:
+
+```bash
+curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
+  -H "Content-Type: application/json" \
+  -H "Ajs-Webhook-Secret: ajsw_..." \
+  -d '{"topic": "weather"}'
+# {"runId": "..."}
+```
+
+- The body becomes the run's inputs and is validated against the input
+  schema of the job's latest version (`400 invalid_argument`, naming the
+  failed location and keyword). Bodies are at most 1 MiB. The content type
+  must be `application/json`.
+- The namespace name and webhook ID in the path are looked up together, so
+  a webhook is never found under another namespace. An unknown namespace or
+  webhook, a revoked webhook and a missing or wrong secret all get the same
+  `401 unauthenticated` answer, before the body is read.
+- The path is an alias of the Connect RPC `WebhookIngestService.Deliver`,
+  which can also be called directly with the namespace and webhook ID in the
+  `Ajs-Webhook-Namespace` and `Ajs-Webhook-Id` headers. On the alias, the
+  path always wins over those headers. Errors are Connect JSON errors.
+- Runs started this way record trigger `webhook`. Neither the body nor the
+  secret is logged.
 
 ## Configuration
 
@@ -145,3 +228,8 @@ Database tests start `postgres:17-alpine` in Docker on a Docker-picked port
 (`internal/testdb`). They skip when Docker is not available, unless
 `AJS_REQUIRE_DOCKER=1`, which CI sets. `AJS_TEST_DATABASE_URL` points them at
 an existing server instead.
+
+Schedule tests in `internal/schedules` and `internal/api` also use a Temporal
+dev server (`internal/testtemporal`, the same pinned CLI as the orchestrator
+tests, with the same `AJS_TEMPORAL`, `AJS_REQUIRE_TEMPORAL` and
+`AJS_TEMPORAL_CLI` settings).

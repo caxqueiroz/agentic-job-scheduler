@@ -243,8 +243,10 @@ func (x *DeployJobVersionRequest) GetCodeRef() string {
 }
 
 type DeployJobVersionResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Version       *JobVersion            `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Version *JobVersion            `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"`
+	// The job's schedule after this deploy. Unset when the version has none.
+	Schedule      *JobSchedule `protobuf:"bytes,2,opt,name=schedule,proto3" json:"schedule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -282,6 +284,13 @@ func (*DeployJobVersionResponse) Descriptor() ([]byte, []int) {
 func (x *DeployJobVersionResponse) GetVersion() *JobVersion {
 	if x != nil {
 		return x.Version
+	}
+	return nil
+}
+
+func (x *DeployJobVersionResponse) GetSchedule() *JobSchedule {
+	if x != nil {
+		return x.Schedule
 	}
 	return nil
 }
@@ -693,7 +702,7 @@ var File_ajs_v1_job_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_job_proto_rawDesc = "" +
 	"\n" +
-	"\x10ajs/v1/job.proto\x12\x06ajs.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb6\x01\n" +
+	"\x10ajs/v1/job.proto\x12\x06ajs.v1\x1a\x15ajs/v1/schedule.proto\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xb6\x01\n" +
 	"\x03Job\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
 	"\x0elatest_version\x18\x02 \x01(\x05R\rlatestVersion\x129\n" +
@@ -714,9 +723,10 @@ const file_ajs_v1_job_proto_rawDesc = "" +
 	"\x17DeployJobVersionRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12+\n" +
 	"\x04spec\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x04spec\x12\x19\n" +
-	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\"H\n" +
+	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\"y\n" +
 	"\x18DeployJobVersionResponse\x12,\n" +
-	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion\"M\n" +
+	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion\x12/\n" +
+	"\bschedule\x18\x02 \x01(\v2\x13.ajs.v1.JobScheduleR\bschedule\"M\n" +
 	"\x0fListJobsRequest\x12\x1b\n" +
 	"\tpage_size\x18\x01 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
@@ -777,6 +787,7 @@ var file_ajs_v1_job_proto_goTypes = []any{
 	(*GetJobVersionResponse)(nil),    // 11: ajs.v1.GetJobVersionResponse
 	(*timestamppb.Timestamp)(nil),    // 12: google.protobuf.Timestamp
 	(*structpb.Struct)(nil),          // 13: google.protobuf.Struct
+	(*JobSchedule)(nil),              // 14: ajs.v1.JobSchedule
 }
 var file_ajs_v1_job_proto_depIdxs = []int32{
 	12, // 0: ajs.v1.Job.created_at:type_name -> google.protobuf.Timestamp
@@ -785,25 +796,26 @@ var file_ajs_v1_job_proto_depIdxs = []int32{
 	12, // 3: ajs.v1.JobVersion.created_at:type_name -> google.protobuf.Timestamp
 	13, // 4: ajs.v1.DeployJobVersionRequest.spec:type_name -> google.protobuf.Struct
 	1,  // 5: ajs.v1.DeployJobVersionResponse.version:type_name -> ajs.v1.JobVersion
-	0,  // 6: ajs.v1.ListJobsResponse.jobs:type_name -> ajs.v1.Job
-	0,  // 7: ajs.v1.GetJobResponse.job:type_name -> ajs.v1.Job
-	1,  // 8: ajs.v1.ListJobVersionsResponse.versions:type_name -> ajs.v1.JobVersion
-	1,  // 9: ajs.v1.GetJobVersionResponse.version:type_name -> ajs.v1.JobVersion
-	2,  // 10: ajs.v1.JobService.DeployJobVersion:input_type -> ajs.v1.DeployJobVersionRequest
-	4,  // 11: ajs.v1.JobService.ListJobs:input_type -> ajs.v1.ListJobsRequest
-	6,  // 12: ajs.v1.JobService.GetJob:input_type -> ajs.v1.GetJobRequest
-	8,  // 13: ajs.v1.JobService.ListJobVersions:input_type -> ajs.v1.ListJobVersionsRequest
-	10, // 14: ajs.v1.JobService.GetJobVersion:input_type -> ajs.v1.GetJobVersionRequest
-	3,  // 15: ajs.v1.JobService.DeployJobVersion:output_type -> ajs.v1.DeployJobVersionResponse
-	5,  // 16: ajs.v1.JobService.ListJobs:output_type -> ajs.v1.ListJobsResponse
-	7,  // 17: ajs.v1.JobService.GetJob:output_type -> ajs.v1.GetJobResponse
-	9,  // 18: ajs.v1.JobService.ListJobVersions:output_type -> ajs.v1.ListJobVersionsResponse
-	11, // 19: ajs.v1.JobService.GetJobVersion:output_type -> ajs.v1.GetJobVersionResponse
-	15, // [15:20] is the sub-list for method output_type
-	10, // [10:15] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	14, // 6: ajs.v1.DeployJobVersionResponse.schedule:type_name -> ajs.v1.JobSchedule
+	0,  // 7: ajs.v1.ListJobsResponse.jobs:type_name -> ajs.v1.Job
+	0,  // 8: ajs.v1.GetJobResponse.job:type_name -> ajs.v1.Job
+	1,  // 9: ajs.v1.ListJobVersionsResponse.versions:type_name -> ajs.v1.JobVersion
+	1,  // 10: ajs.v1.GetJobVersionResponse.version:type_name -> ajs.v1.JobVersion
+	2,  // 11: ajs.v1.JobService.DeployJobVersion:input_type -> ajs.v1.DeployJobVersionRequest
+	4,  // 12: ajs.v1.JobService.ListJobs:input_type -> ajs.v1.ListJobsRequest
+	6,  // 13: ajs.v1.JobService.GetJob:input_type -> ajs.v1.GetJobRequest
+	8,  // 14: ajs.v1.JobService.ListJobVersions:input_type -> ajs.v1.ListJobVersionsRequest
+	10, // 15: ajs.v1.JobService.GetJobVersion:input_type -> ajs.v1.GetJobVersionRequest
+	3,  // 16: ajs.v1.JobService.DeployJobVersion:output_type -> ajs.v1.DeployJobVersionResponse
+	5,  // 17: ajs.v1.JobService.ListJobs:output_type -> ajs.v1.ListJobsResponse
+	7,  // 18: ajs.v1.JobService.GetJob:output_type -> ajs.v1.GetJobResponse
+	9,  // 19: ajs.v1.JobService.ListJobVersions:output_type -> ajs.v1.ListJobVersionsResponse
+	11, // 20: ajs.v1.JobService.GetJobVersion:output_type -> ajs.v1.GetJobVersionResponse
+	16, // [16:21] is the sub-list for method output_type
+	11, // [11:16] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_job_proto_init() }
@@ -811,6 +823,7 @@ func file_ajs_v1_job_proto_init() {
 	if File_ajs_v1_job_proto != nil {
 		return
 	}
+	file_ajs_v1_schedule_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

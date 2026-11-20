@@ -89,7 +89,7 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
 	q := db.New(pool)
-	acts := &Activities{Load: q, Index: q, Config: cfg.Activities}
+	acts := &Activities{Load: q, Index: q, Scheduled: q, Config: cfg.Activities}
 
 	var (
 		tc client.Client

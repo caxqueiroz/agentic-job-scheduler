@@ -1,0 +1,67 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "ajs/v1/jobspec.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// ScheduleService shows, pauses and resumes job schedules. A job's schedule
+// comes from the spec of its latest deployed version; deploying a version
+// without a schedule removes it. Every call works in the namespace of the
+// caller's token.
+service ScheduleService {
+  // GetSchedule returns a job's schedule. Requires scope read.
+  rpc GetSchedule(GetScheduleRequest) returns (GetScheduleResponse) {}
+  // PauseSchedule stops a schedule from starting runs. It stays paused
+  // across deploys until it is resumed. Requires scope run.
+  rpc PauseSchedule(PauseScheduleRequest) returns (PauseScheduleResponse) {}
+  // ResumeSchedule lets a paused schedule start runs again. Requires scope run.
+  rpc ResumeSchedule(ResumeScheduleRequest) returns (ResumeScheduleResponse) {}
+}
+
+// JobSchedule is the schedule of a job.
+message JobSchedule {
+  string job_name = 1;
+  // The version scheduled runs start.
+  int32 job_version = 2;
+  string cron = 3;
+  string timezone = 4;
+  // Never OVERLAP_POLICY_UNSPECIFIED: unset in the spec reads as skip.
+  OverlapPolicy overlap = 5;
+  bool paused = 6;
+  string pause_note = 7;
+  // True until the latest change is applied to Temporal. The API retries in
+  // the background.
+  bool sync_pending = 8;
+  // ID of the Temporal Schedule.
+  string temporal_schedule_id = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+message GetScheduleRequest {
+  string job_name = 1;
+}
+
+message GetScheduleResponse {
+  JobSchedule schedule = 1;
+}
+
+message PauseScheduleRequest {
+  string job_name = 1;
+  // Why it is paused, shown with the schedule. At most 1000 bytes.
+  string note = 2;
+}
+
+message PauseScheduleResponse {
+  JobSchedule schedule = 1;
+}
+
+message ResumeScheduleRequest {
+  string job_name = 1;
+}
+
+message ResumeScheduleResponse {
+  JobSchedule schedule = 1;
+}
