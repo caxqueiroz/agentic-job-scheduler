@@ -1,0 +1,120 @@
+package mcpserver
+
+import (
+	"strings"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+)
+
+// Job is a deployed job.
+type Job struct {
+	Name          string `json:"name" jsonschema:"job name; pass it to describe_job and start_run"`
+	LatestVersion int32  `json:"latest_version" jsonschema:"highest deployed version"`
+	CreatedAt     string `json:"created_at,omitempty" jsonschema:"RFC 3339 time"`
+	UpdatedAt     string `json:"updated_at,omitempty" jsonschema:"RFC 3339 time"`
+}
+
+// Run is one execution of a job version.
+type Run struct {
+	RunID             string         `json:"run_id" jsonschema:"run ID (UUID)"`
+	JobName           string         `json:"job_name"`
+	JobVersion        int32          `json:"job_version"`
+	Status            string         `json:"status" jsonschema:"pending, running, cancelling, succeeded, failed or cancelled"`
+	Inputs            map[string]any `json:"inputs,omitempty" jsonschema:"inputs the run was started with"`
+	CreatedAt         string         `json:"created_at,omitempty" jsonschema:"RFC 3339 time"`
+	StartedAt         string         `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
+	FinishedAt        string         `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
+	CancelRequestedAt string         `json:"cancel_requested_at,omitempty" jsonschema:"RFC 3339 time"`
+	Error             string         `json:"error,omitempty" jsonschema:"run-level error, if the run failed"`
+}
+
+// TaskRun is one attempt of one task.
+type TaskRun struct {
+	TaskID     string `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
+	Attempt    int32  `json:"attempt" jsonschema:"attempt number, from 1"`
+	Status     string `json:"status" jsonschema:"pending, running, succeeded, failed, cancelled or skipped"`
+	StartedAt  string `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
+	FinishedAt string `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
+	Error      string `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
+}
+
+// runStatuses maps tool status names to the API enum, in display order.
+var runStatuses = []struct {
+	name string
+	v    ajsv1.RunStatus
+}{
+	{"pending", ajsv1.RunStatus_RUN_STATUS_PENDING},
+	{"running", ajsv1.RunStatus_RUN_STATUS_RUNNING},
+	{"cancelling", ajsv1.RunStatus_RUN_STATUS_CANCELLING},
+	{"succeeded", ajsv1.RunStatus_RUN_STATUS_SUCCEEDED},
+	{"failed", ajsv1.RunStatus_RUN_STATUS_FAILED},
+	{"cancelled", ajsv1.RunStatus_RUN_STATUS_CANCELLED},
+}
+
+func runStatusNames() []any {
+	out := make([]any, 0, len(runStatuses))
+	for _, s := range runStatuses {
+		out = append(out, s.name)
+	}
+	return out
+}
+
+func parseRunStatus(name string) (ajsv1.RunStatus, bool) {
+	for _, s := range runStatuses {
+		if s.name == name {
+			return s.v, true
+		}
+	}
+	return 0, false
+}
+
+// enumName turns RUN_STATUS_FAILED into "failed".
+func enumName(full, prefix string) string {
+	return strings.ToLower(strings.TrimPrefix(full, prefix))
+}
+
+func ts(t *timestamppb.Timestamp) string {
+	if t == nil {
+		return ""
+	}
+	return t.AsTime().UTC().Format(time.RFC3339Nano)
+}
+
+func jobFromProto(j *ajsv1.Job) Job {
+	return Job{
+		Name: j.GetName(), LatestVersion: j.GetLatestVersion(),
+		CreatedAt: ts(j.GetCreatedAt()), UpdatedAt: ts(j.GetUpdatedAt()),
+	}
+}
+
+func runFromProto(r *ajsv1.Run) Run {
+	out := Run{
+		RunID: r.GetId(), JobName: r.GetJobName(), JobVersion: r.GetJobVersion(),
+		Status:    enumName(r.GetStatus().String(), "RUN_STATUS_"),
+		CreatedAt: ts(r.GetCreatedAt()), StartedAt: ts(r.GetStartedAt()), FinishedAt: ts(r.GetFinishedAt()),
+		CancelRequestedAt: ts(r.GetCancelRequestedAt()), Error: r.GetError(),
+	}
+	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
+		out.Inputs = in.AsMap()
+	}
+	return out
+}
+
+func taskRunFromProto(t *ajsv1.TaskRun) TaskRun {
+	return TaskRun{
+		TaskID: t.GetTaskId(), Attempt: t.GetAttempt(),
+		Status:    enumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
+		StartedAt: ts(t.GetStartedAt()), FinishedAt: ts(t.GetFinishedAt()), Error: t.GetError(),
+	}
+}
+
+func taskRunsFromProto(in []*ajsv1.TaskRun) []TaskRun {
+	out := make([]TaskRun, 0, len(in))
+	for _, t := range in {
+		out = append(out, taskRunFromProto(t))
+	}
+	return out
+}
