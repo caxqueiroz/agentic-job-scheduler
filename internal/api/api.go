@@ -34,6 +34,9 @@ type Deps struct {
 	// TaskQueueOverride, when set, is the task queue GetTaskQueue returns for
 	// every job (local development only; it must match the orchestrator's).
 	TaskQueueOverride string
+	// Summaries turns on language model summaries of failure explanations.
+	// The zero value leaves them off.
+	Summaries SummaryConfig
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -52,9 +55,12 @@ func Register(mux *http.ServeMux, d Deps) error {
 	if logs == nil {
 		logs = q
 	}
+	if d.Summaries.Enabled && d.Summaries.Summarizer == nil {
+		return errors.New("failure summaries are enabled without a summarizer")
+	}
 	h := &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
-		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules,
+		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries,
 	}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
@@ -97,6 +103,7 @@ type handlers struct {
 	logs      LogStore
 	// taskQueueOverride replaces every job's task queue when set.
 	taskQueueOverride string
+	summaries         SummaryConfig
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;
