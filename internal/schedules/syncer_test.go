@@ -28,7 +28,7 @@ type fakeScheduler struct {
 	applyErr  error
 	failIDs   map[string]bool // Apply and Exists of these schedules fail
 	block     chan struct{}   // when set, Apply waits for it to close
-	entered   chan struct{} // receives when a blocked Apply starts
+	entered   chan struct{}   // receives when a blocked Apply starts
 }
 
 func newFakeScheduler() *fakeScheduler {
