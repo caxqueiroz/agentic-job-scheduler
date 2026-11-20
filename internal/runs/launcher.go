@@ -63,6 +63,7 @@ type Launcher interface {
 	Start(ctx context.Context, p StartParams) (StartResult, error)
 	Describe(ctx context.Context, workflowID string) (WorkflowInfo, error)
 	Cancel(ctx context.Context, workflowID string) error
+	Signal(ctx context.Context, workflowID string, sig ApprovalSignal) error
 }
 
 // TemporalLauncher implements Launcher with the Temporal Go SDK.
