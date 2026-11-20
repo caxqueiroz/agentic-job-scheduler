@@ -7,8 +7,11 @@ import "google/protobuf/timestamp.proto";
 option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
 
 // TokenService manages API tokens in the caller's namespace. Every method
-// requires scope admin.
+// except WhoAmI requires scope admin.
 service TokenService {
+  // WhoAmI describes the caller's own token: its namespace and scopes. Any
+  // valid token may call it, whatever its scopes.
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {}
   // CreateToken mints a token in the caller's namespace. The secret is
   // returned once and cannot be read again.
   rpc CreateToken(CreateTokenRequest) returns (CreateTokenResponse) {}
@@ -66,4 +69,13 @@ message RevokeTokenRequest {
 
 message RevokeTokenResponse {
   Token token = 1;
+}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  // The caller's token. It never holds the secret.
+  Token token = 1;
+  // Namespace the token belongs to.
+  string namespace = 2;
 }

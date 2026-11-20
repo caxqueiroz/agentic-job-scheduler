@@ -101,6 +101,10 @@ var calls = map[string]call{
 		_, err := c.tokens.RevokeToken(ctx, connect.NewRequest(&ajsv1.RevokeTokenRequest{Id: uuid.NewString()}))
 		return err
 	},
+	"/ajs.v1.TokenService/WhoAmI": func(ctx context.Context, c clients) error {
+		_, err := c.tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		return err
+	},
 }
 
 // TestScopeEnforcement calls every procedure with no token, a malformed
@@ -130,7 +134,7 @@ func TestScopeEnforcement(t *testing.T) {
 			wantCode(t, c(ctx, h.clients(revoked)), connect.CodeUnauthenticated)
 			for _, s := range auth.AllScopes {
 				err := c(ctx, h.clients(byScope[s]))
-				allowed := s == need || s == auth.ScopeAdmin
+				allowed := s == need || s == auth.ScopeAdmin || need == auth.ScopeAuthenticated
 				code := connect.CodeOf(err)
 				denied := err != nil && (code == connect.CodePermissionDenied || code == connect.CodeUnauthenticated)
 				if allowed && denied {

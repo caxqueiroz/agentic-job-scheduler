@@ -102,3 +102,16 @@ func (s *TokenServer) RevokeToken(ctx context.Context, req *connect.Request[ajsv
 		"token_id", tok.ID.String(), "revoked_by", p.TokenID.String())
 	return connect.NewResponse(&ajsv1.RevokeTokenResponse{Token: tokenToProto(tok)}), nil
 }
+
+// WhoAmI describes the caller's token. Any valid token may call it.
+func (s *TokenServer) WhoAmI(ctx context.Context, _ *connect.Request[ajsv1.WhoAmIRequest]) (*connect.Response[ajsv1.WhoAmIResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tok, err := s.q.GetToken(ctx, db.GetTokenParams{NamespaceID: p.NamespaceID, ID: p.TokenID})
+	if err != nil {
+		return nil, s.internalError(ctx, "get token failed", err)
+	}
+	return connect.NewResponse(&ajsv1.WhoAmIResponse{Token: tokenToProto(tok), Namespace: p.NamespaceName}), nil
+}

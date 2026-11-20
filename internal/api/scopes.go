@@ -21,6 +21,7 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.RunServiceGetRunProcedure:    auth.ScopeRead,
 	ajsv1connect.RunServiceCancelRunProcedure: auth.ScopeRun,
 
+	ajsv1connect.TokenServiceWhoAmIProcedure:      auth.ScopeAuthenticated,
 	ajsv1connect.TokenServiceCreateTokenProcedure: auth.ScopeAdmin,
 	ajsv1connect.TokenServiceListTokensProcedure:  auth.ScopeAdmin,
 	ajsv1connect.TokenServiceRevokeTokenProcedure: auth.ScopeAdmin,
