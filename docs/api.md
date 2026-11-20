@@ -21,8 +21,8 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs`, `ScheduleService.GetSchedule` |
-| `run` | `RunService.StartRun`, `RunService.CancelRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
+| `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | none yet (approval steps come with the agent task kinds) |
 | `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
 
@@ -97,6 +97,57 @@ Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
   `cancelled` once the workflow stops. A run whose workflow never started is
   marked `cancelled` by the reconciler after a grace period.
 - The API never overwrites `succeeded`, `failed` or `cancelled`.
+
+### Failures
+
+`ExplainFailure` says why a run failed, from the run index:
+
+- the failed task (the one the run error names, else the first required
+  task whose last attempt failed) and the `path` of tasks that led to it;
+- its error, classified as `TIMEOUT`, `RATE_LIMIT`, `TOOL_ERROR`,
+  `MODEL_REFUSAL`, `INVALID_OUTPUT`, `CODE_EXCEPTION` or `CANCELLED`, with
+  suggested next steps for that class;
+- every attempt, the last 20 log lines of the last attempt, the task's
+  inputs and the run's inputs;
+- other failed tasks (optional tasks, other fan-out items).
+
+Classification uses the recorded error type: `Timeout`/`ToolTimeout` and run
+timeouts are timeouts; `RateLimited` and a `ProviderError` with HTTP 429 are
+rate limits; `ToolError`, `InvalidToolArguments` and `UnknownTool` are tool
+errors; `ModelRefusal` is a refusal; `InvalidModelOutput`, `InvalidOutput`,
+`OutputTooLarge` and `InvalidTaskResult` are invalid output; anything else
+with an error (a Python exception, another provider error, an agent
+configuration error) is a code exception.
+
+Secrets are redacted everywhere in the answer: values under secret-looking
+keys (the UI's rule: `secret`, `token`, `password`, `api_key`,
+`authorization`, `credential`, `private_key`, `cookie`, `session`) and token
+shapes inside text (`Bearer …`, `ajs_…`, `sk-…`, GitHub, AWS and Slack keys,
+JWTs, `key=value` pairs with a secret-looking key). The orchestrator redacts
+task inputs before it writes them to the index, so they never reach it.
+
+With `include_llm_summary` and `AJS_EXPLAIN_LLM_SUMMARY=true` (off by
+default), the API also asks for a language model summary: it starts the
+`ajs.SummarizeFailure` workflow, which runs the Python explainer
+(`python -m ajs.explainer`, task queue `ajs-explain`) with the deployment's
+AJS-07 provider (`AJS_LLM_PROVIDER`, `stub` by default). Only the redacted
+explanation is sent, without inputs. Summaries are cached per explanation;
+`llm_summary_status` is `DISABLED`, `OK` or `UNAVAILABLE` (no answer within
+`AJS_EXPLAIN_TIMEOUT`, or a refusal).
+
+`RetryRun` starts a new run of a `failed` or `cancelled` run's job version
+with the same inputs; the new run records `retry_of_run_id`. With
+`from_task_id`, the retried run's own Temporal state (the
+`ajs.reuse_snapshot` query on its `RunJob` workflow, never the index) decides
+what is reused: every task that succeeded and is not the given task or after
+it keeps its outputs (a fan-out only when every item succeeded, with its
+merged outputs as they were); the given task and everything after it run
+again. Reused attempts show `reused_from_run_id`. The retry is refused with
+`failed_precondition`, and no run is created, when the history is no longer
+in Temporal, the run has not settled, its recorded tasks do not match the
+spec, an upstream task of the given task did not succeed (retry from that
+task instead), or the outputs to reuse exceed 1 MiB; `unavailable` when
+Temporal does not answer.
 
 Every run records its trigger: `manual`, `schedule`, `webhook`, `agent` or
 `api`. A `StartRun` caller says which of `MANUAL` (the UI and CLI), `AGENT`
@@ -208,6 +259,9 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
+| `AJS_EXPLAIN_LLM_SUMMARY` | `false` | `true` lets `ExplainFailure` ask the explainer for a language model summary |
+| `AJS_EXPLAIN_TASK_QUEUE` | `ajs-explain` | The explainer's task queue |
+| `AJS_EXPLAIN_TIMEOUT` | `30s` | How long `ExplainFailure` waits for a summary |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP. Without it, no spans leave the process |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 

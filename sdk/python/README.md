@@ -211,6 +211,17 @@ put prompts or secrets in your own exception messages.
 The Python `ajs` command only has `worker` and `spec`. The Go `ajs` command
 line (`cmd/ajs`) is a separate tool for tokens and, later, deploy and runs.
 
+## Failure summaries
+
+`python -m ajs.explainer` serves the `ajs.SummarizeFailure` activity on task
+queue `ajs-explain` (`AJS_EXPLAIN_TASK_QUEUE`). The API calls it only when
+`AJS_EXPLAIN_LLM_SUMMARY=true` (off by default) to add a short summary to
+`RunService.ExplainFailure`. It uses the same provider settings as `llm`
+tasks (`AJS_LLM_PROVIDER`, default `stub`, which never leaves the process);
+set `AJS_EXPLAIN_MODEL` for a real provider. It receives the explanation
+already redacted, sends the model only the summary, classification, errors,
+path, steps and log lines (never inputs), and never logs the prompt.
+
 ## End-to-end test
 
 `make e2e-jobs` starts the compose stack on Docker-assigned ports, starts the

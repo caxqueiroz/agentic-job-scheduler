@@ -140,6 +140,22 @@ services:
       api:
         condition: service_started
 
+  # Language model summaries of failure explanations, through the AJS-07
+  # provider. The API only asks for them with AJS_EXPLAIN_LLM_SUMMARY=true;
+  # the stub provider keeps everything local.
+  explainer:
+    build:
+      context: ../sdk/python
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "ajs.explainer"]
+    command: []
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      AJS_LLM_PROVIDER: stub
+    depends_on:
+      temporal:
+        condition: service_started
+
   ui:
     build:
       context: ../ui

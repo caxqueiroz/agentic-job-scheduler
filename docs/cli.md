@@ -47,8 +47,12 @@ holding one, or `-` for stdin.
 
 **Not available yet:** `ajs approve` and `ajs reject` check that the token
 holds scope `approve`, then fail with `not available yet (AJS-07)`: the API
-has no approval call yet. `ajs explain` shows the errors as recorded;
-failures are not classified until AJS-10.
+has no approval call yet.
+
+`ajs explain` classifies each failed task's error (timeout, rate_limit,
+tool_error, model_refusal, invalid_output, code_exception or cancelled),
+redacts secrets and lists suggested next steps. The UI's failure view and
+`RunService.ExplainFailure` add the path, logs and inputs.
 
 ## Output and exit codes
 
