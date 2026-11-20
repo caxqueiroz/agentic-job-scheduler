@@ -118,14 +118,15 @@ WHERE namespace_id = @namespace_id AND id = @id
 -- name: UpsertTaskRun :exec
 -- Records one task attempt. Repeating a write is harmless, and a terminal
 -- attempt status is never replaced.
-INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error)
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs)
 SELECT r.namespace_id, r.id, @task_id, @attempt, @status, sqlc.narg(started_at)::timestamptz,
-       sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text
+       sqlc.narg(finished_at)::timestamptz, sqlc.narg(error)::text, sqlc.narg(outputs)::jsonb
 FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
-    error = COALESCE(EXCLUDED.error, task_runs.error)
+    error = COALESCE(EXCLUDED.error, task_runs.error),
+    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs)
 WHERE task_runs.namespace_id = EXCLUDED.namespace_id
   AND task_runs.status IN ('pending', 'running');

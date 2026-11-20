@@ -18,10 +18,14 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.JobServiceListJobVersionsProcedure:  auth.ScopeRead,
 	ajsv1connect.JobServiceGetJobVersionProcedure:    auth.ScopeRead,
 
-	ajsv1connect.RunServiceStartRunProcedure:  auth.ScopeRun,
-	ajsv1connect.RunServiceListRunsProcedure:  auth.ScopeRead,
-	ajsv1connect.RunServiceGetRunProcedure:    auth.ScopeRead,
-	ajsv1connect.RunServiceCancelRunProcedure: auth.ScopeRun,
+	ajsv1connect.RunServiceStartRunProcedure:     auth.ScopeRun,
+	ajsv1connect.RunServiceListRunsProcedure:     auth.ScopeRead,
+	ajsv1connect.RunServiceGetRunProcedure:       auth.ScopeRead,
+	ajsv1connect.RunServiceCancelRunProcedure:    auth.ScopeRun,
+	ajsv1connect.RunServiceListTaskLogsProcedure: auth.ScopeRead,
+
+	ajsv1connect.WorkerServiceGetTaskQueueProcedure:   auth.ScopeRun,
+	ajsv1connect.WorkerServiceAppendTaskLogsProcedure: auth.ScopeRun,
 
 	ajsv1connect.ScheduleServiceGetScheduleProcedure:    auth.ScopeRead,
 	ajsv1connect.ScheduleServicePauseScheduleProcedure:  auth.ScopeRun,

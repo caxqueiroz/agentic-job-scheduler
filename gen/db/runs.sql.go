@@ -327,7 +327,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 }
 
 const listTaskRuns = `-- name: ListTaskRuns :many
-SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at FROM task_runs
+SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at, outputs FROM task_runs
 WHERE namespace_id = $1 AND run_id = $2
 ORDER BY created_at, task_id, attempt
 `
@@ -357,6 +357,7 @@ func (q *Queries) ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]T
 			&i.FinishedAt,
 			&i.Error,
 			&i.CreatedAt,
+			&i.Outputs,
 		); err != nil {
 			return nil, err
 		}
@@ -536,15 +537,16 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 }
 
 const upsertTaskRun = `-- name: UpsertTaskRun :exec
-INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error)
+INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs)
 SELECT r.namespace_id, r.id, $1, $2, $3, $4::timestamptz,
-       $5::timestamptz, $6::text
-FROM runs r WHERE r.namespace_id = $7 AND r.id = $8
+       $5::timestamptz, $6::text, $7::jsonb
+FROM runs r WHERE r.namespace_id = $8 AND r.id = $9
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
-    error = COALESCE(EXCLUDED.error, task_runs.error)
+    error = COALESCE(EXCLUDED.error, task_runs.error),
+    outputs = COALESCE(EXCLUDED.outputs, task_runs.outputs)
 WHERE task_runs.namespace_id = EXCLUDED.namespace_id
   AND task_runs.status IN ('pending', 'running')
 `
@@ -556,6 +558,7 @@ type UpsertTaskRunParams struct {
 	StartedAt   pgtype.Timestamptz
 	FinishedAt  pgtype.Timestamptz
 	Error       pgtype.Text
+	Outputs     []byte
 	NamespaceID uuid.UUID
 	RunID       uuid.UUID
 }
@@ -570,6 +573,7 @@ func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) er
 		arg.StartedAt,
 		arg.FinishedAt,
 		arg.Error,
+		arg.Outputs,
 		arg.NamespaceID,
 		arg.RunID,
 	)

@@ -147,8 +147,8 @@ func runToProto(r runRow) (*ajsv1.Run, error) {
 	}, nil
 }
 
-func taskRunToProto(t db.TaskRun) *ajsv1.TaskRun {
-	return &ajsv1.TaskRun{
+func taskRunToProto(t db.TaskRun) (*ajsv1.TaskRun, error) {
+	out := &ajsv1.TaskRun{
 		TaskId:     t.TaskID,
 		Attempt:    t.Attempt,
 		Status:     taskStatusToProto[t.Status],
@@ -156,6 +156,14 @@ func taskRunToProto(t db.TaskRun) *ajsv1.TaskRun {
 		FinishedAt: optTS(t.FinishedAt),
 		Error:      t.Error.String,
 	}
+	if len(t.Outputs) > 0 {
+		outputs, err := jsonToStruct(t.Outputs)
+		if err != nil {
+			return nil, err
+		}
+		out.Outputs = outputs
+	}
+	return out, nil
 }
 
 var scopeToProto = map[auth.Scope]ajsv1.Scope{

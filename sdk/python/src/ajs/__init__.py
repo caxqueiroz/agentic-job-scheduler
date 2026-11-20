@@ -1,7 +1,8 @@
 """Python SDK for the Agentic Job Scheduler.
 
 Define a job with ``@job`` and ``@task``, wire tasks with ``>>`` and
-``<<``, and turn a module into a job spec with ``ajs.build(module)``.
+``<<``, and turn a module into a job spec with ``ajs.build(module)``. While a worker
+runs a task, ``ajs.current_task()`` gives its context.
 """
 
 from ajs.builder import build, build_all, jobs_in, spec_from_job
@@ -23,6 +24,7 @@ from ajs.definition import (
     tool_task,
 )
 from ajs.errors import SpecError
+from ajs.runtime import TaskContext, current_task
 from ajs.spec import JobSpec, compute_version
 
 __all__ = [
@@ -36,12 +38,14 @@ __all__ = [
     "Schedule",
     "SpecError",
     "Task",
+    "TaskContext",
     "TaskNode",
     "__version__",
     "approval",
     "build",
     "build_all",
     "compute_version",
+    "current_task",
     "job",
     "job_input",
     "jobs_in",

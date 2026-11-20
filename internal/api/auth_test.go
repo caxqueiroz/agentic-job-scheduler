@@ -21,6 +21,7 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_token_proto,
 	ajsv1.File_ajs_v1_schedule_proto,
 	ajsv1.File_ajs_v1_webhook_proto,
+	ajsv1.File_ajs_v1_worker_proto,
 }
 
 // tokenless are procedures that take a webhook secret, not an API token.
@@ -124,6 +125,20 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.WebhookService/DeleteWebhook": func(ctx context.Context, c clients) error {
 		_, err := c.webhooks.DeleteWebhook(ctx, connect.NewRequest(&ajsv1.DeleteWebhookRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.RunService/ListTaskLogs": func(ctx context.Context, c clients) error {
+		_, err := c.runs.ListTaskLogs(ctx, connect.NewRequest(&ajsv1.ListTaskLogsRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.WorkerService/GetTaskQueue": func(ctx context.Context, c clients) error {
+		_, err := c.worker.GetTaskQueue(ctx, connect.NewRequest(&ajsv1.GetTaskQueueRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WorkerService/AppendTaskLogs": func(ctx context.Context, c clients) error {
+		_, err := c.worker.AppendTaskLogs(ctx, connect.NewRequest(&ajsv1.AppendTaskLogsRequest{
+			RunId: uuid.NewString(), TaskId: "t", Attempt: 1,
+		}))
 		return err
 	},
 	"/ajs.v1.TokenService/CreateToken": func(ctx context.Context, c clients) error {

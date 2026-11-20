@@ -102,7 +102,8 @@ out after <d>`.
 ## The run index
 
 Local activities write `runs` (running, then a terminal status with error
-and timings) and `task_runs` (one row per attempt: status, timings, error;
+and timings) and `task_runs` (one row per attempt: status, timings, error, and the outputs of
+a succeeded attempt;
 fan-out items as `<task>[<index>]`; skipped tasks as attempt 1). The
 orchestrator never reads the index back. A write that still fails after its
 retries is logged and the run goes on. A `cancelling` run stays
@@ -136,4 +137,6 @@ is never overwritten.
 - After changing `RunJob`, record the histories again and commit them:
   `go test ./internal/orchestrator -run TestDevServer -args -record-histories`.
   Keep the old histories while runs recorded with them may still be in
-  flight: a replay failure means the change is not deterministic.
+  flight, in a subdirectory (`testdata/histories/v1` is from before task
+  outputs were indexed); every subdirectory is replayed too. A replay
+  failure means the change is not deterministic.

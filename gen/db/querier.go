@@ -13,6 +13,10 @@ import (
 type Querier interface {
 	// Marks a generation applied, only if the row still has that generation.
 	AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error)
+	// Appends log lines of one task attempt. Lines already stored (same
+	// attempt and seq) are left as they are, so a retried append is harmless.
+	// @lines is a JSON array of {seq, logged_at, level, message}.
+	AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) (int64, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
@@ -54,6 +58,9 @@ type Querier interface {
 	// checked, so the next pass moves on to the others.
 	ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
+	// Log lines of a run in (task, item, attempt, seq) order, optionally for
+	// one task, fan-out item or attempt.
+	ListTaskLogs(ctx context.Context, arg ListTaskLogsParams) ([]TaskLog, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
 	// Never tried or least recently failed first, so every unsynced schedule

@@ -164,7 +164,11 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	}
 	resp := &ajsv1.GetRunResponse{Run: out, TaskRuns: []*ajsv1.TaskRun{}}
 	for _, t := range tasks {
-		resp.TaskRuns = append(resp.TaskRuns, taskRunToProto(t))
+		tr, err := taskRunToProto(t)
+		if err != nil {
+			return nil, s.internalError(ctx, "encode task run failed", err)
+		}
+		resp.TaskRuns = append(resp.TaskRuns, tr)
 	}
 	return connect.NewResponse(resp), nil
 }

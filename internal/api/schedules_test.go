@@ -256,7 +256,7 @@ func TestScheduleLifecycleOnTemporal(t *testing.T) {
 		if err := converter.GetDefaultDataConverter().FromPayload(a.Args[0].(*commonpb.Payload), &in); err != nil { //nolint:forcetypeassert // test
 			t.Fatal(err)
 		}
-		j, err := h.q.GetJobByName(ctx, db.GetJobByNameParams{NamespaceID: h.namespaceID("team-a"), Name: job})
+		j, err := h.q.GetJobByName(ctx, db.GetJobByNameParams{NamespaceID: h.namespaceUUID("team-a"), Name: job})
 		if err != nil {
 			t.Fatal(err)
 		}

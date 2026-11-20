@@ -433,7 +433,7 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 		finished := workflow.Now(bg)
 		switch {
 		case err == nil:
-			r.indexAttempt(bg, rowID, attempt, taskSucceeded, &started, &finished, "")
+			r.indexSucceeded(bg, rowID, attempt, started, finished, out)
 			r.results.Send(bg, itemResult{taskID: id, index: index, outputs: out})
 			return
 		case gctx.Err() != nil || isCanceled(err):
@@ -539,6 +539,24 @@ func (r *runner) indexAttempt(ctx workflow.Context, rowID string, attempt int, s
 	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
 		Status: status, StartedAt: started, FinishedAt: finished, Error: errMsg,
+	})
+}
+
+// indexSucceeded records a succeeded attempt with its outputs ({} when it
+// returned none). Encoding a map is deterministic (keys are sorted), so
+// replays see the same input.
+func (r *runner) indexSucceeded(ctx workflow.Context, rowID string, attempt int, started, finished time.Time, out map[string]any) {
+	if out == nil {
+		out = map[string]any{}
+	}
+	outputs, err := json.Marshal(out)
+	if err != nil {
+		workflow.GetLogger(ctx).Warn("encode task outputs for the index failed", "task_id", rowID, "error", err)
+		outputs = nil
+	}
+	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
+		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
+		Status: taskSucceeded, StartedAt: &started, FinishedAt: &finished, Outputs: outputs,
 	})
 }
 

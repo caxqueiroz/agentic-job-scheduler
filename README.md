@@ -14,7 +14,7 @@ Read [`SPEC.md`](SPEC.md) for what we build and in what order, and
 |------|------|
 | `cmd/api` | Connect-RPC API service |
 | `cmd/orchestrator` | Temporal worker for the `RunJob` workflow (stub) |
-| `cmd/mcp` | MCP server for agents (stub) |
+| `cmd/mcp` | MCP server for agents (see [docs/mcp.md](docs/mcp.md)) |
 | `cmd/ajs` | `ajs` command line (stub) |
 | `internal/` | Go packages shared by the binaries |
 | `proto/ajs/v1` | API definitions (`buf.yaml`, `buf.gen.yaml` at the root) |
@@ -54,7 +54,7 @@ When it is up (all ports are bound to 127.0.0.1):
 | API | http://127.0.0.1:8080 (`/healthz`, Connect-RPC services; see [docs/api.md](docs/api.md)) |
 | API metrics (Prometheus) | http://127.0.0.1:9090/metrics |
 | Orchestrator | http://127.0.0.1:8081/healthz |
-| MCP server | http://127.0.0.1:8082/healthz |
+| MCP server | http://127.0.0.1:8082/mcp (streamable HTTP, bearer token; `/healthz`; see [docs/mcp.md](docs/mcp.md)) |
 | Temporal UI | http://127.0.0.1:8233 |
 | Temporal frontend (gRPC) | 127.0.0.1:7233 |
 | Postgres | 127.0.0.1:5432 (user/password/db `ajs`, local only) |

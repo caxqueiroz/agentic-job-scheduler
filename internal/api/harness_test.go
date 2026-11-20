@@ -94,13 +94,13 @@ type harness struct {
 	logs     *syncBuffer
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...func(*api.Deps)) *harness {
 	t.Helper()
-	return newHarnessWith(t, nil)
+	return newHarnessWith(t, nil, opts...)
 }
 
 // newHarnessWith is newHarness with schedules applied by sched.
-func newHarnessWith(t *testing.T, sched schedules.Scheduler) *harness {
+func newHarnessWith(t *testing.T, sched schedules.Scheduler, opts ...func(*api.Deps)) *harness {
 	t.Helper()
 	pool, err := pgxpool.New(context.Background(), testdb.New(t))
 	if err != nil {
@@ -115,6 +115,9 @@ func newHarnessWith(t *testing.T, sched schedules.Scheduler) *harness {
 	deps := api.Deps{Pool: pool, Runs: svc, Logger: logger}
 	if sched != nil {
 		deps.Schedules = schedules.NewSyncer(pool, sched, logger, schedules.Config{})
+	}
+	for _, o := range opts {
+		o(&deps)
 	}
 	if err := api.Register(mux, deps); err != nil {
 		t.Fatalf("Register: %v", err)
@@ -161,6 +164,7 @@ type clients struct {
 	tokens    ajsv1connect.TokenServiceClient
 	schedules ajsv1connect.ScheduleServiceClient
 	webhooks  ajsv1connect.WebhookServiceClient
+	worker    ajsv1connect.WorkerServiceClient
 }
 
 func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
@@ -174,6 +178,7 @@ func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 		tokens:    ajsv1connect.NewTokenServiceClient(c, u, opts...),
 		schedules: ajsv1connect.NewScheduleServiceClient(c, u, opts...),
 		webhooks:  ajsv1connect.NewWebhookServiceClient(c, u, opts...),
+		worker:    ajsv1connect.NewWorkerServiceClient(c, u, opts...),
 	}
 }
 
