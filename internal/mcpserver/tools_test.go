@@ -3,7 +3,7 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -94,25 +94,14 @@ func TestToolsAgainstAPI(t *testing.T) {
 		t.Fatalf("summary = %q", ex.Summary)
 	}
 
-	// The deferred tools validate their input, then answer not_available.
-	for _, tc := range []struct {
-		tool string
-		args map[string]any
-	}{
-		{mcpserver.ToolGetTaskLogs, map[string]any{"run_id": runID, "task_id": "fetch"}},
-		{mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review", "comment": "looks right"}},
-		{mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "wrong source"}},
-	} {
-		te := call(t, cs, tc.tool, tc.args, nil)
-		wantCode(t, te, mcpserver.CodeNotAvailable, tc.tool)
-		if !errors.Is(te, mcpserver.ErrNotAvailable) || !contains(te.Message, tc.tool) {
-			t.Fatalf("%s: %v is not a clear ErrNotAvailable", tc.tool, te)
-		}
+	// get_run lists approval steps, empty for a run without any.
+	if got.Approvals == nil || len(got.Approvals) != 0 {
+		t.Fatalf("get_run approvals = %#v, want []", got.Approvals)
 	}
 }
 
 // TestInputValidation checks that bad inputs are refused with
-// invalid_argument and reach neither the API nor a deferred tool.
+// invalid_argument before they reach the API.
 func TestInputValidation(t *testing.T) {
 	h := newHarness(t)
 	h.deploy(h.token("team-a", auth.ScopeAdmin), "digest")
@@ -144,6 +133,11 @@ func TestInputValidation(t *testing.T) {
 		{"approve missing task_id", mcpserver.ToolApprove, map[string]any{"run_id": id}},
 		{"reject missing reason", mcpserver.ToolReject, map[string]any{"run_id": id, "task_id": "review"}},
 		{"reject blank reason", mcpserver.ToolReject, map[string]any{"run_id": id, "task_id": "review", "reason": "   "}},
+		{"logs limit above API page", mcpserver.ToolGetTaskLogs, map[string]any{"run_id": id, "task_id": "fetch", "limit": 501}},
+		{"logs bad page_token", mcpserver.ToolGetTaskLogs, map[string]any{"run_id": id, "task_id": "fetch", "page_token": "not-a-token"}},
+		{"approve comment over 4096 bytes", mcpserver.ToolApprove, map[string]any{"run_id": id, "task_id": "review", "comment": strings.Repeat("€", 2000)}},
+		{"reject reason over 4096 bytes", mcpserver.ToolReject, map[string]any{"run_id": id, "task_id": "review", "reason": strings.Repeat("€", 2000)}},
+		{"approve comment too long", mcpserver.ToolApprove, map[string]any{"run_id": id, "task_id": "review", "comment": strings.Repeat("a", 2001)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode(t, call(t, cs, tc.tool, tc.args, nil), mcpserver.CodeInvalidArgument, tc.tool)
@@ -164,9 +158,8 @@ func TestScopeRefusals(t *testing.T) {
 	reader := h.session(h.token("team-a", auth.ScopeRead))
 	runOnly := h.session(h.token("team-a", auth.ScopeRun))
 	other := h.session(h.token("team-b", auth.ScopeAdmin))
-	approver := h.session(h.token("team-a", auth.ScopeRead, auth.ScopeApprove))
-	// Until approvals are in the API, approve and reject read the token's
-	// scopes with AuthService.WhoAmI, which needs read.
+	// The run has no approval task "review": a token the API lets through
+	// gets not_found, one it refuses gets permission_denied.
 	approveOnly := h.session(h.token("team-a", auth.ScopeApprove))
 
 	for _, tc := range []struct {
@@ -194,11 +187,11 @@ func TestScopeRefusals(t *testing.T) {
 		{"read cannot reject", reader, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
 		{"run cannot approve", runOnly, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodePermissionDenied},
 		{"run cannot reject", runOnly, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
-		{"approve scope: approve", approver, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
-		{"approve scope: reject", approver, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodeNotAvailable},
-		{"admin: approve", other, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
-		{"approve without read: approve", approveOnly, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodePermissionDenied},
-		{"approve without read: reject", approveOnly, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
+		{"approve scope: approve", approveOnly, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotFound},
+		{"approve scope: reject", approveOnly, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodeNotFound},
+		{"approve scope cannot read logs", approveOnly, mcpserver.ToolGetTaskLogs, map[string]any{"run_id": runID, "task_id": "fetch"}, mcpserver.CodePermissionDenied},
+		{"other namespace: approve", other, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotFound},
+		{"other namespace: reject", other, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodeNotFound},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode(t, call(t, tc.cs, tc.tool, tc.args, nil), tc.want, tc.tool)
@@ -216,7 +209,7 @@ func TestScopeRefusals(t *testing.T) {
 }
 
 // TestNoToken checks that a server without a valid token refuses every
-// tool, the deferred ones included.
+// tool.
 func TestNoToken(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
