@@ -70,6 +70,9 @@ curl -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{
   http://127.0.0.1:8080/ajs.v1.HealthService/Check
 ```
 
+The `ajs` command line (`make build`, then `bin/ajs`) deploys jobs, starts
+and follows runs, and reads logs; see [docs/cli.md](docs/cli.md).
+
 ## Develop
 
 ```bash

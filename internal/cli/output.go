@@ -1,0 +1,230 @@
+package cli
+
+import (
+	"fmt"
+	"io"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
+)
+
+// The views are the --json output: stable snake_case fields, times in RFC
+// 3339 UTC. The human output renders the same views.
+
+type runView struct {
+	RunID             string         `json:"run_id"`
+	JobName           string         `json:"job_name"`
+	JobVersion        int32          `json:"job_version"`
+	Status            string         `json:"status"`
+	Trigger           string         `json:"trigger,omitempty"`
+	Inputs            map[string]any `json:"inputs,omitempty"`
+	WorkflowID        string         `json:"workflow_id,omitempty"`
+	CreatedAt         string         `json:"created_at,omitempty"`
+	StartedAt         string         `json:"started_at,omitempty"`
+	FinishedAt        string         `json:"finished_at,omitempty"`
+	CancelRequestedAt string         `json:"cancel_requested_at,omitempty"`
+	Error             string         `json:"error,omitempty"`
+}
+
+type taskRunView struct {
+	TaskID     string `json:"task_id"`
+	Attempt    int32  `json:"attempt"`
+	Status     string `json:"status"`
+	StartedAt  string `json:"started_at,omitempty"`
+	FinishedAt string `json:"finished_at,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+type statusView struct {
+	Run      runView       `json:"run"`
+	TaskRuns []taskRunView `json:"task_runs"`
+}
+
+type runsView struct {
+	Runs          []runView `json:"runs"`
+	NextPageToken string    `json:"next_page_token,omitempty"`
+}
+
+type logView struct {
+	TaskID    string `json:"task_id"`
+	ItemIndex *int32 `json:"item_index,omitempty"`
+	Attempt   int32  `json:"attempt"`
+	TaskRowID string `json:"task_row_id"`
+	Seq       int64  `json:"seq"`
+	Time      string `json:"time,omitempty"`
+	Level     string `json:"level"`
+	Message   string `json:"message"`
+}
+
+type deployView struct {
+	JobName    string `json:"job_name"`
+	Version    int32  `json:"version"`
+	CodeRef    string `json:"code_ref"`
+	SpecDigest string `json:"spec_digest"`
+	CreatedAt  string `json:"created_at,omitempty"`
+}
+
+func runFromProto(r *ajsv1.Run) runView {
+	out := runView{
+		RunID: r.GetId(), JobName: r.GetJobName(), JobVersion: r.GetJobVersion(),
+		Status:     explain.EnumName(r.GetStatus().String(), "RUN_STATUS_"),
+		WorkflowID: r.GetWorkflowId(),
+		CreatedAt:  explain.Timestamp(r.GetCreatedAt()), StartedAt: explain.Timestamp(r.GetStartedAt()),
+		FinishedAt: explain.Timestamp(r.GetFinishedAt()), CancelRequestedAt: explain.Timestamp(r.GetCancelRequestedAt()),
+		Error: r.GetError(),
+	}
+	if t := r.GetTrigger(); t != ajsv1.RunTrigger_RUN_TRIGGER_UNSPECIFIED {
+		out.Trigger = explain.EnumName(t.String(), "RUN_TRIGGER_")
+	}
+	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
+		out.Inputs = in.AsMap()
+	}
+	return out
+}
+
+func statusFromProto(r *ajsv1.Run, trs []*ajsv1.TaskRun) statusView {
+	out := statusView{Run: runFromProto(r), TaskRuns: make([]taskRunView, 0, len(trs))}
+	for _, t := range trs {
+		out.TaskRuns = append(out.TaskRuns, taskRunView{
+			TaskID: t.GetTaskId(), Attempt: t.GetAttempt(),
+			Status:    explain.EnumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
+			StartedAt: explain.Timestamp(t.GetStartedAt()), FinishedAt: explain.Timestamp(t.GetFinishedAt()),
+			Error: t.GetError(),
+		})
+	}
+	return out
+}
+
+func logFromProto(l *ajsv1.TaskLog) logView {
+	out := logView{
+		TaskID: l.GetTaskId(), Attempt: l.GetAttempt(), TaskRowID: l.GetTaskRowId(),
+		Seq: l.GetLine().GetSeq(), Time: explain.Timestamp(l.GetLine().GetTime()),
+		Level: explain.EnumName(l.GetLine().GetLevel().String(), "LOG_LEVEL_"), Message: l.GetLine().GetMessage(),
+	}
+	if out.Level == "unspecified" {
+		out.Level = "info"
+	}
+	if l.ItemIndex != nil {
+		i := l.GetItemIndex()
+		out.ItemIndex = &i
+	}
+	return out
+}
+
+func deployFromProto(v *ajsv1.JobVersion) deployView {
+	return deployView{
+		JobName: v.GetJobName(), Version: v.GetVersion(), CodeRef: v.GetCodeRef(),
+		SpecDigest: v.GetSpecDigest(), CreatedAt: explain.Timestamp(v.GetCreatedAt()),
+	}
+}
+
+// ---- human output -----------------------------------------------------------
+
+// humanTime shortens an RFC 3339 time to seconds; "-" when empty.
+func humanTime(s string) string {
+	if s == "" {
+		return "-"
+	}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return s
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+// oneLine keeps a table cell on one line.
+func oneLine(s string) string {
+	return orDash(strings.Join(strings.Fields(s), " "))
+}
+
+func writeRuns(w io.Writer, v runsView) {
+	if len(v.Runs) == 0 {
+		_, _ = fmt.Fprintln(w, "No runs.")
+		return
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "RUN ID\tJOB\tVERSION\tSTATUS\tCREATED\tFINISHED")
+	for _, r := range v.Runs {
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\n",
+			r.RunID, r.JobName, r.JobVersion, r.Status, humanTime(r.CreatedAt), humanTime(r.FinishedAt))
+	}
+	_ = tw.Flush()
+	if v.NextPageToken != "" {
+		_, _ = fmt.Fprintf(w, "\nMore runs: --page-token %s\n", v.NextPageToken)
+	}
+}
+
+func writeStatus(w io.Writer, v statusView) {
+	r := v.Run
+	tw := tabwriter.NewWriter(w, 0, 0, 1, ' ', 0)
+	_, _ = fmt.Fprintf(tw, "Run:\t%s\n", r.RunID)
+	_, _ = fmt.Fprintf(tw, "Job:\t%s (version %d)\n", r.JobName, r.JobVersion)
+	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", r.Status)
+	if r.Trigger != "" {
+		_, _ = fmt.Fprintf(tw, "Trigger:\t%s\n", r.Trigger)
+	}
+	_, _ = fmt.Fprintf(tw, "Created:\t%s\n", humanTime(r.CreatedAt))
+	_, _ = fmt.Fprintf(tw, "Started:\t%s\n", humanTime(r.StartedAt))
+	_, _ = fmt.Fprintf(tw, "Finished:\t%s\n", humanTime(r.FinishedAt))
+	if r.CancelRequestedAt != "" {
+		_, _ = fmt.Fprintf(tw, "Cancel requested:\t%s\n", humanTime(r.CancelRequestedAt))
+	}
+	if r.Error != "" {
+		_, _ = fmt.Fprintf(tw, "Error:\t%s\n", oneLine(r.Error))
+	}
+	_ = tw.Flush()
+	_, _ = fmt.Fprintln(w)
+	if len(v.TaskRuns) == 0 {
+		_, _ = fmt.Fprintln(w, "No task attempts yet.")
+		return
+	}
+	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "TASK\tATTEMPT\tSTATUS\tSTARTED\tFINISHED\tERROR")
+	for _, t := range v.TaskRuns {
+		_, _ = fmt.Fprintf(tw, "%s\t%d\t%s\t%s\t%s\t%s\n",
+			t.TaskID, t.Attempt, t.Status, humanTime(t.StartedAt), humanTime(t.FinishedAt), oneLine(t.Error))
+	}
+	_ = tw.Flush()
+}
+
+func writeLog(w io.Writer, l logView) {
+	_, _ = fmt.Fprintf(w, "%s %-5s %s#%d %s\n", humanTime(l.Time), strings.ToUpper(l.Level), l.TaskRowID, l.Attempt, l.Message)
+}
+
+func writeExplanation(w io.Writer, e explain.Explanation) {
+	_, _ = fmt.Fprintf(w, "Run %s (%s): %s\n", e.RunID, e.JobName, e.Status)
+	_, _ = fmt.Fprintln(w, e.Summary)
+	if e.RunError != "" {
+		_, _ = fmt.Fprintf(w, "\nRun error: %s\n", oneLine(e.RunError))
+	}
+	if len(e.FailedTasks) > 0 {
+		_, _ = fmt.Fprintln(w, "\nFailed tasks:")
+		for _, ft := range e.FailedTasks {
+			_, _ = fmt.Fprintf(w, "  %s, %d attempt(s), last error: %s\n", ft.TaskID, ft.Attempts, oneLine(ft.LastError))
+			tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+			for _, a := range ft.History {
+				_, _ = fmt.Fprintf(tw, "    attempt %d\t%s\t%s\t%s\n", a.Attempt, a.Status, humanTime(a.FinishedAt), oneLine(a.Error))
+			}
+			_ = tw.Flush()
+		}
+	}
+	if e.Source == explain.SourceRawError && e.Status == "failed" {
+		_, _ = fmt.Fprintln(w, "\nThe errors are shown as recorded; failures are not classified yet.")
+	}
+}
+
+func writeDeploy(w io.Writer, d deployView) {
+	_, _ = fmt.Fprintf(w, "Deployed %s version %d.\n", d.JobName, d.Version)
+	_, _ = fmt.Fprintf(w, "Code:   %s\n", d.CodeRef)
+	_, _ = fmt.Fprintf(w, "Digest: %s\n", d.SpecDigest)
+}

@@ -1,0 +1,144 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files in testdata/golden")
+
+// Synthetic, fixed data for the golden files.
+var (
+	goldenT0  = time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
+	goldenRun = &ajsv1.Run{
+		Id: "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e", JobName: "digest", JobVersion: 3,
+		Status: ajsv1.RunStatus_RUN_STATUS_FAILED, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_SCHEDULE,
+		Inputs:     mustStruct(map[string]any{"topic": "synthetic topic"}),
+		WorkflowId: "run-0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
+		CreatedAt:  at(0), StartedAt: at(time.Second), FinishedAt: at(95 * time.Second),
+		Error: "task fetch failed",
+	}
+	goldenTaskRuns = []*ajsv1.TaskRun{
+		{TaskId: "plan", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SUCCEEDED, StartedAt: at(time.Second), FinishedAt: at(3 * time.Second)},
+		{TaskId: "fetch", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(4 * time.Second), FinishedAt: at(34 * time.Second), Error: "rate limited by provider\n(429)"},
+		{TaskId: "fetch", Attempt: 2, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(40 * time.Second), FinishedAt: at(70 * time.Second), Error: "timeout after 30s"},
+		{TaskId: "summarize", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SKIPPED},
+	}
+	goldenRunning = &ajsv1.Run{
+		Id: "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f", JobName: "weekly report", JobVersion: 1,
+		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(time.Minute), StartedAt: at(61 * time.Second),
+	}
+	goldenLogs = []*ajsv1.TaskLog{
+		{TaskId: "fetch", Attempt: 1, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(5 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_INFO, Message: "fetching https://example.test/feed"}},
+		{TaskId: "fetch", Attempt: 1, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 1, Time: at(34 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_WARN, Message: "provider said 429"}},
+		{TaskId: "items", ItemIndex: ptrInt32(2), Attempt: 1, TaskRowId: "items[2]", Line: &ajsv1.LogLine{Seq: 0, Time: at(36 * time.Second), Message: "item two"}},
+		{TaskId: "fetch", Attempt: 2, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(70 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_ERROR, Message: "timeout after 30s"}},
+	}
+	goldenVersion = &ajsv1.JobVersion{
+		JobName: "digest", Version: 3, CodeRef: "registry.example/jobs:3",
+		SpecDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000", CreatedAt: at(0),
+	}
+)
+
+func at(d time.Duration) *timestamppb.Timestamp { return timestamppb.New(goldenT0.Add(d)) }
+
+func ptrInt32(v int32) *int32 { return &v }
+
+func mustStruct(m map[string]any) *structpb.Struct {
+	s, err := structpb.NewStruct(m)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+// TestGoldenOutput renders every output format from fixed data and compares
+// it with testdata/golden. Run with -update to rewrite the files.
+func TestGoldenOutput(t *testing.T) {
+	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
+	status := statusFromProto(goldenRun, goldenTaskRuns)
+	expl := explain.FromProto(goldenRun, goldenTaskRuns)
+	deploy := deployFromProto(goldenVersion)
+	var logs []logView
+	for _, l := range goldenLogs {
+		logs = append(logs, logFromProto(l))
+	}
+
+	tests := []struct {
+		name  string
+		human func(*bytes.Buffer)
+		json  any
+	}{
+		{"runs", func(b *bytes.Buffer) { writeRuns(b, runs) }, runs},
+		{"runs_empty", func(b *bytes.Buffer) { writeRuns(b, runsView{Runs: []runView{}}) }, runsView{Runs: []runView{}}},
+		{"status", func(b *bytes.Buffer) { writeStatus(b, status) }, status},
+		{"status_no_tasks", func(b *bytes.Buffer) { writeStatus(b, statusFromProto(goldenRunning, nil)) }, statusFromProto(goldenRunning, nil)},
+		{"explain", func(b *bytes.Buffer) { writeExplanation(b, expl) }, expl},
+		{"explain_running", func(b *bytes.Buffer) {
+			writeExplanation(b, explain.FromProto(goldenRunning, nil))
+		}, explain.FromProto(goldenRunning, nil)},
+		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"logs", func(b *bytes.Buffer) {
+			for _, l := range logs {
+				writeLog(b, l)
+			}
+		}, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var human bytes.Buffer
+			tt.human(&human)
+			compareGolden(t, tt.name+".txt", human.Bytes())
+			if tt.json != nil {
+				b, err := json.MarshalIndent(tt.json, "", "  ")
+				if err != nil {
+					t.Fatal(err)
+				}
+				compareGolden(t, tt.name+".json", append(b, '\n'))
+			}
+		})
+	}
+
+	// --json logs are JSON Lines.
+	var lines bytes.Buffer
+	for _, l := range logs {
+		b, err := json.Marshal(l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines.Write(append(b, '\n'))
+	}
+	compareGolden(t, "logs.jsonl", lines.Bytes())
+}
+
+func compareGolden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join("testdata", "golden", name)
+	if *update {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s: %v (run go test ./internal/cli -run TestGoldenOutput -update)", path, err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("%s differs from the golden file:\n--- got ---\n%s\n--- want ---\n%s", name, got, want)
+	}
+}
