@@ -8,6 +8,7 @@ RUN go mod download
 COPY cmd ./cmd
 COPY internal ./internal
 COPY gen ./gen
+COPY sql ./sql
 RUN test -n "$BIN" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app ./cmd/"$BIN"
 
 FROM gcr.io/distroless/static-debian12:nonroot
