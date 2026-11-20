@@ -20,7 +20,27 @@
       "attempt": 1,
       "status": "succeeded",
       "started_at": "2026-03-04T09:00:01Z",
-      "finished_at": "2026-03-04T09:00:03Z"
+      "finished_at": "2026-03-04T09:00:03Z",
+      "outputs": {
+        "steps": 2
+      },
+      "model": "stub-model",
+      "usage": {
+        "input_tokens": 12,
+        "output_tokens": 4,
+        "cost_pusd": 96000000,
+        "cost_usd": "0.000096",
+        "cost_complete": true
+      }
+    },
+    {
+      "task_id": "fetch_config",
+      "attempt": 1,
+      "status": "succeeded",
+      "outputs": {
+        "region": "synthetic"
+      },
+      "reused_from_run_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"
     },
     {
       "task_id": "fetch",
@@ -43,5 +63,12 @@
       "attempt": 1,
       "status": "skipped"
     }
-  ]
+  ],
+  "usage": {
+    "input_tokens": 30,
+    "output_tokens": 9,
+    "cost_pusd": 96000000,
+    "cost_usd": "0.000096",
+    "cost_complete": false
+  }
 }

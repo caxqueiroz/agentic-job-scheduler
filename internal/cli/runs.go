@@ -137,7 +137,7 @@ func (c *cmdEnv) waitRun(ctx context.Context, cl *clients, runID string, poll, t
 		}
 		last = st
 		if terminal(st) {
-			view := statusFromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns())
+			view := statusFromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns(), resp.Msg.GetUsage())
 			if c.json {
 				c.printJSON(view)
 			} else {
@@ -277,7 +277,7 @@ func statusCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	view := statusFromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns())
+	view := statusFromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns(), resp.Msg.GetUsage())
 	if c.json {
 		c.printJSON(view)
 	} else {

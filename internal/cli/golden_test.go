@@ -30,11 +30,21 @@ var (
 		Error: "task fetch failed",
 	}
 	goldenTaskRuns = []*ajsv1.TaskRun{
-		{TaskId: "plan", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SUCCEEDED, StartedAt: at(time.Second), FinishedAt: at(3 * time.Second)},
+		{
+			TaskId: "plan", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SUCCEEDED, StartedAt: at(time.Second), FinishedAt: at(3 * time.Second),
+			Outputs: mustStruct(map[string]any{"steps": 2.0}), Model: "stub-model", Provider: "stub",
+			Usage: &ajsv1.Usage{InputTokens: 12, OutputTokens: 4, CostPusd: 96_000_000, CostUsd: "0.000096", CostComplete: true},
+		},
+		{
+			TaskId: "fetch_config", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SUCCEEDED,
+			Outputs: mustStruct(map[string]any{"region": "synthetic"}), ReusedFromRunId: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+		},
 		{TaskId: "fetch", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(4 * time.Second), FinishedAt: at(34 * time.Second), Error: "rate limited by provider\n(429)", ErrorType: "RateLimited"},
 		{TaskId: "fetch", Attempt: 2, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED, StartedAt: at(40 * time.Second), FinishedAt: at(70 * time.Second), Error: "timeout after 30s", ErrorType: "Timeout"},
 		{TaskId: "summarize", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_SKIPPED},
 	}
+	// Totals of goldenTaskRuns; one model had no price.
+	goldenUsage   = &ajsv1.Usage{InputTokens: 30, OutputTokens: 9, CostPusd: 96_000_000, CostUsd: "0.000096"}
 	goldenRunning = &ajsv1.Run{
 		Id: "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f", JobName: "weekly report", JobVersion: 1,
 		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(time.Minute), StartedAt: at(61 * time.Second),
@@ -67,7 +77,7 @@ func mustStruct(m map[string]any) *structpb.Struct {
 // it with testdata/golden. Run with -update to rewrite the files.
 func TestGoldenOutput(t *testing.T) {
 	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
-	status := statusFromProto(goldenRun, goldenTaskRuns)
+	status := statusFromProto(goldenRun, goldenTaskRuns, goldenUsage)
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
 	deploy := deployFromProto(goldenVersion)
 	var logs []logView
@@ -103,7 +113,7 @@ func TestGoldenOutput(t *testing.T) {
 		{"runs", func(b *bytes.Buffer) { writeRuns(b, runs) }, runs},
 		{"runs_empty", func(b *bytes.Buffer) { writeRuns(b, runsView{Runs: []runView{}}) }, runsView{Runs: []runView{}}},
 		{"status", func(b *bytes.Buffer) { writeStatus(b, status) }, status},
-		{"status_no_tasks", func(b *bytes.Buffer) { writeStatus(b, statusFromProto(goldenRunning, nil)) }, statusFromProto(goldenRunning, nil)},
+		{"status_no_tasks", func(b *bytes.Buffer) { writeStatus(b, statusFromProto(goldenRunning, nil, nil)) }, statusFromProto(goldenRunning, nil, nil)},
 		{"explain", func(b *bytes.Buffer) { writeExplanation(b, expl) }, expl},
 		{"explain_running", func(b *bytes.Buffer) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
