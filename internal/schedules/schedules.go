@@ -11,10 +11,7 @@ package schedules
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,10 +41,6 @@ type Spec struct {
 	Overlap  string // OverlapSkip, OverlapBufferOne or OverlapAllowAll
 }
 
-// cronField is the character set of one cron field: numbers, names, ranges,
-// lists and steps. Temporal checks the values.
-var cronField = regexp.MustCompile(`^[0-9A-Za-z*?/,\-]{1,64}$`)
-
 // FromSpec reads the schedule of a job spec (proto3 JSON). ok is false when
 // the spec has none.
 func FromSpec(specJSON []byte) (s Spec, ok bool, err error) {
@@ -63,14 +56,9 @@ func FromSpec(specJSON []byte) (s Spec, ok bool, err error) {
 	if err := protojson.Unmarshal(raw, &pb); err != nil {
 		return Spec{}, false, fmt.Errorf("schedule: %w", err)
 	}
-	fields := strings.Fields(pb.GetCron())
-	if len(fields) != 5 {
-		return Spec{}, false, errors.New("schedule: cron must have 5 fields (minute hour day-of-month month day-of-week)")
-	}
-	for _, f := range fields {
-		if !cronField.MatchString(f) {
-			return Spec{}, false, fmt.Errorf("schedule: cron field %q is not valid", f)
-		}
+	cron, err := ValidateCron(pb.GetCron())
+	if err != nil {
+		return Spec{}, false, fmt.Errorf("schedule: %w", err)
 	}
 	tz := pb.GetTimezone()
 	if tz == "" {
@@ -83,7 +71,7 @@ func FromSpec(specJSON []byte) (s Spec, ok bool, err error) {
 	if err != nil {
 		return Spec{}, false, err
 	}
-	return Spec{Cron: strings.Join(fields, " "), Timezone: tz, Overlap: overlap}, true, nil
+	return Spec{Cron: cron, Timezone: tz, Overlap: overlap}, true, nil
 }
 
 func overlapName(p ajsv1.OverlapPolicy) (string, error) {

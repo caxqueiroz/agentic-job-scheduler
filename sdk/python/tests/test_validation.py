@@ -613,6 +613,15 @@ def test_all_problems_are_reported_together() -> None:
         "0 0 * * 0,7",
         "5/10 * * * *",
         "59 23 31 12 6",
+        # Also in validCrons, internal/schedules/cron_test.go: the API accepts
+        # exactly what the SDK accepts.
+        "* * * * *",
+        "0 6 * * MON-FRI",
+        "*/15 0-23/2 1,15,31 JAN-jun/2 0-7",
+        "59 23 31 12 7",
+        "0 0 1 1 SUN",
+        "5-5 * * dec sat",
+        "0 0 29 2 *",
     ],
 )
 def test_valid_cron_expressions(expr: str) -> None:

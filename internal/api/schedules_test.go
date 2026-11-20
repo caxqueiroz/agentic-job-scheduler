@@ -116,6 +116,37 @@ func TestDeployScheduleValidation(t *testing.T) {
 	}
 }
 
+// A deploy with an invalid cron is refused before anything is written: the
+// job keeps its latest version and its schedule, in Postgres and Temporal.
+func TestRejectedDeployKeepsSchedule(t *testing.T) {
+	ctx := context.Background()
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}}
+	h := newHarnessWith(t, mem)
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+	first := mustDeploy(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "0 2 * * *"}))
+	id := first.GetSchedule().GetTemporalScheduleId()
+	before := mem.schedules[id]
+
+	for _, cron := range []string{"99 99 * * *", "0 0 32 * *", "0 0 * FOO *", "*/0 * * * *", "0 5-2 * * *", "0 0 * * 8"} {
+		t.Run(cron, func(t *testing.T) {
+			_, err := deploySpec(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": cron}))
+			wantCode(t, err, connect.CodeInvalidArgument)
+		})
+	}
+	j, err := c.jobs.GetJob(ctx, connect.NewRequest(&ajsv1.GetJobRequest{Name: "nightly"}))
+	if err != nil || j.Msg.GetJob().GetLatestVersion() != 1 {
+		t.Fatalf("job after refused deploys: %v, %v", j, err)
+	}
+	s, err := c.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "nightly"}))
+	if err != nil || s.Msg.GetSchedule().GetCron() != "0 2 * * *" || s.Msg.GetSchedule().GetJobVersion() != 1 ||
+		s.Msg.GetSchedule().GetSyncPending() {
+		t.Fatalf("schedule after refused deploys: %v, %v", s, err)
+	}
+	if mem.schedules[id] != before {
+		t.Fatalf("temporal changed: %+v, was %+v", mem.schedules[id], before)
+	}
+}
+
 func TestScheduleFollowsDeploys(t *testing.T) {
 	ctx := context.Background()
 	mem := &memScheduler{schedules: map[string]schedules.Wanted{}}
