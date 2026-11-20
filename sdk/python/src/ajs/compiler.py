@@ -15,7 +15,7 @@ import zoneinfo
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Final
+from typing import Final, TypeGuard
 
 from ajs.definition import (
     APPROVAL_OUTPUTS,
@@ -300,7 +300,7 @@ def _outputs(task: Task, where: str, problems: _Problems) -> dict[str, JSONValue
     return result
 
 
-def _is_uint32(value: object) -> bool:
+def _is_uint32(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_UINT32
 
 
@@ -555,7 +555,8 @@ class _Compiler:
         if node.fan_out is not None:
             fan_out = self.fan_out(node, node.fan_out, where)
             if fan_out is not None:
-                bindings[node.fan_out.item] = {"item": {}}
+                item: JSONObject = {}
+                bindings[node.fan_out.item] = {"item": item}
         self.signature(node, where)
         return bindings, fan_out
 
@@ -586,12 +587,13 @@ class _Compiler:
         out: JSONObject = {"itemInput": spec.item}
         if items is not None:
             out["items"] = items
-        if not _is_uint32(max_parallel):
+        if _is_uint32(max_parallel):
+            if max_parallel:
+                out["maxParallel"] = max_parallel
+        else:
             self.problems.add(
                 where, f"max_parallel must be a whole number >= 0, got {max_parallel!r}"
             )
-        elif max_parallel:
-            out["maxParallel"] = max_parallel
         return out
 
     def signature(self, node: TaskNode, where: str) -> None:
@@ -879,7 +881,7 @@ def compile_definition(definition: Definition) -> JSONObject:
         raise SpecError(problems.items, job=job.name if isinstance(job.name, str) else None)
 
     document: JSONObject = {"specFormat": SPEC_FORMAT, "name": job.name}
-    if job.description:
+    if isinstance(job.description, str) and job.description:
         document["description"] = job.description
     if schema is not None:
         document["inputSchema"] = schema
