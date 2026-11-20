@@ -18,7 +18,11 @@ def test_approval_on_timeout_is_stored_only_when_given() -> None:
 
 def _payload(**over: object) -> dict[str, object]:
     base: dict[str, object] = {
-        "namespace_id": "ns", "run_id": "r", "task_id": "t", "function": "m:f", "kind": "llm",
+        "namespace_id": "ns",
+        "run_id": "r",
+        "task_id": "t",
+        "function": "m:f",
+        "kind": "llm",
     }
     base.update(over)
     return base

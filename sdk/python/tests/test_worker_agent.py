@@ -178,8 +178,13 @@ def test_tool_task_calls_the_declared_tool() -> None:
     with FakeServer(Reply(body={"id": 1})) as srv:
         declared = {"blog.publish": {"http": {"url": srv.url}, "input_schema": {}}}
         tools.configure(tools.Tools.from_mapping(declared))
-        res = run(lambda draft: {"draft": draft}, kind="tool", config={"tool": "blog.publish"},
-                  output_schema=None, args={"draft": "synthetic"})
+        res = run(
+            lambda draft: {"draft": draft},
+            kind="tool",
+            config={"tool": "blog.publish"},
+            output_schema=None,
+            args={"draft": "synthetic"},
+        )
     assert res == {"id": 1}
     assert srv.seen[0].headers["idempotency-key"] == "run-1:t"
 

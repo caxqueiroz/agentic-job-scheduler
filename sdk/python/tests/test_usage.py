@@ -15,8 +15,15 @@ from ajs.usage import Price, PriceTable, UsageLedger, parse_price
 
 @pytest.mark.parametrize(
     ("text", "pusd"),
-    [("3.00", 3_000_000), ("15", 15_000_000), ("0.0375", 37_500), ("0.15", 150_000),
-     ("0.000001", 1), ("0", 0), (" 1.5 ", 1_500_000)],
+    [
+        ("3.00", 3_000_000),
+        ("15", 15_000_000),
+        ("0.0375", 37_500),
+        ("0.15", 150_000),
+        ("0.000001", 1),
+        ("0", 0),
+        (" 1.5 ", 1_500_000),
+    ],
 )
 def test_parse_price(text: str, pusd: int) -> None:
     assert parse_price(text) == pusd

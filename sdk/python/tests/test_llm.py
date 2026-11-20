@@ -174,11 +174,13 @@ def test_no_model_is_a_config_error() -> None:
 
 
 def test_anthropic_adapter() -> None:
-    reply = Reply(body={
-        "model": "stub-model", "stop_reason": "end_turn",
+    body = {
+        "model": "stub-model",
+        "stop_reason": "end_turn",
         "content": [{"type": "text", "text": '{"summary": "ok"}'}],
         "usage": {"input_tokens": 12, "output_tokens": 3},
-    }, headers={"request-id": "req_123"})
+    }
+    reply = Reply(body=body, headers={"request-id": "req_123"})
     with FakeServer(reply) as srv:
         provider = llm.AnthropicProvider(api_key_env=KEY_ENV, base_url=srv.url, timeout=5)
         llm.configure(llm.LLMConfig(provider, PRICES))
@@ -197,11 +199,12 @@ def test_anthropic_adapter() -> None:
 
 
 def test_openai_compatible_adapter() -> None:
-    reply = Reply(body={
+    body = {
         "model": "stub-model",
         "choices": [{"finish_reason": "stop", "message": {"content": '{"summary": "ok"}'}}],
         "usage": {"prompt_tokens": 7, "completion_tokens": 2},
-    })
+    }
+    reply = Reply(body=body)
     with FakeServer(reply) as srv:
         provider = llm.OpenAICompatibleProvider(
             base_url=srv.url + "/v1", api_key_env=KEY_ENV, timeout=5

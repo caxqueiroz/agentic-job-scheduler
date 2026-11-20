@@ -34,17 +34,17 @@ _TYPES: Final = ("string", "number", "integer", "boolean", "object", "array", "n
 MAX_ERRORS: Final = 20
 
 #: Keywords this validator enforces.
-ENFORCED: Final = frozenset({
-    "type", "enum", "const", "properties", "required", "additionalProperties",
-    "minProperties", "maxProperties", "items", "minItems", "maxItems", "uniqueItems",
-    "minLength", "maxLength", "pattern", "minimum", "maximum", "exclusiveMinimum",
-    "exclusiveMaximum", "multipleOf", "allOf", "anyOf", "oneOf", "not",
-})
+_ENFORCED_NAMES: Final = (
+    "type enum const properties required additionalProperties minProperties maxProperties "
+    "items minItems maxItems uniqueItems minLength maxLength pattern minimum maximum "
+    "exclusiveMinimum exclusiveMaximum multipleOf allOf anyOf oneOf not"
+)
+_ANNOTATION_NAMES: Final = (
+    "title description default examples format $schema $id $comment deprecated readOnly writeOnly"
+)
+ENFORCED: Final = frozenset(_ENFORCED_NAMES.split())
 #: Keywords that only annotate and need no check.
-ANNOTATIONS: Final = frozenset({
-    "title", "description", "default", "examples", "format", "$schema", "$id",
-    "$comment", "deprecated", "readOnly", "writeOnly",
-})
+ANNOTATIONS: Final = frozenset(_ANNOTATION_NAMES.split())
 
 
 def unsupported(schema: object, path: str = "#") -> list[str]:
@@ -160,9 +160,9 @@ def _check(value: object, schema: object, path: list[str | int], errors: list[st
         if names and not any(n in _TYPES and _is_type(value, n) for n in names):
             errors.append(f"{where}: type")
             return
-    if "enum" in schema and isinstance(schema["enum"], list):
-        if not any(_equal(value, e) for e in schema["enum"]):
-            errors.append(f"{where}: enum")
+    enum = schema.get("enum")
+    if isinstance(enum, list) and not any(_equal(value, e) for e in enum):
+        errors.append(f"{where}: enum")
     if "const" in schema and not _equal(value, schema["const"]):
         errors.append(f"{where}: const")
 

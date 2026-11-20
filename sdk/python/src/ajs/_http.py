@@ -7,9 +7,9 @@ Every failure becomes a :class:`~ajs.errors.SafeError` built outside the
 
 from __future__ import annotations
 
+import contextlib
 import email.utils
 import json
-import socket
 import time
 import urllib.error
 import urllib.request
@@ -42,10 +42,8 @@ def retry_after(headers: Mapping[str, str]) -> float | None:
     if not value:
         return None
     value = value.strip()
-    try:
+    with contextlib.suppress(ValueError):
         return max(float(value), 0.0)
-    except ValueError:
-        pass
     try:
         when = email.utils.parsedate_to_datetime(value)
     except (TypeError, ValueError):
@@ -109,10 +107,10 @@ def post_json(
         status, hdrs = e.code, dict(e.headers.items()) if e.headers else {}
         e.close()
         failure = _status_error(status, hdrs, source, error, request_id_headers)
-    except (TimeoutError, socket.timeout):
+    except TimeoutError:
         failure = (timeout_error or error)("timed out", None, True)
     except urllib.error.URLError as e:
-        timed_out = isinstance(e.reason, TimeoutError | socket.timeout)
+        timed_out = isinstance(e.reason, TimeoutError)
         failure = (timeout_error or error)("timed out", None, True) if timed_out else error(
             "connection failed", None, True
         )
@@ -153,11 +151,9 @@ def _read_event(stream: Any, accept: Callable[[Any], bool]) -> bytes:
             return payload.encode("utf-8")
     if data:  # a last event without the blank line that ends it
         payload = "\n".join(data)
-        try:
+        with contextlib.suppress(ValueError):
             if accept(json.loads(payload)):
                 return payload.encode("utf-8")
-        except ValueError:
-            pass
     return b""
 
 
@@ -170,7 +166,10 @@ def _status_error(
 ) -> SafeError:
     if status == 429:
         return RateLimited(
-            source, "rate limited", status=status, request_id=request_id(headers, *id_headers),
+            source,
+            "rate limited",
+            status=status,
+            request_id=request_id(headers, *id_headers),
             retry_after=retry_after(headers),
         )
     retryable = status >= 500 or status == 408

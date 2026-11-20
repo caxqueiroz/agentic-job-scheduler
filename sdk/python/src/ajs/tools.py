@@ -258,7 +258,9 @@ class _MCPSession:
             msg["id"] = rid
         def is_reply(event: Any) -> bool:
             # Streams may carry server requests and notifications first.
-            return isinstance(event, Mapping) and event.get("id") == rid and "method" not in event
+            if not isinstance(event, Mapping):
+                return False
+            return bool(event.get("id") == rid and "method" not in event)
 
         resp = _http.post_json(
             self.tool.url,
@@ -307,15 +309,19 @@ class _MCPSession:
         return msg
 
     def call(self, args: Mapping[str, Any], key: str) -> dict[str, Any]:
-        self._rpc("initialize", {
+        init = {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {"name": "ajs-worker", "version": "1"},
-        })
+        }
+        self._rpc("initialize", init)
         self._rpc("notifications/initialized", {}, notify=True)
-        result = self._rpc("tools/call", {
-            "name": self.tool.tool, "arguments": dict(args), "_meta": {"idempotency_key": key},
-        })
+        call = {
+            "name": self.tool.tool,
+            "arguments": dict(args),
+            "_meta": {"idempotency_key": key},
+        }
+        result = self._rpc("tools/call", call)
         if not isinstance(result, Mapping):
             raise ToolError(self.tool.name, "tools/call returned no result")
         if result.get("isError"):
@@ -340,6 +346,8 @@ def configure(tools: Tools | None) -> None:
 def current_tools() -> Tools:
     global _tools
     with _tools_lock:
-        if _tools is None:
-            _tools = Tools.from_env()
-        return _tools
+        current = _tools
+        if current is None:
+            current = Tools.from_env()
+            _tools = current
+        return current

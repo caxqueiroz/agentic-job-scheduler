@@ -157,9 +157,8 @@ def test_arguments_are_validated_before_calling() -> None:
 def test_unknown_tool_and_missing_tool_setting() -> None:
     tools.configure(tools.Tools())
     task = tool_task()
-    with running(task) as ctx:
-        with pytest.raises(UnknownTool):
-            agent.finish({}, task, ctx)
+    with running(task) as ctx, pytest.raises(UnknownTool):
+        agent.finish({}, task, ctx)
     bare = task_input("tool", config={})
     with running(bare) as ctx, pytest.raises(AgentConfigError):
         agent.finish({}, bare, ctx)

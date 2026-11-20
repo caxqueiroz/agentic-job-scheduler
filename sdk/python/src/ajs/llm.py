@@ -100,7 +100,8 @@ class Provider(Protocol):
     answer with token counts: refusals are reported with ``refused``, so the
     tokens are recorded before the caller fails the attempt."""
 
-    name: str
+    @property
+    def name(self) -> str: ...
 
     def complete(self, request: LLMRequest) -> LLMResponse: ...
 
@@ -358,9 +359,7 @@ class LLMConfig:
         elif kind == "openai":
             if not base:
                 raise AgentConfigError("openai", "AJS_LLM_BASE_URL is required")
-            provider = OpenAICompatibleProvider(
-                base_url=base, api_key_env=key_env, timeout=timeout
-            )
+            provider = OpenAICompatibleProvider(base_url=base, api_key_env=key_env, timeout=timeout)
         else:
             raise AgentConfigError("llm", "AJS_LLM_PROVIDER must be stub, anthropic or openai")
         prices_file = env.get("AJS_LLM_PRICES_FILE")
@@ -383,9 +382,11 @@ def configure(config: LLMConfig | None) -> None:
 def current_config() -> LLMConfig:
     global _config
     with _config_lock:
-        if _config is None:
-            _config = LLMConfig.from_env()
-        return _config
+        cfg = _config
+        if cfg is None:
+            cfg = LLMConfig.from_env()
+            _config = cfg
+        return cfg
 
 
 def complete(
@@ -412,8 +413,11 @@ def complete(
         # Before the call: a schema we cannot enforce must not cost tokens.
         check_supported(schema, "llm output schema")
     request = LLMRequest(
-        model=name, messages=prompt.to_messages(), system=prompt.system,
-        max_tokens=prompt.max_tokens, json_schema=schema,
+        model=name,
+        messages=prompt.to_messages(),
+        system=prompt.system,
+        max_tokens=prompt.max_tokens,
+        json_schema=schema,
     )
     provider = cfg.provider.name
     resp = cfg.provider.complete(request)
