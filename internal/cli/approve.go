@@ -29,11 +29,12 @@ const maxCommentLen = 2000
 
 // The run's workflow applies a decision after the API accepts it, so the
 // commands poll the run for the outcome, every approvalPoll for at most
-// approvalWait.
-const (
-	approvalPoll = time.Second
-	approvalWait = 30 * time.Second
-)
+// approvalWait polls' worth of time. approvalWait also bounds the whole
+// wait, reads included, so a stalled API cannot hold the command after
+// the decision was accepted. A variable so tests can shorten it.
+const approvalPoll = time.Second
+
+var approvalWait = 30 * time.Second
 
 // Decision statuses in decisionView besides the approval statuses.
 const decisionSubmitted = "submitted"
@@ -173,17 +174,32 @@ func (c *cmdEnv) decisionError(ctx context.Context, cl *clients, runID, task str
 
 // awaitDecision polls the run until the approval of task is decided, the
 // wait ends, or ctx is cancelled. Our decision was accepted, so ending
-// without an outcome reports it as submitted.
+// without an outcome reports it as submitted. approvalWait bounds the
+// whole wait, including reads that stall.
 func (c *cmdEnv) awaitDecision(ctx context.Context, cl *clients, runID, task, verb, requestID string) (decisionView, error) {
 	submitted := decisionFromProto(runID, task, verb, requestID, nil)
+	waitCtx, cancel := context.WithTimeout(ctx, approvalWait)
+	defer cancel()
+	// notApplied reports the decision as submitted: the wait ran out, or it
+	// was stopped (Ctrl-C, or the caller's context ended).
+	notApplied := func() (decisionView, error) {
+		if ctx.Err() != nil {
+			submitted.Note = "stopped waiting; " + rerunNote
+		} else {
+			submitted.Note = "the run has not applied it yet; " + rerunNote
+		}
+		return submitted, nil
+	}
 	for polls := 0; ; polls++ {
-		a, err := findApproval(ctx, cl, runID, task)
+		a, err := findApproval(waitCtx, cl, runID, task)
 		switch {
+		// Connect sends the deadline to the server, so a read cut by it may
+		// fail as canceled or deadline_exceeded just before waitCtx
+		// reports it. Either way the decision was submitted.
+		case err != nil && (waitCtx.Err() != nil || cutShort(err)):
+			return notApplied()
 		case connect.CodeOf(err) == connect.CodePermissionDenied:
 			submitted.Note = "reading the outcome needs scope read"
-			return submitted, nil
-		case err != nil && ctx.Err() != nil:
-			submitted.Note = "stopped waiting; " + rerunNote
 			return submitted, nil
 		case err != nil:
 			ce := toCLIError(err)
@@ -200,11 +216,21 @@ func (c *cmdEnv) awaitDecision(ctx context.Context, cl *clients, runID, task, ve
 			submitted.Note = "the run has not applied it yet; " + rerunNote
 			return submitted, nil
 		}
-		if err := c.env.Sleep(ctx, approvalPoll); err != nil {
-			submitted.Note = "stopped waiting; " + rerunNote
+		if err := c.env.Sleep(waitCtx, approvalPoll); err != nil {
+			if waitCtx.Err() != nil && ctx.Err() == nil {
+				return notApplied() // the deadline
+			}
+			submitted.Note = "stopped waiting; " + rerunNote // interrupted
 			return submitted, nil
 		}
 	}
+}
+
+// cutShort reports whether a call ended because a deadline or cancellation
+// stopped it.
+func cutShort(err error) bool {
+	code := connect.CodeOf(err)
+	return code == connect.CodeDeadlineExceeded || code == connect.CodeCanceled
 }
 
 const rerunNote = "run the same command again later: once decided, it says who decided"

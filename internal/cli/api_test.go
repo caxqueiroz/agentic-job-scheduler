@@ -748,6 +748,63 @@ func (fakeRunService) GetRun(context.Context, *connect.Request[ajsv1.GetRunReque
 	return nil, connect.NewError(connect.CodeUnavailable, errors.New("index is down"))
 }
 
+// stallingRunService accepts decisions, then never answers GetRun until
+// the caller gives up.
+type stallingRunService struct {
+	ajsv1connect.UnimplementedRunServiceHandler
+}
+
+func (stallingRunService) Reject(context.Context, *connect.Request[ajsv1.RejectRequest]) (*connect.Response[ajsv1.RejectResponse], error) {
+	return connect.NewResponse(&ajsv1.RejectResponse{RequestId: "req-synthetic-8"}), nil
+}
+
+func (stallingRunService) GetRun(ctx context.Context, _ *connect.Request[ajsv1.GetRunRequest]) (*connect.Response[ajsv1.GetRunResponse], error) {
+	<-ctx.Done()
+	return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
+}
+
+// TestApproveWaitBoundsStalledReads checks that approvalWait bounds the
+// whole wait: a GetRun that never answers ends in submitted, not a hang.
+func TestApproveWaitBoundsStalledReads(t *testing.T) {
+	old := approvalWait
+	approvalWait = 100 * time.Millisecond
+	t.Cleanup(func() { approvalWait = old })
+	mux := http.NewServeMux()
+	mux.Handle(ajsv1connect.NewRunServiceHandler(stallingRunService{}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	env := testEnv(t, map[string]string{"AJS_API_URL": srv.URL, "AJS_TOKEN": "synthetic-token"})
+	env.HTTP = srv.Client()
+	runID := uuid.NewString()
+
+	for _, asJSON := range []bool{false, true} {
+		args := []string{"reject", runID, "review", "--reason", "synthetic"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		start := time.Now()
+		code, stdout, stderr := runCLI(t, env, args...)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("json=%v: took %v", asJSON, took)
+		}
+		mustCode(t, "reject", code, exitOK, stdout, stderr)
+		if stderr != "" {
+			t.Fatalf("json=%v: stderr %q", asJSON, stderr)
+		}
+		if !asJSON {
+			if !strings.Contains(stdout, "Submitted reject for task review of run "+runID+" (request req-synthetic-8).") ||
+				!strings.Contains(stdout, "the run has not applied it yet") {
+				t.Fatalf("stdout %q", stdout)
+			}
+			continue
+		}
+		v := decode[decisionView](t, "decision", stdout)
+		if v.Status != "submitted" || v.RequestID != "req-synthetic-8" || !strings.Contains(v.Note, "has not applied it yet") {
+			t.Fatalf("view %+v", v)
+		}
+	}
+}
+
 // TestApproveOutcomeUnreadable checks that a failure to read the outcome
 // still says the decision was submitted, with its request id.
 func TestApproveOutcomeUnreadable(t *testing.T) {
