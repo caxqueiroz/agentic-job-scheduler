@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// TokenService manages API tokens in the caller's namespace. Every method
+// requires scope admin.
+service TokenService {
+  // CreateToken mints a token in the caller's namespace. The secret is
+  // returned once and cannot be read again.
+  rpc CreateToken(CreateTokenRequest) returns (CreateTokenResponse) {}
+  // ListTokens lists tokens, newest first. Secrets are never returned.
+  rpc ListTokens(ListTokensRequest) returns (ListTokensResponse) {}
+  // RevokeToken revokes a token. Revoking twice is not an error.
+  rpc RevokeToken(RevokeTokenRequest) returns (RevokeTokenResponse) {}
+}
+
+// Scope is a permission a token carries. ADMIN implies every other scope.
+enum Scope {
+  SCOPE_UNSPECIFIED = 0;
+  SCOPE_READ = 1;
+  SCOPE_RUN = 2;
+  SCOPE_APPROVE = 3;
+  SCOPE_ADMIN = 4;
+}
+
+// Token describes an API token. It never holds the secret.
+message Token {
+  string id = 1;
+  string name = 2;
+  repeated Scope scopes = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp last_used_at = 5;
+  google.protobuf.Timestamp revoked_at = 6;
+}
+
+message CreateTokenRequest {
+  string name = 1;
+  repeated Scope scopes = 2;
+}
+
+message CreateTokenResponse {
+  Token token = 1;
+  // The bearer token. Shown once.
+  string secret = 2;
+  // Namespace the token belongs to (the caller's).
+  string namespace = 3;
+}
+
+message ListTokensRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListTokensResponse {
+  repeated Token tokens = 1;
+  string next_page_token = 2;
+}
+
+message RevokeTokenRequest {
+  string id = 1;
+}
+
+message RevokeTokenResponse {
+  Token token = 1;
+}

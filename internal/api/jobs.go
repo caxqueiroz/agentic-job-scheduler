@@ -1,0 +1,281 @@
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"regexp"
+	"sync"
+
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
+)
+
+const (
+	maxSpecBytes    = 1 << 20
+	maxCodeRefBytes = 1000
+)
+
+// jobNameRE matches the CHECK constraint on jobs.name.
+var jobNameRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+
+// JobServer implements ajs.v1.JobService.
+type JobServer struct{ *handlers }
+
+var _ ajsv1connect.JobServiceHandler = (*JobServer)(nil)
+
+func validJobName(name string) error {
+	if !jobNameRE.MatchString(name) {
+		return invalidArgument("job_name must be 1-128 letters, digits, '_', '.' or '-', starting with a letter or digit")
+	}
+	return nil
+}
+
+// DeployJobVersion stores a new immutable version. Versions of one job are
+// numbered in one transaction that locks the job row, so concurrent deploys
+// get distinct, consecutive numbers.
+func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[ajsv1.DeployJobVersionRequest]) (*connect.Response[ajsv1.DeployJobVersionResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m := req.Msg
+	if err := validJobName(m.GetJobName()); err != nil {
+		return nil, err
+	}
+	if m.GetCodeRef() == "" || len(m.GetCodeRef()) > maxCodeRefBytes {
+		return nil, invalidArgument("code_ref must be 1 to %d bytes", maxCodeRefBytes)
+	}
+	if m.GetSpec() == nil {
+		return nil, invalidArgument("spec is required")
+	}
+	specJSON, err := inputschema.Canonical(m.GetSpec().AsMap())
+	if err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	if len(specJSON) > maxSpecBytes {
+		return nil, invalidArgument("spec is larger than %d bytes", maxSpecBytes)
+	}
+	if _, err := inputschema.FromSpec(specJSON); err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	digest := sha256.Sum256(specJSON)
+
+	var v db.JobVersion
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		if err := q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()}); err != nil {
+			return fmt.Errorf("ensure job: %w", err)
+		}
+		job, err := q.LockJob(ctx, db.LockJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()})
+		if err != nil {
+			return fmt.Errorf("lock job: %w", err)
+		}
+		v, err = q.InsertJobVersion(ctx, db.InsertJobVersionParams{
+			NamespaceID: p.NamespaceID,
+			JobID:       job.ID,
+			Version:     job.LatestVersion + 1,
+			Spec:        specJSON,
+			CodeRef:     m.GetCodeRef(),
+			SpecDigest:  digest[:],
+		})
+		if err != nil {
+			return fmt.Errorf("insert version: %w", err)
+		}
+		if err := q.SetJobLatestVersion(ctx, db.SetJobLatestVersionParams{
+			NamespaceID: p.NamespaceID, ID: job.ID, LatestVersion: v.Version,
+		}); err != nil {
+			return fmt.Errorf("set latest version: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, s.internalError(ctx, "deploy job version failed", err)
+	}
+	out, err := versionToProto(m.GetJobName(), v)
+	if err != nil {
+		return nil, s.internalError(ctx, "encode job version failed", err)
+	}
+	s.logger.InfoContext(ctx, "job version deployed",
+		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version)
+	return connect.NewResponse(&ajsv1.DeployJobVersionResponse{Version: out}), nil
+}
+
+// ListJobs lists jobs by name.
+func (s *JobServer) ListJobs(ctx context.Context, req *connect.Request[ajsv1.ListJobsRequest]) (*connect.Response[ajsv1.ListJobsResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	size, err := pageSize(req.Msg.GetPageSize())
+	if err != nil {
+		return nil, err
+	}
+	c, _, err := decodeCursor(req.Msg.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListJobs(ctx, db.ListJobsParams{NamespaceID: p.NamespaceID, AfterName: c.Name, RowLimit: size + 1})
+	if err != nil {
+		return nil, s.internalError(ctx, "list jobs failed", err)
+	}
+	resp := &ajsv1.ListJobsResponse{Jobs: []*ajsv1.Job{}}
+	if int32(len(rows)) > size {
+		rows = rows[:size]
+		resp.NextPageToken = encodeCursor(cursor{Name: rows[len(rows)-1].Name})
+	}
+	for _, j := range rows {
+		resp.Jobs = append(resp.Jobs, jobToProto(j))
+	}
+	return connect.NewResponse(resp), nil
+}
+
+func (s *handlers) job(ctx context.Context, nsID uuid.UUID, name string) (db.Job, error) {
+	if err := validJobName(name); err != nil {
+		return db.Job{}, err
+	}
+	j, err := s.q.GetJobByName(ctx, db.GetJobByNameParams{NamespaceID: nsID, Name: name})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Job{}, notFound("job")
+	}
+	if err != nil {
+		return db.Job{}, s.internalError(ctx, "get job failed", err)
+	}
+	return j, nil
+}
+
+// GetJob returns one job.
+func (s *JobServer) GetJob(ctx context.Context, req *connect.Request[ajsv1.GetJobRequest]) (*connect.Response[ajsv1.GetJobResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job(ctx, p.NamespaceID, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&ajsv1.GetJobResponse{Job: jobToProto(j)}), nil
+}
+
+// ListJobVersions lists a job's versions, newest first.
+func (s *JobServer) ListJobVersions(ctx context.Context, req *connect.Request[ajsv1.ListJobVersionsRequest]) (*connect.Response[ajsv1.ListJobVersionsResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	size, err := pageSize(req.Msg.GetPageSize())
+	if err != nil {
+		return nil, err
+	}
+	c, has, err := decodeCursor(req.Msg.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job(ctx, p.NamespaceID, req.Msg.GetJobName())
+	if err != nil {
+		return nil, err
+	}
+	before := j.LatestVersion + 1
+	if has {
+		before = c.Version
+	}
+	rows, err := s.q.ListJobVersions(ctx, db.ListJobVersionsParams{
+		NamespaceID: p.NamespaceID, JobID: j.ID, BeforeVersion: before, RowLimit: size + 1,
+	})
+	if err != nil {
+		return nil, s.internalError(ctx, "list job versions failed", err)
+	}
+	resp := &ajsv1.ListJobVersionsResponse{Versions: []*ajsv1.JobVersion{}}
+	if int32(len(rows)) > size {
+		rows = rows[:size]
+		resp.NextPageToken = encodeCursor(cursor{Version: rows[len(rows)-1].Version})
+	}
+	for _, v := range rows {
+		out, err := versionToProto(j.Name, v)
+		if err != nil {
+			return nil, s.internalError(ctx, "encode job version failed", err)
+		}
+		resp.Versions = append(resp.Versions, out)
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// jobVersion returns a version of a job; version 0 means the latest.
+func (s *handlers) jobVersion(ctx context.Context, j db.Job, version int32) (db.JobVersion, error) {
+	if version < 0 {
+		return db.JobVersion{}, invalidArgument("version must not be negative")
+	}
+	if version == 0 {
+		version = j.LatestVersion
+	}
+	v, err := s.q.GetJobVersion(ctx, db.GetJobVersionParams{NamespaceID: j.NamespaceID, JobID: j.ID, Version: version})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.JobVersion{}, notFound("job version")
+	}
+	if err != nil {
+		return db.JobVersion{}, s.internalError(ctx, "get job version failed", err)
+	}
+	return v, nil
+}
+
+// GetJobVersion returns one version of a job.
+func (s *JobServer) GetJobVersion(ctx context.Context, req *connect.Request[ajsv1.GetJobVersionRequest]) (*connect.Response[ajsv1.GetJobVersionResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job(ctx, p.NamespaceID, req.Msg.GetJobName())
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.jobVersion(ctx, j, req.Msg.GetVersion())
+	if err != nil {
+		return nil, err
+	}
+	out, err := versionToProto(j.Name, v)
+	if err != nil {
+		return nil, s.internalError(ctx, "encode job version failed", err)
+	}
+	return connect.NewResponse(&ajsv1.GetJobVersionResponse{Version: out}), nil
+}
+
+// schemaCache keeps compiled input schemas by spec digest. Specs are
+// immutable, so an entry never goes stale.
+type schemaCache struct {
+	mu    sync.Mutex
+	max   int
+	items map[[32]byte]*inputschema.Schema
+}
+
+func newSchemaCache(maxItems int) *schemaCache {
+	return &schemaCache{max: maxItems, items: map[[32]byte]*inputschema.Schema{}}
+}
+
+func (c *schemaCache) get(v db.JobVersion) (*inputschema.Schema, error) {
+	var key [32]byte
+	copy(key[:], v.SpecDigest)
+	c.mu.Lock()
+	s, ok := c.items[key]
+	c.mu.Unlock()
+	if ok {
+		return s, nil
+	}
+	s, err := inputschema.FromSpec(v.Spec)
+	if err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	if len(c.items) >= c.max {
+		clear(c.items)
+	}
+	c.items[key] = s
+	c.mu.Unlock()
+	return s, nil
+}

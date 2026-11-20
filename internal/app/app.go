@@ -24,6 +24,10 @@ type Service struct {
 	DefaultPort string
 	// Register adds service routes to the mux. It may be nil.
 	Register func(mux *http.ServeMux, logger *slog.Logger) error
+	// Setup is like Register for services that hold resources or run
+	// background work: ctx is cancelled when shutdown starts, and the
+	// returned cleanup runs after the server has stopped. It may be nil.
+	Setup func(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (cleanup func(), err error)
 }
 
 // Main runs s until SIGINT or SIGTERM and returns the process exit code.
@@ -55,5 +59,23 @@ func run(ctx context.Context, s Service, logger *slog.Logger) error {
 			return fmt.Errorf("register routes: %w", err)
 		}
 	}
-	return server.ListenAndRun(ctx, logger, addr, mux)
+	if s.Setup == nil {
+		return server.ListenAndRun(ctx, logger, addr, mux)
+	}
+
+	// Background work started by Setup gets its own context, cancelled as
+	// soon as the server returns for any reason (shutdown or a listen
+	// error), and only then is cleanup run, which may wait for that work.
+	setupCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cleanup, err := s.Setup(setupCtx, mux, logger)
+	if err != nil {
+		return fmt.Errorf("set up service: %w", err)
+	}
+	err = server.ListenAndRun(ctx, logger, addr, mux)
+	cancel()
+	if cleanup != nil {
+		cleanup()
+	}
+	return err
 }

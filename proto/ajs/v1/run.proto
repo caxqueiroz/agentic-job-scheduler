@@ -1,0 +1,119 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// RunService starts, lists, describes and cancels runs. Every call works in
+// the namespace of the caller's token.
+service RunService {
+  // StartRun starts a run of a job version with inputs validated against the
+  // version's input schema. Requires scope run.
+  rpc StartRun(StartRunRequest) returns (StartRunResponse) {}
+  // ListRuns lists runs, newest first. Requires scope read.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {}
+  // GetRun returns a run and its task attempts. Requires scope read.
+  rpc GetRun(GetRunRequest) returns (GetRunResponse) {}
+  // CancelRun asks Temporal to cancel a run. Requires scope run.
+  rpc CancelRun(CancelRunRequest) returns (CancelRunResponse) {}
+}
+
+// RunStatus is the status of a run in the index.
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  // Recorded; the workflow start is not confirmed yet.
+  RUN_STATUS_PENDING = 1;
+  RUN_STATUS_RUNNING = 2;
+  // A cancel was requested and is not confirmed yet.
+  RUN_STATUS_CANCELLING = 3;
+  RUN_STATUS_SUCCEEDED = 4;
+  RUN_STATUS_FAILED = 5;
+  RUN_STATUS_CANCELLED = 6;
+}
+
+// TaskRunStatus is the status of one task attempt.
+enum TaskRunStatus {
+  TASK_RUN_STATUS_UNSPECIFIED = 0;
+  TASK_RUN_STATUS_PENDING = 1;
+  TASK_RUN_STATUS_RUNNING = 2;
+  TASK_RUN_STATUS_SUCCEEDED = 3;
+  TASK_RUN_STATUS_FAILED = 4;
+  TASK_RUN_STATUS_CANCELLED = 5;
+  TASK_RUN_STATUS_SKIPPED = 6;
+}
+
+// Run is one execution of a job version.
+message Run {
+  string id = 1;
+  string job_name = 2;
+  int32 job_version = 3;
+  RunStatus status = 4;
+  google.protobuf.Struct inputs = 5;
+  // Temporal workflow ID.
+  string workflow_id = 6;
+  google.protobuf.Timestamp created_at = 7;
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp finished_at = 9;
+  google.protobuf.Timestamp cancel_requested_at = 10;
+  string error = 11;
+}
+
+// TaskRun is one attempt of one task of a run.
+message TaskRun {
+  string task_id = 1;
+  int32 attempt = 2;
+  TaskRunStatus status = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  string error = 6;
+}
+
+message StartRunRequest {
+  string job_name = 1;
+  // 0 means the latest version.
+  int32 version = 2;
+  google.protobuf.Struct inputs = 3;
+}
+
+message StartRunResponse {
+  Run run = 1;
+}
+
+message ListRunsRequest {
+  // Only runs of this job.
+  string job_name = 1;
+  // Only runs with one of these statuses.
+  repeated RunStatus statuses = 2;
+  // Only runs created at or after this time.
+  google.protobuf.Timestamp created_after = 3;
+  // Only runs created before this time.
+  google.protobuf.Timestamp created_before = 4;
+  // Default 50, at most 500.
+  int32 page_size = 5;
+  string page_token = 6;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+  string next_page_token = 2;
+}
+
+message GetRunRequest {
+  string run_id = 1;
+}
+
+message GetRunResponse {
+  Run run = 1;
+  repeated TaskRun task_runs = 2;
+}
+
+message CancelRunRequest {
+  string run_id = 1;
+}
+
+message CancelRunResponse {
+  Run run = 1;
+}
