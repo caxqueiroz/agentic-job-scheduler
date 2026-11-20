@@ -81,18 +81,38 @@ ENTRYPOINT ["ajs"]
 CMD ["worker", "my_jobs.daily", "my_jobs.weekly"]
 ```
 
-Deploy each job with the image as its code reference, so a run can be
-traced to the code that ran it:
+Deploy each job with the image as its code reference, so each version
+records the code it was deployed with:
 
 ```bash
 AJS_TOKEN=ajs_... ajs deploy my_jobs.daily --code-ref registry.example/my-jobs:1.4.0
 ```
 
-Run as many worker replicas as you need: they poll the same Temporal task
-queues and share the work. Roll out new code by deploying new versions and
-starting workers with the new image; keep the old workers until runs of the
-old versions have finished. A task runs at least once: make side effects
-idempotent (see [writing-jobs.md](writing-jobs.md#retries-timeouts-and-idempotency)).
+The code reference is metadata: it records which code a version was
+deployed with, but it does not route tasks. A job's task queue depends only
+on its namespace and name (`ajs.<namespace id>.<job>`), and workers do no
+version routing, so every worker serving a job runs tasks of every version
+of that job, whichever image it runs.
+
+Run as many worker replicas as you need: they poll the same task queues and
+share the work. A task runs at least once, so make side effects idempotent
+(see [writing-jobs.md](writing-jobs.md#retries-timeouts-and-idempotency)).
+
+Rolling out new code:
+
+- **Compatible changes** (the new code can run tasks of the old versions,
+  and the old code can run those of the new version: same task functions,
+  same arguments and outputs): deploy the new version, then replace the
+  workers one by one. Old and new workers may run side by side.
+- **Incompatible changes** (a task renamed or removed, new or changed
+  arguments or outputs): drain, then replace. Stop starting runs of the job
+  (pause its schedule with `ScheduleService/PauseSchedule`, hold manual and
+  agent starts), wait until its runs have finished (`ajs runs --job NAME
+  --status running,pending,cancelling`), stop every old worker, start the
+  new workers, deploy the new version, then resume. Never run old and new
+  workers of the job together: either could pick up the other's tasks.
+- Alternatively, give the new code a new job name, so it gets its own task
+  queue, and retire the old job once its runs are done.
 
 ## Bring it up
 
