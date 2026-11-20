@@ -1,0 +1,46 @@
+{
+  "run": {
+    "run_id": "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
+    "job_name": "digest",
+    "job_version": 3,
+    "status": "failed",
+    "inputs": {
+      "topic": "synthetic topic"
+    },
+    "workflow_id": "run-0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
+    "created_at": "2026-03-04T09:00:00Z",
+    "started_at": "2026-03-04T09:00:01Z",
+    "finished_at": "2026-03-04T09:01:35Z",
+    "error": "task fetch failed"
+  },
+  "task_runs": [
+    {
+      "task_id": "plan",
+      "attempt": 1,
+      "status": "succeeded",
+      "started_at": "2026-03-04T09:00:01Z",
+      "finished_at": "2026-03-04T09:00:03Z"
+    },
+    {
+      "task_id": "fetch",
+      "attempt": 1,
+      "status": "failed",
+      "started_at": "2026-03-04T09:00:04Z",
+      "finished_at": "2026-03-04T09:00:34Z",
+      "error": "rate limited by provider\n(429)"
+    },
+    {
+      "task_id": "fetch",
+      "attempt": 2,
+      "status": "failed",
+      "started_at": "2026-03-04T09:00:40Z",
+      "finished_at": "2026-03-04T09:01:10Z",
+      "error": "timeout after 30s"
+    },
+    {
+      "task_id": "summarize",
+      "attempt": 1,
+      "status": "skipped"
+    }
+  ]
+}

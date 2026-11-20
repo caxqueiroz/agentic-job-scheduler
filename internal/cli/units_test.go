@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -323,6 +324,7 @@ func TestUsageErrors(t *testing.T) {
 		{"explain without run", []string{"explain"}, "want 1 argument(s)"},
 		{"deploy without module", []string{"deploy"}, "want 1 argument(s)"},
 		{"deploy without code ref", []string{"deploy", "jobs.daily"}, "--code-ref or AJS_CODE_REF is required"},
+		{"deploy blank python", []string{"deploy", "jobs.daily", "--code-ref", "img:1", "--python", " "}, "--python must name a command"},
 		{"login with argument", []string{"login", "ajs_secret"}, "want 0 argument(s), got 1"},
 		{"login token flag", []string{"login", "--token", "ajs_secret"}, "flag provided but not defined: -token"},
 	}
@@ -408,6 +410,29 @@ func TestBuildSpec(t *testing.T) {
 				t.Fatalf("spec = %v, name %q", got, name)
 			}
 		})
+	}
+}
+
+// TestBuildSpecWithPythonSDK runs the real Python SDK on an example job,
+// when uv is installed.
+func TestBuildSpecWithPythonSDK(t *testing.T) {
+	uv, err := exec.LookPath("uv")
+	if err != nil {
+		t.Skip("uv is not installed")
+	}
+	sdk, err := filepath.Abs("../../sdk/python")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PYTHONPATH", filepath.Join(sdk, "examples"))
+	env := Env{Exec: execCommand}
+	var stderr bytes.Buffer
+	spec, name, err := buildSpec(context.Background(), env, []string{uv, "run", "--frozen", "--project", sdk, "python"}, "linear", "", &stderr)
+	if err != nil {
+		t.Fatalf("buildSpec: %v\nSDK stderr: %s", err, stderr.String())
+	}
+	if name != "linear" || len(spec.GetFields()["tasks"].GetListValue().GetValues()) == 0 {
+		t.Fatalf("spec %q = %v", name, spec)
 	}
 }
 
