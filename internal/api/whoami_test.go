@@ -24,6 +24,7 @@ func TestWhoAmI(t *testing.T) {
 	}{
 		{"read token", "team-a", []auth.Scope{auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ}},
 		{"read and run", "team-b", []auth.Scope{auth.ScopeRun, auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ, ajsv1.Scope_SCOPE_RUN}},
+		{"read and approve", "team-b", []auth.Scope{auth.ScopeApprove, auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ, ajsv1.Scope_SCOPE_APPROVE}},
 		{"admin", "team-c", []auth.Scope{auth.ScopeAdmin}, []ajsv1.Scope{ajsv1.Scope_SCOPE_ADMIN}},
 	}
 	for _, tc := range tests {
@@ -47,6 +48,15 @@ func TestWhoAmI(t *testing.T) {
 		})
 	}
 
-	_, err := h.clients("").auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
-	wantCode(t, err, connect.CodeUnauthenticated)
+	// WhoAmI needs scope read: a valid token without it is refused with
+	// permission_denied (the MCP server relies on this to tell a valid token
+	// from an unknown one), and an unknown token is unauthenticated.
+	for _, sc := range []auth.Scope{auth.ScopeRun, auth.ScopeApprove} {
+		_, err := h.clients(h.token("team-a", sc)).auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		wantCode(t, err, connect.CodePermissionDenied)
+	}
+	for _, token := range []string{"", "ajs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"} {
+		_, err := h.clients(token).auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		wantCode(t, err, connect.CodeUnauthenticated)
+	}
 }
