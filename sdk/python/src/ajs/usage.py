@@ -35,7 +35,7 @@ def parse_price(text: object) -> int:
     non-negative decimal string with at most six decimals.
     """
     if not isinstance(text, str):
-        raise AgentConfigError("prices", "a price must be a decimal string, e.g. \"3.00\"")
+        raise AgentConfigError("prices", 'a price must be a decimal string, e.g. "3.00"')
     try:
         d = Decimal(text.strip())
     except InvalidOperation:

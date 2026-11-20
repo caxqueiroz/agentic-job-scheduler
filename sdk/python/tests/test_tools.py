@@ -154,6 +154,21 @@ def test_arguments_are_validated_before_calling() -> None:
     assert_safe_exception(e.value)
 
 
+def test_secret_bearing_argument_keys_stay_out_of_errors_and_logs() -> None:
+    # Arguments are a map whose keys are data, e.g. header names to values.
+    schema = {"type": "object", "additionalProperties": {"type": "string"}}
+    entry = {"http": {"url": "http://127.0.0.1:9"}, "input_schema": schema}
+    tools.configure(tools.Tools.from_mapping({"blog.publish": entry}))
+    task = tool_task()
+    with captured_logs() as logs, running(task) as ctx:
+        with pytest.raises(InvalidToolArguments) as e:
+            agent.finish({SECRET_MARKER: 1}, task, ctx)
+        f = agent.failure(e.value, ctx)
+    assert "/*: type" in str(e.value)
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
 def test_unknown_tool_and_missing_tool_setting() -> None:
     tools.configure(tools.Tools())
     task = tool_task()

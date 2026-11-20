@@ -126,6 +126,20 @@ def test_invalid_output_keeps_the_usage_and_leaks_nothing() -> None:
     assert_clean(f.message, f.details, logs.getvalue())
 
 
+def test_model_output_keys_stay_out_of_errors_and_logs() -> None:
+    schema = {"type": "object", "additionalProperties": {"type": "string"}}
+    stub = llm.StubProvider(responses=[f'{{"{SECRET_MARKER}": 1}}'])
+    llm.configure(llm.LLMConfig(stub, PRICES))
+    task = task_input("llm", output_schema=schema)
+    with captured_logs() as logs, running(task) as ctx:
+        with pytest.raises(InvalidModelOutput) as e:
+            agent.finish(llm.Prompt(user="x"), task, ctx)
+        f = agent.failure(e.value, ctx)
+    assert "/*: type" in str(e.value)
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
 def test_refusal() -> None:
     llm.configure(llm.LLMConfig(llm.StubProvider(responses=["<refuse>"]), PRICES))
     task = task_input("llm", output_schema=SCHEMA)

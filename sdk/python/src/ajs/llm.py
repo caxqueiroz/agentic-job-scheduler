@@ -121,7 +121,9 @@ def _example(schema: object) -> Any:
     t = schema.get("type")
     t = t[0] if isinstance(t, list) and t else t
     if t == "object" or "properties" in schema:
-        props = schema.get("properties") if isinstance(schema.get("properties"), Mapping) else {}
+        props = schema.get("properties")
+        if not isinstance(props, Mapping):
+            return {}
         return {k: _example(v) for k, v in props.items()}
     if t == "array":
         n = schema.get("minItems", 0) if isinstance(schema.get("minItems"), int) else 0

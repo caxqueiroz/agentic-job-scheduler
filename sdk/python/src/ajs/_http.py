@@ -111,8 +111,10 @@ def post_json(
         failure = (timeout_error or error)("timed out", None, True)
     except urllib.error.URLError as e:
         timed_out = isinstance(e.reason, TimeoutError)
-        failure = (timeout_error or error)("timed out", None, True) if timed_out else error(
-            "connection failed", None, True
+        failure = (
+            (timeout_error or error)("timed out", None, True)
+            if timed_out
+            else error("connection failed", None, True)
         )
     except OSError:
         failure = error("connection failed", None, True)

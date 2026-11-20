@@ -256,6 +256,7 @@ class _MCPSession:
         if not notify:
             rid = _next_id()
             msg["id"] = rid
+
         def is_reply(event: Any) -> bool:
             # Streams may carry server requests and notifications first.
             if not isinstance(event, Mapping):

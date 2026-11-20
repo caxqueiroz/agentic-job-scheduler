@@ -137,7 +137,7 @@ def test_validate_combinators() -> None:
     one = {"oneOf": [{"type": "number"}, {"type": "integer"}]}
     assert validate(1.5, one) == [] and validate(1, one) == ["/: oneOf"]
     strings = {"type": "object", "additionalProperties": {"type": "string"}}
-    assert validate({"a": 1}, strings) == ["/a: type"]
+    assert validate({"a": 1}, strings) == ["/*: type"]  # data keys are redacted
     assert validate("abc", {"type": "string", "pattern": "^a"}) == []
     assert validate("x/y", {"properties": {"a/b": {"type": "string"}}}) == []
 
@@ -177,6 +177,46 @@ def test_unsupported_keywords_are_refused_not_ignored(schema: dict[str, object])
     assert unsupported(schema)
     with pytest.raises(AgentConfigError, match="unsupported keywords"):
         validate("anything", schema)
+
+
+@pytest.mark.parametrize(
+    ("schema", "value", "ok"),
+    [
+        ({"const": {"enabled": True}}, {"enabled": True}, True),
+        ({"const": {"enabled": True}}, {"enabled": 1}, False),
+        ({"const": {"n": 1}}, {"n": 1.0}, True),
+        ({"const": {"n": 1}}, {"n": True}, False),
+        ({"enum": [[True]]}, [True], True),
+        ({"enum": [[True]]}, [1], False),
+        ({"enum": [[1, {"a": False}]]}, [1.0, {"a": False}], True),
+        ({"enum": [[1, {"a": False}]]}, [1, {"a": 0}], False),
+        ({"const": {"a": 1}}, {"a": 1, "b": 2}, False),
+        ({"const": [1, 2]}, [1, 2, 3], False),
+        ({"const": "1"}, 1, False),
+        ({"const": None}, False, False),
+    ],
+)
+def test_enum_and_const_use_json_equality_at_every_depth(
+    schema: dict[str, object], value: object, ok: bool
+) -> None:
+    assert (validate(value, schema) == []) is ok
+
+
+SECRET_KEY = "SYNTH-SECRET-KEY-5b1e"
+
+
+def test_errors_never_name_keys_taken_from_the_data() -> None:
+    schema = {
+        "type": "object",
+        "properties": {"known": {"type": "object", "additionalProperties": {"type": "string"}}},
+        "additionalProperties": {"type": "integer"},
+    }
+    data = {SECRET_KEY: "not an integer", "known": {SECRET_KEY: 5}}
+    problems = validate(data, schema)
+    assert sorted(problems) == ["/*: type", "/known/*: type"]
+    assert SECRET_KEY not in " ".join(problems)
+    # Keys declared by the schema are still named.
+    assert validate({"known": 1}, schema) == ["/known: type"]
 
 
 def test_annotations_are_accepted() -> None:

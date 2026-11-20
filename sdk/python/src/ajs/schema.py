@@ -17,7 +17,9 @@ check a schema up front.
 
 Errors name only the JSON pointer of the failing value and the keyword that
 failed (``/summary: type``), never the value itself: model output and tool
-arguments may hold data that must not reach logs.
+arguments may hold data that must not reach logs. Pointers name only
+property names the schema declares; an object key that comes from the data
+(one matched by ``additionalProperties``) is shown as ``*``.
 """
 
 from __future__ import annotations
@@ -32,6 +34,9 @@ from .errors import AgentConfigError
 
 _TYPES: Final = ("string", "number", "integer", "boolean", "object", "array", "null")
 MAX_ERRORS: Final = 20
+#: Stands for an object key taken from the data in error pointers. Only
+#: property names declared by the schema appear as they are.
+REDACTED_KEY: Final = "*"
 
 #: Keywords this validator enforces.
 _ENFORCED_NAMES: Final = (
@@ -124,9 +129,20 @@ def _canonical(value: object) -> str:
 
 
 def _equal(a: object, b: object) -> bool:
-    # JSON equality: true is not 1.
+    """JSON equality at every depth: true is not 1, 1 equals 1.0, objects
+    compare by keys and values, arrays element by element."""
     if isinstance(a, bool) or isinstance(b, bool):
-        return type(a) is type(b) and a == b
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, int | float) and isinstance(b, int | float):
+        return a == b
+    if isinstance(a, Mapping) and isinstance(b, Mapping):
+        return a.keys() == b.keys() and all(_equal(a[k], b[k]) for k in a)
+    if isinstance(a, list | tuple) and isinstance(b, list | tuple):
+        return len(a) == len(b) and all(_equal(x, y) for x, y in zip(a, b, strict=True))
+    if isinstance(a, Mapping | list | tuple | int | float) or isinstance(
+        b, Mapping | list | tuple | int | float
+    ):
+        return False
     return a == b
 
 
@@ -192,14 +208,17 @@ def _check_string(value: str, schema: Mapping[str, Any], where: str, errors: lis
 
 
 def _check_number(value: float, schema: Mapping[str, Any], where: str, errors: list[str]) -> None:
-    for key, bad in (
-        ("minimum", lambda v, b: v < b),
-        ("maximum", lambda v, b: v > b),
-        ("exclusiveMinimum", lambda v, b: v <= b),
-        ("exclusiveMaximum", lambda v, b: v >= b),
-    ):
+    for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum"):
         bound = schema.get(key)
-        if isinstance(bound, int | float) and not isinstance(bound, bool) and bad(value, bound):
+        if not isinstance(bound, int | float) or isinstance(bound, bool):
+            continue
+        broken = {
+            "minimum": value < bound,
+            "maximum": value > bound,
+            "exclusiveMinimum": value <= bound,
+            "exclusiveMaximum": value >= bound,
+        }[key]
+        if broken:
             errors.append(f"{where}: {key}")
     step = schema.get("multipleOf")
     if isinstance(step, int | float) and not isinstance(step, bool) and step > 0:
@@ -233,7 +252,9 @@ def _check_object(
         elif extra is False:
             errors.append(f"{where}: additionalProperties")
         elif isinstance(extra, Mapping):
-            _check(item, extra, [*path, key], errors)
+            # The key comes from the data, not the schema, and may itself be
+            # secret: errors show it as "*".
+            _check(item, extra, [*path, REDACTED_KEY], errors)
 
 
 def _check_array(
