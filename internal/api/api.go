@@ -50,11 +50,24 @@ func Register(mux *http.ServeMux, d Deps) error {
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewScheduleServiceHandler(&ScheduleServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewWebhookServiceHandler(&WebhookServer{h}, opts) },
 	} {
 		path, handler := svc()
 		mux.Handle(path, handler)
 		d.Logger.Info("registered service", "path", path)
 	}
+
+	// Webhook calls carry a webhook secret instead of an API token: they get
+	// their own chain, and the secret is checked before the body is read.
+	ingestOpts := connect.WithHandlerOptions(
+		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger)),
+		connect.WithReadMaxBytes(maxInputBytes),
+	)
+	path, ingest := ajsv1connect.NewWebhookIngestServiceHandler(&WebhookIngestServer{h}, ingestOpts)
+	ingest = h.webhookAuth(ingest)
+	mux.Handle(path, ingest)
+	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
+	d.Logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
 	return nil
 }
 

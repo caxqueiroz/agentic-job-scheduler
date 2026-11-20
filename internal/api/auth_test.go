@@ -19,7 +19,11 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_run_proto,
 	ajsv1.File_ajs_v1_token_proto,
 	ajsv1.File_ajs_v1_schedule_proto,
+	ajsv1.File_ajs_v1_webhook_proto,
 }
+
+// tokenless are procedures that take a webhook secret, not an API token.
+var tokenless = map[string]bool{"/ajs.v1.WebhookIngestService/Deliver": true}
 
 func allProcedures() []string {
 	var out []string
@@ -27,6 +31,9 @@ func allProcedures() []string {
 		for i := range f.Services().Len() {
 			svc := f.Services().Get(i)
 			for j := range svc.Methods().Len() {
+				if tokenless["/"+string(svc.FullName())+"/"+string(svc.Methods().Get(j).Name())] {
+					continue
+				}
 				out = append(out, "/"+string(svc.FullName())+"/"+string(svc.Methods().Get(j).Name()))
 			}
 		}
@@ -100,6 +107,18 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.ScheduleService/ResumeSchedule": func(ctx context.Context, c clients) error {
 		_, err := c.schedules.ResumeSchedule(ctx, connect.NewRequest(&ajsv1.ResumeScheduleRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/CreateWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.CreateWebhook(ctx, connect.NewRequest(&ajsv1.CreateWebhookRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/GetWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.GetWebhook(ctx, connect.NewRequest(&ajsv1.GetWebhookRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/DeleteWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.DeleteWebhook(ctx, connect.NewRequest(&ajsv1.DeleteWebhookRequest{JobName: "none"}))
 		return err
 	},
 	"/ajs.v1.TokenService/CreateToken": func(ctx context.Context, c clients) error {
