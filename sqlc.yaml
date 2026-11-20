@@ -1,0 +1,12 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: sql/migrations
+    queries: sql/queries
+    gen:
+      go:
+        package: db
+        out: gen/db
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
