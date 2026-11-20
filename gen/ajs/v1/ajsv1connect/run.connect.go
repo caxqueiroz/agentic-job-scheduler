@@ -43,6 +43,10 @@ const (
 	RunServiceCancelRunProcedure = "/ajs.v1.RunService/CancelRun"
 	// RunServiceListTaskLogsProcedure is the fully-qualified name of the RunService's ListTaskLogs RPC.
 	RunServiceListTaskLogsProcedure = "/ajs.v1.RunService/ListTaskLogs"
+	// RunServiceApproveProcedure is the fully-qualified name of the RunService's Approve RPC.
+	RunServiceApproveProcedure = "/ajs.v1.RunService/Approve"
+	// RunServiceRejectProcedure is the fully-qualified name of the RunService's Reject RPC.
+	RunServiceRejectProcedure = "/ajs.v1.RunService/Reject"
 )
 
 // RunServiceClient is a client for the ajs.v1.RunService service.
@@ -59,6 +63,13 @@ type RunServiceClient interface {
 	// ListTaskLogs returns the log lines of a run's tasks in (task, item,
 	// attempt, seq) order. Requires scope read.
 	ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error)
+	// Approve submits an approval for a waiting approval task. Requires scope
+	// approve. The run's workflow decides: the first decision for a waiting
+	// approval wins, so read the outcome from GetRun.
+	Approve(context.Context, *connect.Request[v1.ApproveRequest]) (*connect.Response[v1.ApproveResponse], error)
+	// Reject submits a rejection for a waiting approval task. Requires scope
+	// approve. As for Approve, the outcome is read from GetRun.
+	Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error)
 }
 
 // NewRunServiceClient constructs a client for the ajs.v1.RunService service. By default, it uses
@@ -102,6 +113,18 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(runServiceMethods.ByName("ListTaskLogs")),
 			connect.WithClientOptions(opts...),
 		),
+		approve: connect.NewClient[v1.ApproveRequest, v1.ApproveResponse](
+			httpClient,
+			baseURL+RunServiceApproveProcedure,
+			connect.WithSchema(runServiceMethods.ByName("Approve")),
+			connect.WithClientOptions(opts...),
+		),
+		reject: connect.NewClient[v1.RejectRequest, v1.RejectResponse](
+			httpClient,
+			baseURL+RunServiceRejectProcedure,
+			connect.WithSchema(runServiceMethods.ByName("Reject")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -112,6 +135,8 @@ type runServiceClient struct {
 	getRun       *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
 	cancelRun    *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
 	listTaskLogs *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
+	approve      *connect.Client[v1.ApproveRequest, v1.ApproveResponse]
+	reject       *connect.Client[v1.RejectRequest, v1.RejectResponse]
 }
 
 // StartRun calls ajs.v1.RunService.StartRun.
@@ -139,6 +164,16 @@ func (c *runServiceClient) ListTaskLogs(ctx context.Context, req *connect.Reques
 	return c.listTaskLogs.CallUnary(ctx, req)
 }
 
+// Approve calls ajs.v1.RunService.Approve.
+func (c *runServiceClient) Approve(ctx context.Context, req *connect.Request[v1.ApproveRequest]) (*connect.Response[v1.ApproveResponse], error) {
+	return c.approve.CallUnary(ctx, req)
+}
+
+// Reject calls ajs.v1.RunService.Reject.
+func (c *runServiceClient) Reject(ctx context.Context, req *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error) {
+	return c.reject.CallUnary(ctx, req)
+}
+
 // RunServiceHandler is an implementation of the ajs.v1.RunService service.
 type RunServiceHandler interface {
 	// StartRun starts a run of a job version with inputs validated against the
@@ -153,6 +188,13 @@ type RunServiceHandler interface {
 	// ListTaskLogs returns the log lines of a run's tasks in (task, item,
 	// attempt, seq) order. Requires scope read.
 	ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error)
+	// Approve submits an approval for a waiting approval task. Requires scope
+	// approve. The run's workflow decides: the first decision for a waiting
+	// approval wins, so read the outcome from GetRun.
+	Approve(context.Context, *connect.Request[v1.ApproveRequest]) (*connect.Response[v1.ApproveResponse], error)
+	// Reject submits a rejection for a waiting approval task. Requires scope
+	// approve. As for Approve, the outcome is read from GetRun.
+	Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error)
 }
 
 // NewRunServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -192,6 +234,18 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(runServiceMethods.ByName("ListTaskLogs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runServiceApproveHandler := connect.NewUnaryHandler(
+		RunServiceApproveProcedure,
+		svc.Approve,
+		connect.WithSchema(runServiceMethods.ByName("Approve")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runServiceRejectHandler := connect.NewUnaryHandler(
+		RunServiceRejectProcedure,
+		svc.Reject,
+		connect.WithSchema(runServiceMethods.ByName("Reject")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunServiceStartRunProcedure:
@@ -204,6 +258,10 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 			runServiceCancelRunHandler.ServeHTTP(w, r)
 		case RunServiceListTaskLogsProcedure:
 			runServiceListTaskLogsHandler.ServeHTTP(w, r)
+		case RunServiceApproveProcedure:
+			runServiceApproveHandler.ServeHTTP(w, r)
+		case RunServiceRejectProcedure:
+			runServiceRejectHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -231,4 +289,12 @@ func (UnimplementedRunServiceHandler) CancelRun(context.Context, *connect.Reques
 
 func (UnimplementedRunServiceHandler) ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.ListTaskLogs is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) Approve(context.Context, *connect.Request[v1.ApproveRequest]) (*connect.Response[v1.ApproveResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.Approve is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.Reject is not implemented"))
 }

@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/hex"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -81,6 +83,57 @@ var taskStatusToProto = map[string]ajsv1.TaskRunStatus{
 	"failed":    ajsv1.TaskRunStatus_TASK_RUN_STATUS_FAILED,
 	"cancelled": ajsv1.TaskRunStatus_TASK_RUN_STATUS_CANCELLED,
 	"skipped":   ajsv1.TaskRunStatus_TASK_RUN_STATUS_SKIPPED,
+	"waiting":   ajsv1.TaskRunStatus_TASK_RUN_STATUS_WAITING,
+}
+
+var approvalStatusToProto = map[string]ajsv1.ApprovalStatus{
+	runs.ApprovalWaiting:   ajsv1.ApprovalStatus_APPROVAL_STATUS_WAITING,
+	runs.ApprovalApproved:  ajsv1.ApprovalStatus_APPROVAL_STATUS_APPROVED,
+	runs.ApprovalRejected:  ajsv1.ApprovalStatus_APPROVAL_STATUS_REJECTED,
+	runs.ApprovalTimedOut:  ajsv1.ApprovalStatus_APPROVAL_STATUS_TIMED_OUT,
+	runs.ApprovalCancelled: ajsv1.ApprovalStatus_APPROVAL_STATUS_CANCELLED,
+}
+
+// picoPerUSD is the number of pico-USD in one USD.
+const picoPerUSD = 1_000_000_000_000
+
+// formatUSD writes a pico-USD amount as an exact decimal USD string, with no
+// trailing zeros: 67_500_000 is "0.0000675", 3*picoPerUSD is "3".
+func formatUSD(pusd int64) string {
+	sign := ""
+	if pusd < 0 {
+		sign, pusd = "-", -pusd
+	}
+	whole, frac := pusd/picoPerUSD, pusd%picoPerUSD
+	if frac == 0 {
+		return sign + strconv.FormatInt(whole, 10)
+	}
+	f := strings.TrimRight(fmt.Sprintf("%012d", frac), "0")
+	return sign + strconv.FormatInt(whole, 10) + "." + f
+}
+
+func usageToProto(in, out, cost int64, complete bool) *ajsv1.Usage {
+	return &ajsv1.Usage{
+		InputTokens: in, OutputTokens: out, CostPusd: cost, CostUsd: formatUSD(cost), CostComplete: complete,
+	}
+}
+
+func approvalToProto(a db.Approval) *ajsv1.Approval {
+	out := &ajsv1.Approval{
+		TaskId:      a.TaskID,
+		Status:      approvalStatusToProto[a.Status],
+		Message:     a.Message,
+		RequestedAt: ts(a.RequestedAt),
+		ExpiresAt:   optTS(a.ExpiresAt),
+		OnTimeout:   a.OnTimeout,
+		DecidedBy:   a.DecidedByName.String,
+		DecidedAt:   optTS(a.DecidedAt),
+		Comment:     a.Comment.String,
+	}
+	if a.DecidedByTokenID != nil {
+		out.DecidedByTokenId = a.DecidedByTokenID.String()
+	}
+	return out
 }
 
 // runRow is the shape shared by GetRunRow and ListRunsRow.
@@ -136,6 +189,12 @@ func taskRunToProto(t db.TaskRun) (*ajsv1.TaskRun, error) {
 		StartedAt:  optTS(t.StartedAt),
 		FinishedAt: optTS(t.FinishedAt),
 		Error:      t.Error.String,
+		ErrorType:  t.ErrorType.String,
+		Model:      t.Model.String,
+		Provider:   t.Provider.String,
+	}
+	if t.LlmCalls != nil {
+		out.Usage = usageToProto(t.InputTokens, t.OutputTokens, t.CostPusd.Int64, t.CostComplete)
 	}
 	if len(t.Outputs) > 0 {
 		outputs, err := jsonToStruct(t.Outputs)
