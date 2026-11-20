@@ -9,14 +9,24 @@ import { App } from "../App";
 import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
 import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } from "../gen/ajs/v1/job_pb";
 import {
+  ApprovalSchema,
+  ApprovalStatus,
+  LogLevel,
   RunSchema,
   RunService,
   RunStatus,
+  RunTrigger,
+  TaskLogSchema,
   TaskRunSchema,
   TaskRunStatus,
+  UsageSchema,
+  type Approval,
   type ListRunsRequest,
+  type ListTaskLogsRequest,
   type Run,
+  type TaskLog,
   type TaskRun,
+  type Usage,
 } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 
@@ -66,6 +76,7 @@ export function run(over: Partial<Omit<Run, "$typeName" | "$unknown">> = {}): Ru
     inputs: { topic: "weather", api_key: "should-not-show" },
     createdAt: timestampFromMs(t0),
     startedAt: timestampFromMs(t0),
+    trigger: RunTrigger.MANUAL,
     ...over,
   });
 }
@@ -81,6 +92,43 @@ export function taskRun(taskId: string, attempt: number, status: TaskRunStatus, 
   });
 }
 
+// usage builds the token use and cost of an attempt or a run.
+export function usage(inputTokens: number, outputTokens: number, costUsd: string, complete = true): Usage {
+  const [whole, frac = ""] = costUsd.split(".");
+  return create(UsageSchema, {
+    inputTokens: BigInt(inputTokens),
+    outputTokens: BigInt(outputTokens),
+    costPusd: BigInt(whole) * 1_000_000_000_000n + BigInt(frac.padEnd(12, "0")),
+    costUsd,
+    costComplete: complete,
+  });
+}
+
+export function approval(taskId: string, over: Partial<Omit<Approval, "$typeName" | "$unknown">> = {}): Approval {
+  return create(ApprovalSchema, {
+    taskId,
+    status: ApprovalStatus.WAITING,
+    message: "Publish the digest?",
+    requestedAt: timestampFromMs(t0 + 30_000),
+    onTimeout: "reject",
+    ...over,
+  });
+}
+
+const instanceRow = /^(.*)\[(\d+)\]$/;
+
+// logLine builds a stored log line of a task row ("task" or "task[i]").
+export function logLine(taskRowId: string, attempt: number, seq: number, message: string, level = LogLevel.INFO): TaskLog {
+  const m = instanceRow.exec(taskRowId);
+  return create(TaskLogSchema, {
+    taskId: m ? m[1] : taskRowId,
+    itemIndex: m ? Number(m[2]) : undefined,
+    attempt,
+    taskRowId,
+    line: { seq: BigInt(seq), time: timestampFromMs(t0 + seq * 1000), level, message },
+  });
+}
+
 export type Backend = {
   namespace: string;
   scopes: Scope[];
@@ -88,9 +136,20 @@ export type Backend = {
   versions: JobVersion[];
   runs: Run[];
   taskRuns: TaskRun[];
+  usage?: Usage;
+  approvals: Approval[];
+  // Stored log lines in the API's (task, item, attempt, seq) order.
+  logs: TaskLog[];
+  // The largest log page the fake serves, to exercise paging.
+  logPageSize: number;
   listRuns: ReturnType<typeof vi.fn<(req: ListRunsRequest) => void>>;
   getRun: ReturnType<typeof vi.fn<() => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
+  listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
+  approve: ReturnType<typeof vi.fn<(runId: string, taskId: string, comment: string) => void>>;
+  reject: ReturnType<typeof vi.fn<(runId: string, taskId: string, comment: string) => void>>;
+  // When set, Approve and Reject fail with this message.
+  decideError?: string;
   authHeaders: string[];
 };
 
@@ -106,9 +165,15 @@ export function backend(over: Partial<Backend> = {}): Backend {
       taskRun("fetch", 2, TaskRunStatus.SUCCEEDED, 10, 20),
       taskRun("summarize", 1, TaskRunStatus.RUNNING, 20),
     ],
+    approvals: [],
+    logs: [],
+    logPageSize: 500,
     listRuns: vi.fn(),
     getRun: vi.fn(),
     cancelRun: vi.fn(),
+    listTaskLogs: vi.fn(),
+    approve: vi.fn(),
+    reject: vi.fn(),
     authHeaders: [],
     ...over,
   };
@@ -116,6 +181,27 @@ export function backend(over: Partial<Backend> = {}): Backend {
 
 function notFound(what: string): ConnectError {
   return new ConnectError(`${what} not found`, Code.NotFound);
+}
+
+function logToken(l: TaskLog): string {
+  return `${l.taskRowId}#${l.attempt}#${l.line?.seq ?? 0n}`;
+}
+
+// decide records a decision on a waiting approval, like the workflow would:
+// the first decision wins.
+function decide(b: Backend, taskId: string, status: ApprovalStatus, comment: string): string {
+  if (b.decideError) {
+    throw new ConnectError(b.decideError, Code.FailedPrecondition);
+  }
+  const a = b.approvals.find((x) => x.taskId === taskId);
+  if (!a) throw notFound("approval");
+  if (a.status === ApprovalStatus.WAITING) {
+    a.status = status;
+    a.decidedBy = "ui-token";
+    a.decidedAt = timestampFromMs(t0 + 60_000);
+    a.comment = comment;
+  }
+  return "req-1";
 }
 
 // transportFor serves the API from b. Every call needs validToken.
@@ -172,7 +258,10 @@ export function transportFor(b: Backend) {
             authed(ctx.requestHeader);
             b.listRuns(req);
             const runs = b.runs.filter(
-              (r) => (!req.jobName || r.jobName === req.jobName) && (req.statuses.length === 0 || req.statuses.includes(r.status)),
+              (r) =>
+                (!req.jobName || r.jobName === req.jobName) &&
+                (req.statuses.length === 0 || req.statuses.includes(r.status)) &&
+                (req.triggers.length === 0 || req.triggers.includes(r.trigger)),
             );
             return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
           },
@@ -181,7 +270,34 @@ export function transportFor(b: Backend) {
             b.getRun();
             const r = b.runs.find((x) => x.id === req.runId);
             if (!r) throw notFound("run");
-            return { run: r, taskRuns: b.taskRuns };
+            return { run: r, taskRuns: b.taskRuns, usage: b.usage, approvals: b.approvals };
+          },
+          listTaskLogs(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listTaskLogs(req);
+            // Pages like the API: the token names the last line returned, and
+            // the last page has no token.
+            const all = b.logs.filter(
+              (l) =>
+                (!req.taskId || l.taskId === req.taskId) &&
+                (req.itemIndex === undefined || l.itemIndex === req.itemIndex) &&
+                (req.attempt === 0 || l.attempt === req.attempt),
+            );
+            const after = req.pageToken ? all.findIndex((l) => logToken(l) === req.pageToken) + 1 : 0;
+            const size = Math.min(req.pageSize > 0 ? req.pageSize : 50, b.logPageSize);
+            const page = all.slice(after, after + size);
+            const more = after + size < all.length;
+            return { logs: page, nextPageToken: more ? logToken(page[page.length - 1]) : "" };
+          },
+          approve(req, ctx) {
+            authed(ctx.requestHeader);
+            b.approve(req.runId, req.taskId, req.comment);
+            return { requestId: decide(b, req.taskId, ApprovalStatus.APPROVED, req.comment) };
+          },
+          reject(req, ctx) {
+            authed(ctx.requestHeader);
+            b.reject(req.runId, req.taskId, req.comment);
+            return { requestId: decide(b, req.taskId, ApprovalStatus.REJECTED, req.comment) };
           },
           cancelRun(req, ctx) {
             authed(ctx.requestHeader);
