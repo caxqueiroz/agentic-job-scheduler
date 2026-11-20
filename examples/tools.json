@@ -1,0 +1,15 @@
+{
+  "inventory.lookup": {
+    "http": {"url": "http://flaky-tool:8099/lookup", "method": "POST", "timeout": 10},
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "sku": {"type": "string"},
+        "quantity": {"type": "integer"},
+        "fail_first": {"type": "integer"},
+        "mode": {"enum": ["flaky", "broken"]}
+      },
+      "required": ["sku", "quantity", "fail_first", "mode"]
+    }
+  }
+}
