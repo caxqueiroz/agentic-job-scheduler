@@ -94,3 +94,40 @@ The fixed ports above are for `make dev` only. Tests and CI add
 (`127.0.0.1::PORT`), and run under a unique compose project name, so several
 runs can share a machine. `deploy/smoke.sh` finds the ports with
 `docker compose port`.
+
+## Security checks
+
+Every pull request runs the **Dependency vulnerabilities** CI job. It fails the
+PR when a dependency has a known vulnerability:
+
+| Check | Command | Fails on |
+|-------|---------|----------|
+| Go | `make vuln-go`: `govulncheck ./...`, pinned in `tools/go.mod` | a known vulnerability in code we actually call |
+| UI | `make vuln-ui`: `npm audit --omit=dev --audit-level=high` on `ui/package-lock.json` | a high or critical advisory in a runtime dependency |
+| Python SDK | `make vuln-python`: `pip-audit` on the runtime dependencies locked in `sdk/python/uv.lock` | **any** known vulnerability (pip-audit has no severity filter) |
+
+Run all three locally with `make vuln`. `make vuln-selftest` checks that the
+gates work. It builds throwaway projects in a temporary directory, each pinned
+to a release with a published advisory, and expects every check to fail on them
+and pass on this tree. It needs network access and is not run in CI.
+
+What the tools send: none of them uploads source code. `npm audit` sends the
+package names and versions from the lockfile to the npm registry. `pip-audit`
+looks up each locked package name and version in the PyPI vulnerability API.
+`govulncheck` downloads advisory data for our module paths from vuln.go.dev and
+analyses the code locally.
+
+CI installs from the committed lockfiles (`npm ci`, `uv sync --frozen`), so
+every run, and every audit, sees the same versions. Dependabot
+(`.github/dependabot.yml`) opens weekly update PRs for npm, Go modules (root and
+`tools/`), the Python SDK (`uv.lock`) and GitHub Actions.
+
+SonarCloud reads `sonar-project.properties`. It skips generated code (`gen/`,
+`ui/src/gen/`) and test data. The project key and organization follow
+SonarCloud's default naming and must be confirmed when the repository is
+linked. The coverage report paths are reserved: CI does not produce coverage
+yet. To produce the reports locally:
+
+- Go: `go test -coverprofile=coverage.out ./...`
+- Python: `uv run --with pytest-cov pytest --cov=ajs --cov-report=xml:coverage.xml` (from `sdk/python`)
+- UI: no test runner yet. `ui/coverage/lcov.info` is reserved for one.
