@@ -619,6 +619,13 @@ class _Compiler:
                 self.problems.add(
                     where, f"parameter {name!r} is positional-only; it cannot be bound"
                 )
+            elif param.kind is param.VAR_POSITIONAL and not accepts_any:
+                # Inputs are passed by keyword, which *args never receives.
+                self.problems.add(
+                    where,
+                    f"parameter {name!r} is *{name}, which cannot take a keyword argument; "
+                    "use a list parameter instead",
+                )
         for name, param in parameters.items():
             if param.kind in (param.VAR_KEYWORD, param.VAR_POSITIONAL):
                 continue

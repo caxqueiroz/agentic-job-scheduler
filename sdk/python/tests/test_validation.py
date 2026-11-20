@@ -31,6 +31,14 @@ def _posonly(a: int, /) -> None:
     return None
 
 
+def _star(*items: str) -> None:
+    return None
+
+
+def _star_and_kwargs(*items: str, **options: object) -> None:
+    return None
+
+
 noop = ajs.task(id="noop")(_noop)
 source = ajs.task(
     id="source",
@@ -44,6 +52,8 @@ source = ajs.task(
 sink = ajs.task(id="sink")(_sink)
 scorer = ajs.task(id="scorer", outputs={"ok": {"type": "boolean"}})(_scorer)
 posonly = ajs.task(id="posonly")(_posonly)
+star = ajs.task(id="star")(_star)
+star_and_kwargs = ajs.task(id="star_and_kwargs")(_star_and_kwargs)
 review = ajs.approval("review", message="Go?")
 
 SCHEMA = {"type": "object", "properties": {"topic": {"type": "string"}}}
@@ -143,6 +153,18 @@ INPUT_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = [
     ),
     ("missing input", lambda: sink(), {}, "missing input 'text' (required by _sink)"),
     ("positional-only", lambda: posonly(a=1), {}, "parameter 'a' is positional-only"),
+    (
+        "keyword binding to *args",
+        lambda: star(items=["x"]),
+        {},
+        "parameter 'items' is *items, which cannot take a keyword argument",
+    ),
+    (
+        "fan-out item bound to *args",
+        lambda: star.map(over=["x"], item="items"),
+        {},
+        "parameter 'items' is *items, which cannot take a keyword argument",
+    ),
     (
         "undeclared output",
         lambda: sink(text=source().output("nope")),
@@ -559,6 +581,18 @@ def test_all_problems_are_reported_together() -> None:
 )
 def test_valid_cron_expressions(expr: str) -> None:
     assert cron_problems(expr) == []
+
+
+def test_star_args_task_without_bindings_builds() -> None:
+    assert build(lambda: star()).task_ids == ["star"]
+
+
+def test_kwargs_receive_a_name_that_matches_star_args() -> None:
+    # With **options, f(items=...) is a valid call: items lands in options.
+    spec = build(lambda: star_and_kwargs(items=["x"])).to_dict()
+    assert spec["tasks"][0]["inputs"] == {"items": {"literal": ["x"]}}
+    assert star_and_kwargs.fn is not None
+    star_and_kwargs.fn(items=["x"])
 
 
 def test_valid_job_builds() -> None:
