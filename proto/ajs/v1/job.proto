@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// JobService deploys and describes jobs and their versions. Every call works
+// in the namespace of the caller's token.
+service JobService {
+  // DeployJobVersion uploads a job spec and code reference as a new,
+  // immutable version. The job is created on its first deploy.
+  // Requires scope admin.
+  rpc DeployJobVersion(DeployJobVersionRequest) returns (DeployJobVersionResponse) {}
+  // ListJobs lists jobs by name. Requires scope read.
+  rpc ListJobs(ListJobsRequest) returns (ListJobsResponse) {}
+  // GetJob returns one job. Requires scope read.
+  rpc GetJob(GetJobRequest) returns (GetJobResponse) {}
+  // ListJobVersions lists a job's versions, newest first. Requires scope read.
+  rpc ListJobVersions(ListJobVersionsRequest) returns (ListJobVersionsResponse) {}
+  // GetJobVersion returns one version of a job (the latest when version is
+  // 0). Requires scope read.
+  rpc GetJobVersion(GetJobVersionRequest) returns (GetJobVersionResponse) {}
+}
+
+// Job is a named job in a namespace.
+message Job {
+  string name = 1;
+  // Highest deployed version number.
+  int32 latest_version = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp updated_at = 4;
+}
+
+// JobVersion is one immutable deploy of a job.
+message JobVersion {
+  string job_name = 1;
+  int32 version = 2;
+  // The job spec produced by the Python SDK. An optional top-level
+  // "input_schema" (JSON Schema) validates run inputs.
+  google.protobuf.Struct spec = 3;
+  // Container image or package version holding the job code.
+  string code_ref = 4;
+  // Hex SHA-256 of the canonical spec JSON.
+  string spec_digest = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message DeployJobVersionRequest {
+  string job_name = 1;
+  google.protobuf.Struct spec = 2;
+  string code_ref = 3;
+}
+
+message DeployJobVersionResponse {
+  JobVersion version = 1;
+}
+
+message ListJobsRequest {
+  // Default 50, at most 500.
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListJobsResponse {
+  repeated Job jobs = 1;
+  // Empty when there are no more results.
+  string next_page_token = 2;
+}
+
+message GetJobRequest {
+  string name = 1;
+}
+
+message GetJobResponse {
+  Job job = 1;
+}
+
+message ListJobVersionsRequest {
+  string job_name = 1;
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListJobVersionsResponse {
+  repeated JobVersion versions = 1;
+  string next_page_token = 2;
+}
+
+message GetJobVersionRequest {
+  string job_name = 1;
+  // 0 means the latest version.
+  int32 version = 2;
+}
+
+message GetJobVersionResponse {
+  JobVersion version = 1;
+}
