@@ -148,6 +148,55 @@ ajs worker my_jobs.daily
 | `AJS_LOG_FLUSH_TIMEOUT` | `2s` | How long a finished task waits for its logs to be sent |
 | `LOG_LEVEL` | `info` | Level of the worker's own logs and of task logs |
 
+## Agent tasks
+
+**`llm` tasks.** An `@ajs.llm_task(model=...)` function either returns its
+outputs, or returns `ajs.Prompt(user=..., system=...)`. The worker then calls
+the deployment's model, checks the answer against the task's declared outputs
+(or `config={"output_schema": ...}`), and returns it as the outputs. Task code
+may also call `ajs.llm.complete(...)` any number of times. Every call's tokens
+and cost are recorded for the attempt, also when the attempt then fails
+(`InvalidModelOutput`, `ModelRefusal`, `RateLimited`, `ProviderError`), and
+`GetRun` shows them per attempt and in total.
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `AJS_LLM_PROVIDER` | `stub` | `stub`, `anthropic` or `openai` (any OpenAI-compatible API). The stub never leaves the process |
+| `AJS_LLM_BASE_URL` | Anthropic's API | API base URL; required for `openai` |
+| `AJS_LLM_API_KEY_ENV` | | *Name* of the variable holding the API key (required for `anthropic`) |
+| `AJS_LLM_PRICES_FILE` | | JSON `{"<model>": {"input": "3.00", "output": "15.00"}}`, USD per million tokens, at most 6 decimals |
+| `AJS_LLM_TIMEOUT` | `120` | Seconds per call |
+| `AJS_TOOLS_FILE` | | JSON tool declarations, see `ajs/tools.py` |
+
+Costs are exact integers in pico-USD (1e-12 USD). A model without a price
+records its tokens but no cost, and the run's cost is marked incomplete.
+Structured output is checked with a small JSON Schema subset (`ajs.schema`).
+
+**`tool` tasks.** An `@ajs.tool_task(tool="name", idempotency=...)` function
+returns the tool's arguments; the worker validates them against the tool's
+`input_schema` and calls the HTTP endpoint or MCP tool the deployment
+declares. Every call carries the task's idempotency key (the same on every
+attempt, distinct per fan-out item): an `Idempotency-Key` header for HTTP,
+`params._meta.idempotency_key` for MCP. Errors are `ToolError`,
+`ToolTimeout`, `RateLimited`, `InvalidToolArguments` or `UnknownTool`.
+
+**`approval` tasks.** `ajs.approval("review", message=..., wait=timedelta(days=2),
+on_timeout="reject")` waits for `RunService.Approve` or `Reject` (scope
+`approve`). The first decision wins; without one before `wait`, the
+`on_timeout` outcome applies. Outputs: `approved`, `comment`, `decided_by`
+(the token's name, or `timeout`) and `decided_at`.
+
+**Rate limits.** `RateLimited` errors are retried on their own backoff
+(5 s doubling to 10 min, never sooner than the provider's `Retry-After`),
+separate from the task's retry backoff; they still count as attempts.
+
+**Logs.** Provider and tool failures are `ajs.SafeError`s: their messages
+hold only a provider or tool name, a fixed description, an HTTP status, a
+request id and a retry delay, never prompts, completions, response bodies,
+headers or keys, and they are logged without a traceback. Exceptions raised
+by your own task code are logged with their traceback as before, so do not
+put prompts or secrets in your own exception messages.
+
 The Python `ajs` command only has `worker` and `spec`. The Go `ajs` command
 line (`cmd/ajs`) is a separate tool for tokens and, later, deploy and runs.
 

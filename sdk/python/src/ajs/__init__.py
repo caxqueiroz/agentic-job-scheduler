@@ -22,7 +22,8 @@ from ajs.definition import (
     task,
     tool_task,
 )
-from ajs.errors import SpecError
+from ajs.errors import SafeError, SpecError
+from ajs.llm import Message, Prompt
 from ajs.runtime import TaskContext, current_task
 from ajs.spec import JobSpec, compute_version
 
@@ -31,8 +32,11 @@ __all__ = [
     "Job",
     "JobInput",
     "JobSpec",
+    "Message",
     "OutputRef",
+    "Prompt",
     "RetryPolicy",
+    "SafeError",
     "Schedule",
     "SpecError",
     "Task",

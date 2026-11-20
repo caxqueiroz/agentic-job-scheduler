@@ -15,6 +15,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Final
 
+from .usage import UsageLedger
+
 #: Default limit on the JSON encoding of a task's outputs. Temporal refuses
 #: payloads over 2 MiB; outputs also travel through the run index.
 DEFAULT_MAX_OUTPUT_BYTES: Final = 256 * 1024
@@ -50,6 +52,8 @@ class TaskInput:
     args: Mapping[str, Any]
     idempotency_mode: str
     idempotency_key: str
+    #: JSON Schema of the outputs object of an llm or tool task, if any.
+    output_schema: Mapping[str, Any] | None = None
 
     @classmethod
     def from_payload(cls, payload: Mapping[str, Any]) -> TaskInput:
@@ -82,6 +86,9 @@ class TaskInput:
         mode = text("idempotency_mode", required=False) or "idempotent"
         if mode not in IDEMPOTENCY_MODES:
             raise ValueError(f"task input field 'idempotency_mode' is unknown: {mode!r}")
+        schema = payload.get("output_schema")
+        if schema is not None and not isinstance(schema, Mapping):
+            raise ValueError("task input field 'output_schema' must be null or a JSON object")
         return cls(
             namespace_id=text("namespace_id"),
             run_id=text("run_id"),
@@ -95,6 +102,7 @@ class TaskInput:
             args=dict(args),
             idempotency_mode=mode,
             idempotency_key=text("idempotency_key", required=False),
+            output_schema=dict(schema) if schema is not None else None,
         )
 
 
@@ -205,6 +213,8 @@ class TaskContext:
     #: Set when the run or task is cancelled. Sync tasks should check it.
     cancelled: threading.Event = field(default_factory=threading.Event)
     _heartbeat: Callable[..., None] = _no_heartbeat
+    #: Language model calls of this attempt, with their tokens and cost.
+    usage: UsageLedger = field(default_factory=UsageLedger)
 
     @property
     def run_id(self) -> str:

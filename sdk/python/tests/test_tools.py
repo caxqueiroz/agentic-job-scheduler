@@ -1,0 +1,253 @@
+"""Tool tasks: declared HTTP and MCP tools against a local fake server, with
+argument validation, idempotency keys and error classification."""
+
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+from agentkit import (
+    BODY_MARKER,
+    SECRET_MARKER,
+    assert_clean,
+    assert_safe_exception,
+    captured_logs,
+    running,
+    task_input,
+)
+from fakehttp import FakeServer, Reply, Seen
+
+from ajs import agent, runtime, tools
+from ajs.errors import (
+    AgentConfigError,
+    InvalidToolArguments,
+    RateLimited,
+    ToolError,
+    ToolTimeout,
+    UnknownTool,
+)
+
+AUTH_ENV = "AJS_TEST_SYNTH_TOOL_AUTH"
+ARGS_SCHEMA = {"type": "object", "properties": {"draft": {"type": "string"}}, "required": ["draft"]}
+
+
+def setup_function() -> None:
+    os.environ[AUTH_ENV] = SECRET_MARKER
+
+
+def teardown_function() -> None:
+    os.environ.pop(AUTH_ENV, None)
+    tools.configure(None)
+
+
+def http_tool(url: str, **extra: object) -> tools.Tools:
+    http = {"url": url, "headers_from_env": {"Authorization": AUTH_ENV}, "timeout": 2, **extra}
+    return tools.Tools.from_mapping({"blog.publish": {"http": http, "input_schema": ARGS_SCHEMA}})
+
+
+def tool_task(**kw: Any) -> runtime.TaskInput:
+    return task_input("tool", config={"tool": "blog.publish"}, **kw)
+
+
+def test_http_tool_call() -> None:
+    with FakeServer(Reply(body={"url": "https://blog.example/post/1"})) as srv:
+        tools.configure(http_tool(srv.url + "/publish"))
+        task = tool_task()
+        with running(task) as ctx:
+            out = agent.finish({"draft": "synthetic"}, task, ctx)
+    assert out == {"url": "https://blog.example/post/1"}
+    seen = srv.seen[0]
+    assert seen.path == "/publish" and seen.body == {"draft": "synthetic"}
+    assert seen.headers["authorization"] == SECRET_MARKER
+    assert seen.headers["idempotency-key"] == "00000000-0000-4000-8000-000000000002:draft"
+
+
+def test_idempotency_key_is_stable_across_attempts_and_distinct_per_item() -> None:
+    with FakeServer(Reply(503, {"error": "busy"}), Reply(body={"ok": True})) as srv:
+        tools.configure(http_tool(srv.url, idempotency_header="X-Request-Key"))
+        for attempt in (1, 2):
+            task = tool_task(attempt=attempt)
+            with running(task) as ctx:
+                try:
+                    agent.finish({"draft": "x"}, task, ctx)
+                except ToolError as e:
+                    assert attempt == 1 and e.retryable and e.status == 503
+        for item in (0, 1):
+            task = tool_task(item_index=item)
+            with running(task) as ctx:
+                agent.finish({"draft": "x"}, task, ctx)
+        keyed = tool_task(idempotency_mode="keyed", idempotency_key="order-42")
+        with running(keyed) as ctx:
+            agent.finish({"draft": "x"}, keyed, ctx)
+    keys = [s.headers["x-request-key"] for s in srv.seen]
+    assert keys[0] == keys[1]  # a retry sends the same key
+    assert keys[2] != keys[3] and keys[2].endswith(":0") and keys[3].endswith(":1")
+    assert keys[4] == "order-42"
+
+
+@pytest.mark.parametrize(
+    ("reply", "error", "retryable"),
+    [
+        (Reply(400, {"error": BODY_MARKER}), ToolError, False),
+        (Reply(500, {"error": BODY_MARKER}), ToolError, True),
+        (Reply(429, {"error": BODY_MARKER}, {"Retry-After": "3"}), RateLimited, True),
+        (Reply(200, f"<p>{BODY_MARKER}</p>", {"Content-Type": "text/html"}), ToolError, True),
+        (Reply(200, {}, delay=3.0), ToolTimeout, True),
+    ],
+)
+def test_http_tool_errors_are_classified(
+    reply: Reply, error: type[Exception], retryable: bool
+) -> None:
+    with FakeServer(reply) as srv:
+        tools.configure(http_tool(srv.url))
+        task = tool_task()
+        with captured_logs() as logs, running(task) as ctx:
+            with pytest.raises(error) as e:
+                agent.finish({"draft": SECRET_MARKER}, task, ctx)
+            f = agent.failure(e.value, ctx)
+    assert f.non_retryable is (not retryable) and f.safe
+    if error is RateLimited:
+        assert f.details[0]["retry_after_s"] == 3
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
+def test_arguments_are_validated_before_calling() -> None:
+    with FakeServer(Reply(body={})) as srv:
+        tools.configure(http_tool(srv.url))
+        task = tool_task()
+        with running(task) as ctx:
+            with pytest.raises(InvalidToolArguments) as e:
+                agent.finish({"draft": 1, "secret": SECRET_MARKER}, task, ctx)
+            with pytest.raises(InvalidToolArguments):
+                agent.finish("not a dict", task, ctx)
+    assert srv.seen == []
+    assert "/draft: type" in str(e.value) and not e.value.retryable
+    assert_safe_exception(e.value)
+
+
+def test_unknown_tool_and_missing_tool_setting() -> None:
+    tools.configure(tools.Tools())
+    task = tool_task()
+    with running(task) as ctx:
+        with pytest.raises(UnknownTool):
+            agent.finish({}, task, ctx)
+    bare = task_input("tool", config={})
+    with running(bare) as ctx, pytest.raises(AgentConfigError):
+        agent.finish({}, bare, ctx)
+
+
+def test_tools_file_and_config_errors() -> None:
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "tools.json"
+        mcp = {"url": "http://127.0.0.1:9/mcp", "tool": "search"}
+        p.write_text(json.dumps({"s": {"mcp": mcp}}))
+        t = tools.Tools.from_env({"AJS_TOOLS_FILE": str(p)}).get("s")
+        assert t.kind == "mcp" and t.tool == "search" and SECRET_MARKER not in repr(t)
+    assert tools.Tools.from_env({}).tools == {}
+    for bad in (
+        [],
+        {"t": {}},
+        {"t": {"http": {"url": "ftp://x"}}},
+        {"t": {"http": {"url": "http://x", "timeout": 0}}},
+        {"t": {"mcp": {"url": "http://x"}}},
+        {"t": {"http": {"url": "http://x"}, "mcp": {"url": "http://x", "tool": "y"}}},
+    ):
+        with pytest.raises(AgentConfigError):
+            tools.Tools.from_mapping(bad)
+    os.environ.pop(AUTH_ENV)
+    with FakeServer(Reply(body={})) as srv:
+        tool = http_tool(srv.url).get("blog.publish")
+        with pytest.raises(AgentConfigError):
+            tools.call(tool, {"draft": "x"}, "k")
+    assert srv.seen == []
+
+
+def mcp_server(result: object = None, error: object = None, sse: bool = False) -> FakeServer:
+    def handle(seen: Seen) -> Reply:
+        msg = seen.body
+        if msg.get("method") == "notifications/initialized":
+            return Reply(202, None)
+        if msg.get("method") == "initialize":
+            init = {"protocolVersion": tools.MCP_PROTOCOL_VERSION}
+            return Reply(
+                body={"jsonrpc": "2.0", "id": msg["id"], "result": init},
+                headers={"Mcp-Session-Id": "session-1"},
+            )
+        reply: dict[str, object] = {"jsonrpc": "2.0", "id": msg["id"]}
+        if error is not None:
+            reply["error"] = error
+        else:
+            reply["result"] = result
+        if sse:
+            stream = f"event: message\ndata: {json.dumps(reply)}\n\n"
+            return Reply(body=stream, headers={"Content-Type": "text/event-stream"})
+        return Reply(body=reply)
+
+    return FakeServer(handler=handle)
+
+
+def mcp_tools(url: str, **extra: object) -> tools.Tools:
+    mcp = {"url": url + "/mcp", "tool": "publish", "timeout": 2, **extra}
+    schema = {"type": "object", "required": ["draft"]}
+    return tools.Tools.from_mapping({"blog.publish": {"mcp": mcp, "input_schema": schema}})
+
+
+def test_mcp_tool_call() -> None:
+    with mcp_server({"structuredContent": {"id": 7}, "content": []}) as srv:
+        tools.configure(mcp_tools(srv.url, idempotency_argument="request_key"))
+        task = tool_task(item_index=3)
+        with running(task) as ctx:
+            out = agent.finish({"draft": "x"}, task, ctx)
+    assert out == {"id": 7}
+    methods = [s.body["method"] for s in srv.seen]
+    assert methods == ["initialize", "notifications/initialized", "tools/call"]
+    call = srv.seen[2]
+    key = "00000000-0000-4000-8000-000000000002:draft:3"
+    assert call.body["params"]["name"] == "publish"
+    assert call.body["params"]["_meta"] == {"idempotency_key": key}
+    assert call.body["params"]["arguments"] == {"draft": "x", "request_key": key}
+    assert call.headers["mcp-session-id"] == "session-1"
+
+
+def test_mcp_sse_and_text_content() -> None:
+    with mcp_server({"content": [{"type": "text", "text": "done"}]}, sse=True) as srv:
+        tools.configure(mcp_tools(srv.url))
+        task = tool_task()
+        with running(task) as ctx:
+            out = agent.finish({"draft": "x"}, task, ctx)
+    assert out == {"content": [{"type": "text", "text": "done"}]}
+
+
+TOOL_FAILED = {"isError": True, "content": [{"type": "text", "text": BODY_MARKER}]}
+BAD_PARAMS = {"code": -32602, "message": BODY_MARKER}
+RPC_RATE_LIMIT = {"code": 429, "message": BODY_MARKER, "data": {"retry_after": 4}}
+
+
+@pytest.mark.parametrize(
+    ("result", "error", "expected", "retryable"),
+    [
+        (TOOL_FAILED, None, ToolError, False),
+        (None, BAD_PARAMS, ToolError, False),
+        (None, RPC_RATE_LIMIT, RateLimited, True),
+    ],
+)
+def test_mcp_errors(
+    result: object, error: object, expected: type[Exception], retryable: bool
+) -> None:
+    with mcp_server(result, error) as srv:
+        tools.configure(mcp_tools(srv.url))
+        task = tool_task()
+        with captured_logs() as logs, running(task) as ctx:
+            with pytest.raises(expected) as e:
+                agent.finish({"draft": "x"}, task, ctx)
+            f = agent.failure(e.value, ctx)
+    assert f.non_retryable is (not retryable)
+    if expected is RateLimited:
+        assert f.details[0]["retry_after_s"] == 4
+    assert_safe_exception(e.value)
+    assert_clean(f.message, logs.getvalue())

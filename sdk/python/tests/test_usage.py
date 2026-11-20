@@ -1,0 +1,135 @@
+"""Exact prices, the usage ledger and the schema validator."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from ajs.errors import AgentConfigError
+from ajs.schema import validate
+from ajs.usage import Price, PriceTable, UsageLedger, parse_price
+
+
+@pytest.mark.parametrize(
+    ("text", "pusd"),
+    [("3.00", 3_000_000), ("15", 15_000_000), ("0.0375", 37_500), ("0.15", 150_000),
+     ("0.000001", 1), ("0", 0), (" 1.5 ", 1_500_000)],
+)
+def test_parse_price(text: str, pusd: int) -> None:
+    assert parse_price(text) == pusd
+
+
+@pytest.mark.parametrize("bad", ["0.0000001", "-1", "abc", "NaN", "Infinity", 3, None, ""])
+def test_parse_price_rejects(bad: object) -> None:
+    with pytest.raises(AgentConfigError):
+        parse_price(bad)
+
+
+def test_price_table_and_cost_totals() -> None:
+    table = PriceTable.from_mapping({"fast": {"input": "0.0375", "output": "0.15"}})
+    price = table.get("fast")
+    assert price == Price(37_500, 150_000)
+    assert table.get("other") is None
+
+    ledger = UsageLedger()
+    assert not ledger and ledger.to_dict() is None
+    ledger.record("stub", "fast", 1000, 200, price)
+    ledger.record("stub", "fast", 1, 1, price)
+    usage = ledger.to_dict()
+    assert usage is not None
+    # 1000*37500 + 200*150000 + 37500 + 150000, exactly.
+    assert usage["cost_pusd"] == 67_500_000 + 187_500
+    assert usage["input_tokens"] == 1001 and usage["output_tokens"] == 201
+    assert usage["cost_complete"] is True
+    assert len(usage["calls"]) == 2
+
+    ledger.record("stub", "other", 10, 5, table.get("other"))
+    usage = ledger.to_dict()
+    assert usage is not None
+    assert usage["cost_complete"] is False
+    assert usage["cost_pusd"] == 67_687_500  # unpriced calls never count as zero cost
+    assert usage["calls"][-1]["cost_pusd"] is None
+    assert usage["model"] == "other"
+
+
+def test_unpriced_only_has_no_cost() -> None:
+    ledger = UsageLedger()
+    ledger.record("stub", "m", 3, 4, None)
+    usage = ledger.to_dict()
+    assert usage is not None and usage["cost_pusd"] is None and usage["cost_complete"] is False
+
+
+def test_negative_tokens_count_as_zero() -> None:
+    ledger = UsageLedger()
+    ledger.record("stub", "m", -5, -1, Price(1, 1))
+    usage = ledger.to_dict()
+    assert usage is not None and usage["input_tokens"] == 0 and usage["cost_pusd"] == 0
+
+
+def test_price_table_errors() -> None:
+    for bad in ([], {"m": "3"}, {"m": {"input": "1"}}, {"m": {"input": "1", "output": "x"}}):
+        with pytest.raises(AgentConfigError):
+            PriceTable.from_mapping(bad)
+
+
+def test_price_file() -> None:
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "prices.json"
+        p.write_text(json.dumps({"m": {"input": "2", "output": "4"}}))
+        assert PriceTable.from_file(p).get("m") == Price(2_000_000, 4_000_000)
+        p.write_text("{not json")
+        with pytest.raises(AgentConfigError):
+            PriceTable.from_file(p)
+
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "title": {"type": "string", "minLength": 3},
+        "score": {"type": "integer", "minimum": 0, "maximum": 10},
+        "tags": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+        "kind": {"enum": ["a", "b"]},
+    },
+    "required": ["title", "score"],
+    "additionalProperties": False,
+}
+
+
+@pytest.mark.parametrize(
+    ("value", "errors"),
+    [
+        ({"title": "abc", "score": 3}, []),
+        ({"title": "abc", "score": 3.0}, []),
+        ({"title": "abc"}, ["/score: required"]),
+        ({"title": "ab", "score": 3}, ["/title: minLength"]),
+        ({"title": "abc", "score": 11}, ["/score: maximum"]),
+        ({"title": "abc", "score": True}, ["/score: type"]),
+        ({"title": "abc", "score": 1, "tags": ["x", 2]}, ["/tags/1: type"]),
+        ({"title": "abc", "score": 1, "tags": ["x", "y", "z"]}, ["/tags: maxItems"]),
+        ({"title": "abc", "score": 1, "kind": "c"}, ["/kind: enum"]),
+        ({"title": "abc", "score": 1, "extra": 1}, ["/: additionalProperties"]),
+        ("text", ["/: type"]),
+    ],
+)
+def test_validate(value: object, errors: list[str]) -> None:
+    assert validate(value, SCHEMA) == errors
+
+
+def test_validate_never_echoes_values() -> None:
+    problems = validate({"title": "SYNTH-PROMPT-7f3a", "score": "SYNTH-SECRET-91c2"}, SCHEMA)
+    assert problems == ["/score: type"]
+    assert "SYNTH" not in " ".join(problems)
+
+
+def test_validate_combinators() -> None:
+    s = {"anyOf": [{"type": "string"}, {"type": "integer"}]}
+    assert validate("x", s) == [] and validate(1, s) == [] and validate(1.5, s) == ["/: anyOf"]
+    one = {"oneOf": [{"type": "number"}, {"type": "integer"}]}
+    assert validate(1.5, one) == [] and validate(1, one) == ["/: oneOf"]
+    strings = {"type": "object", "additionalProperties": {"type": "string"}}
+    assert validate({"a": 1}, strings) == ["/a: type"]
+    assert validate("abc", {"type": "string", "pattern": "^a"}) == []
+    assert validate("x/y", {"properties": {"a/b": {"type": "string"}}}) == []
