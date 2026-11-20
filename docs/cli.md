@@ -33,8 +33,8 @@ not used in this version.
 | `ajs status RUN` | Shows a run and every task attempt | read |
 | `ajs logs RUN [--task ID] [--item N] [--attempt N] [--follow]` | Prints task logs; `--follow` keeps going until the run ends | read |
 | `ajs cancel RUN` | Asks the scheduler to cancel a run | run |
-| `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step | approve (and read) |
-| `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step | approve (and read) |
+| `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step and prints who decided | approve (and read for the outcome) |
+| `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
 
 `ajs deploy` runs the Python SDK as a subprocess; `ajs` never imports job
@@ -45,10 +45,26 @@ on spaces, for example `--python "uv run python"`.
 `--input` takes an inline JSON object (`--input '{"topic":"x"}'`), a file
 holding one, or `-` for stdin.
 
-**Not available yet:** `ajs approve` and `ajs reject` check that the token
-holds scope `approve`, then fail with `not available yet (AJS-07)`: the API
-has no approval call yet. `ajs explain` shows the errors as recorded;
-failures are not classified until AJS-10.
+`ajs approve` and `ajs reject` send the decision, then read the run (for
+up to 30 seconds) until the approval shows an outcome. The run applies the
+first decision it gets, so:
+
+- exit 0 with `applied: true`: this decision was applied; the output names
+  who decided (the token's name and id), when, and the comment;
+- exit 1 with error `decision_lost`: another decision was applied first
+  (even one from the same token), or the approval timed out or the run
+  stopped waiting; the output says which and who decided;
+- exit 0 with `status: submitted`: the decision was sent but its outcome is
+  not known yet: the run had not applied it before the wait ended, or the
+  token lacks scope `read`. Run the same command again later: once the
+  approval is decided it is refused (`failed_precondition`), naming who
+  decided when the token holds `read`.
+
+`--reason` is recorded as the rejection's comment. Comments are never
+logged.
+
+**Not available yet:** `ajs explain` shows the errors as recorded; failures
+are not classified until AJS-10.
 
 ## Output and exit codes
 

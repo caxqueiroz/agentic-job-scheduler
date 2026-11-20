@@ -145,6 +145,7 @@ func approvalToProto(a db.Approval) *ajsv1.Approval {
 		DecidedBy:   a.DecidedByName.String,
 		DecidedAt:   optTS(a.DecidedAt),
 		Comment:     a.Comment.String,
+		RequestId:   a.RequestID.String,
 	}
 	if a.DecidedByTokenID != nil {
 		out.DecidedByTokenId = a.DecidedByTokenID.String()
