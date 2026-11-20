@@ -257,6 +257,62 @@ label.check {
   overflow-wrap: anywhere;
 }
 
+.logs {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow: auto;
+  max-height: 28rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
+
+.log-line {
+  padding: 0.1rem 0;
+}
+
+.log-msg {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-controls {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.approval + .approval {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border, #ddd);
+}
+
+.approval h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.approval-decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin-top: 0.75rem;
+}
+
+.approval-decide textarea {
+  min-width: 18rem;
+}
+
+.pending-inputs {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--muted);
+}
+
 .search {
   max-width: 360px;
   margin-bottom: 1rem;

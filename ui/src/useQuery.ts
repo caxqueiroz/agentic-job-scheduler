@@ -17,7 +17,8 @@ export type QueryOptions<T> = {
 
 type State<T> = { key: string; data?: T; error: string | null; loading: boolean };
 
-function useVisible(): boolean {
+// useVisible reports whether the tab is visible; polling pauses while hidden.
+export function useVisible(): boolean {
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
   useEffect(() => {
     const onChange = () => setVisible(document.visibilityState !== "hidden");
