@@ -39,6 +39,10 @@ type fakeStore struct {
 	loadErrs int // GetRun fails this many times first
 	loadWait bool
 	startErr error
+	// skipErr fails every write of a skipped row for task skipErrTask, so
+	// the index local activity retries (1s, then 2s of workflow time).
+	skipErr     error
+	skipErrTask string
 
 	started  []db.OrchestratorMarkRunRunningParams
 	finished []db.OrchestratorFinishRunParams
@@ -98,6 +102,9 @@ func (f *fakeStore) OrchestratorFinishRun(_ context.Context, arg db.Orchestrator
 func (f *fakeStore) UpsertTaskRun(_ context.Context, arg db.UpsertTaskRunParams) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.skipErr != nil && arg.Status == "skipped" && arg.TaskID == f.skipErrTask {
+		return f.skipErr
+	}
 	f.attempts = append(f.attempts, arg)
 	return nil
 }

@@ -124,6 +124,10 @@ type runner struct {
 	failure      string
 	shuttingDown bool
 	scheduling   bool
+
+	ctx      workflow.Context // the workflow's own context: cancelled by CancelRun
+	deadline workflow.Future  // run timeout timer, nil without a timeout
+	timeout  time.Duration
 }
 
 func (r *runner) run(ctx workflow.Context) (RunResult, error) {
@@ -168,22 +172,22 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	// retrying write never extends the run's time or lets a task start late.
 	r.graphCtx, r.cancelGraph = workflow.WithCancel(ctx)
 	r.results = workflow.NewChannel(r.bg)
-	var deadline workflow.Future
+	r.ctx, r.timeout = ctx, timeout
 	if timeout > 0 {
-		deadline = workflow.NewTimer(r.graphCtx, remaining)
+		r.deadline = workflow.NewTimer(r.graphCtx, remaining)
 	}
 	r.local(r.bg, ActivityRunStarted, RunUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, At: workflow.Now(ctx),
 	})
-	switch {
-	case ctx.Err() != nil:
-		return r.shutdown(runs.StatusCancelled, "")
-	case deadline != nil && deadline.IsReady():
-		return r.shutdown(runs.StatusFailed, timeoutMessage(timeout))
-	}
 
 	r.schedule()
 	for {
+		// Index writes made while a result was handled may have taken a
+		// while: a cancel or the deadline that arrived meanwhile wins over
+		// starting more tasks or declaring success.
+		if status, msg, stop := r.stopReason(); stop {
+			return r.shutdown(status, msg)
+		}
 		if r.failure != "" {
 			return r.shutdown(runs.StatusFailed, r.failure)
 		}
@@ -193,28 +197,30 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 			}
 			return r.finish(runs.StatusSucceeded, "")
 		}
-		cancelled, timedOut := false, false
 		sel := workflow.NewSelector(ctx)
 		sel.AddReceive(r.results, func(c workflow.ReceiveChannel, _ bool) {
 			var res itemResult
 			c.Receive(r.bg, &res)
 			r.handle(res)
 		})
-		if deadline != nil {
-			sel.AddFuture(deadline, func(f workflow.Future) {
-				timedOut = f.Get(r.bg, nil) == nil
-				deadline = nil
-			})
+		if r.deadline != nil {
+			sel.AddFuture(r.deadline, func(workflow.Future) {})
 		}
-		sel.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) { cancelled = true })
+		sel.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) {})
 		sel.Select(r.bg)
-		switch {
-		case cancelled:
-			return r.shutdown(runs.StatusCancelled, "")
-		case timedOut:
-			return r.shutdown(runs.StatusFailed, timeoutMessage(timeout))
-		}
 	}
+}
+
+// stopReason reports whether the run must stop now: it was cancelled, or
+// its deadline passed.
+func (r *runner) stopReason() (status, msg string, stop bool) {
+	switch {
+	case r.ctx.Err() != nil:
+		return runs.StatusCancelled, "", true
+	case r.deadline != nil && r.deadline.IsReady():
+		return runs.StatusFailed, timeoutMessage(r.timeout), true
+	}
+	return "", "", false
 }
 
 // schedule starts every ready task. Tasks that finish at once (an empty
@@ -238,6 +244,9 @@ func (r *runner) schedule() {
 		for _, id := range ready {
 			if r.g.State(id) != StatePending {
 				continue
+			}
+			if _, _, stop := r.stopReason(); stop {
+				return // the run loop shuts down
 			}
 			r.startTask(id)
 			if r.failure != "" || r.shuttingDown {
@@ -456,6 +465,26 @@ func (r *runner) shutdown(status, msg string) (RunResult, error) {
 		var res itemResult
 		r.results.Receive(r.bg, &res)
 		r.handle(res)
+	}
+	// A fan-out interrupted before all its items were dispatched is still
+	// running in the graph: its undispatched items are skipped and the task
+	// ends cancelled (or failed, if one of its items failed).
+	for _, id := range r.g.IDs() {
+		if r.g.State(id) != StateRunning {
+			continue
+		}
+		tr := r.fan[id]
+		for i := tr.next; i < len(tr.items); i++ {
+			r.indexSkipped(taskRowID(id, i))
+		}
+		tr.next = len(tr.items)
+		if tr.failed {
+			for _, s := range r.g.Fail(id) {
+				r.indexSkipped(s)
+			}
+		} else {
+			r.g.Cancel(id)
+		}
 	}
 	for _, id := range r.g.Pending() {
 		r.skip(id)
