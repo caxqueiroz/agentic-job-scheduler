@@ -240,7 +240,22 @@ def _schedule(value: object, problems: _Problems) -> JSONObject | None:
         problems.add(
             "schedule", f"unknown time zone {value.timezone!r}; use an IANA name like 'UTC'"
         )
-    return {"cron": " ".join(value.cron.split()), "timezone": value.timezone}
+    out: JSONObject = {"cron": " ".join(value.cron.split()), "timezone": value.timezone}
+    overlap = _OVERLAP.get(value.overlap) if isinstance(value.overlap, str) else None
+    if overlap is None:
+        names = ", ".join(map(repr, _OVERLAP))
+        problems.add("schedule", f"overlap must be one of {names}, not {value.overlap!r}")
+    elif overlap:
+        out["overlap"] = overlap
+    return out
+
+
+#: SDK overlap names -> proto enum names. Skip is the default and is left out.
+_OVERLAP: Final[Mapping[str, str]] = {
+    "skip": "",
+    "buffer_one": "OVERLAP_POLICY_BUFFER_ONE",
+    "allow_all": "OVERLAP_POLICY_ALLOW_ALL",
+}
 
 
 def _input_schema(value: object, problems: _Problems) -> JSONObject | None:

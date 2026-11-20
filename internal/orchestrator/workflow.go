@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/workflow"
 
@@ -167,6 +168,11 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	start := workflow.GetInfo(ctx).WorkflowStartTime
 
 	lctx := workflow.WithActivityOptions(ctx, loadOptions)
+	if r.in.RunID == "" {
+		if res, done, err := r.createScheduledRun(ctx); done {
+			return res, err
+		}
+	}
 	err := workflow.ExecuteActivity(lctx, ActivityLoadRun, LoadRunInput{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, JobVersionID: r.in.JobVersionID,
 	}).Get(ctx, &r.loaded)
@@ -244,6 +250,47 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 		sel.AddReceive(ctx.Done(), func(workflow.ReceiveChannel, bool) {})
 		sel.Select(r.bg)
 	}
+}
+
+// createScheduledRun records the run of a workflow a Temporal Schedule
+// started. The activity runs on the disconnected context: a cancel never
+// interrupts an insert in flight, so once it returns the row exists and the
+// normal path (LoadRun, then finish) indexes a cancel. When it fails, the
+// row may still exist (a lost response, or an attempt still running), so
+// the run is ended with an upsert under its derived ID, which a late insert
+// cannot undo. done is true when the workflow must return res, err.
+func (r *runner) createScheduledRun(ctx workflow.Context) (res RunResult, done bool, err error) {
+	info := workflow.GetInfo(ctx)
+	nsID, perr := uuid.Parse(r.in.NamespaceID)
+	if perr != nil {
+		msg := "create scheduled run: invalid namespace id"
+		return RunResult{Status: runs.StatusFailed}, true, temporal.NewNonRetryableApplicationError(msg, ErrTypeRunFailed, nil)
+	}
+	r.in.RunID = ScheduledRunID(nsID, info.WorkflowExecution.ID).String()
+
+	var created CreateScheduledRunResult
+	cctx := workflow.WithActivityOptions(r.bg, loadOptions)
+	cerr := workflow.ExecuteActivity(cctx, ActivityCreateScheduledRun, CreateScheduledRunInput{
+		NamespaceID: r.in.NamespaceID, JobVersionID: r.in.JobVersionID,
+	}).Get(r.bg, &created)
+	if cerr == nil {
+		r.in.RunID = created.RunID
+		return RunResult{}, false, nil
+	}
+
+	status, msg := runs.StatusFailed, "create scheduled run: "+message(cerr)
+	if ctx.Err() != nil || isCanceled(cerr) {
+		status, msg = runs.StatusCancelled, ""
+	}
+	r.local(r.bg, ActivityScheduledRunFinished, ScheduledRunFinish{
+		NamespaceID: r.in.NamespaceID, JobVersionID: r.in.JobVersionID, RunID: r.in.RunID,
+		WorkflowID: info.WorkflowExecution.ID, TemporalRunID: info.WorkflowExecution.RunID,
+		Status: status, Error: msg, At: workflow.Now(r.bg),
+	})
+	if status == runs.StatusCancelled {
+		return RunResult{Status: status}, true, temporal.NewCanceledError()
+	}
+	return RunResult{Status: status}, true, temporal.NewNonRetryableApplicationError(msg, ErrTypeRunFailed, nil)
 }
 
 // stopReason reports whether the run must stop now: it was cancelled, or

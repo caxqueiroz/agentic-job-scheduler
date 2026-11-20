@@ -6,7 +6,8 @@ import (
 )
 
 // Scopes maps every procedure to the scope it requires. A procedure that is
-// not listed is denied.
+// not listed is denied. WebhookIngestService is not here: it does not take
+// API tokens (see webhookAuth).
 var Scopes = map[string]auth.Scope{
 	ajsv1connect.HealthServiceCheckProcedure: auth.ScopeRead,
 	ajsv1connect.AuthServiceWhoAmIProcedure:  auth.ScopeRead,
@@ -27,6 +28,14 @@ var Scopes = map[string]auth.Scope{
 
 	ajsv1connect.WorkerServiceGetTaskQueueProcedure:   auth.ScopeRun,
 	ajsv1connect.WorkerServiceAppendTaskLogsProcedure: auth.ScopeRun,
+
+	ajsv1connect.ScheduleServiceGetScheduleProcedure:    auth.ScopeRead,
+	ajsv1connect.ScheduleServicePauseScheduleProcedure:  auth.ScopeRun,
+	ajsv1connect.ScheduleServiceResumeScheduleProcedure: auth.ScopeRun,
+
+	ajsv1connect.WebhookServiceCreateWebhookProcedure: auth.ScopeAdmin,
+	ajsv1connect.WebhookServiceGetWebhookProcedure:    auth.ScopeAdmin,
+	ajsv1connect.WebhookServiceDeleteWebhookProcedure: auth.ScopeAdmin,
 
 	ajsv1connect.TokenServiceCreateTokenProcedure: auth.ScopeAdmin,
 	ajsv1connect.TokenServiceListTokensProcedure:  auth.ScopeAdmin,

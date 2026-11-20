@@ -36,6 +36,9 @@ type WorkflowInput struct {
 	NamespaceID  string `json:"namespace_id"`
 	RunID        string `json:"run_id"`
 	JobVersionID string `json:"job_version_id"`
+	// Trigger is "schedule" for workflows a Temporal Schedule starts; their
+	// RunID is empty and the workflow records the run itself.
+	Trigger string `json:"trigger,omitempty"`
 }
 
 // StartParams identify the workflow to start.

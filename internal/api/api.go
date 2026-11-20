@@ -16,6 +16,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
@@ -25,6 +26,9 @@ type Deps struct {
 	Pool   *pgxpool.Pool
 	Runs   *runs.Service
 	Logger *slog.Logger
+	// Schedules applies job schedules to Temporal. Nil leaves them unsynced
+	// (tests that do not need Temporal).
+	Schedules *schedules.Syncer
 	// Logs stores task log lines. Nil means Postgres (the Pool).
 	Logs LogStore
 	// TaskQueueOverride, when set, is the task queue GetTaskQueue returns for
@@ -50,7 +54,7 @@ func Register(mux *http.ServeMux, d Deps) error {
 	}
 	h := &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
-		logs: logs, taskQueueOverride: d.TaskQueueOverride,
+		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules,
 	}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
@@ -58,12 +62,26 @@ func Register(mux *http.ServeMux, d Deps) error {
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewScheduleServiceHandler(&ScheduleServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewWebhookServiceHandler(&WebhookServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewWorkerServiceHandler(&WorkerServer{h}, opts) },
 	} {
 		path, handler := svc()
 		mux.Handle(path, handler)
 		d.Logger.Info("registered service", "path", path)
 	}
+
+	// Webhook calls carry a webhook secret instead of an API token: they get
+	// their own chain, and the secret is checked before the body is read.
+	ingestOpts := connect.WithHandlerOptions(
+		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger)),
+		connect.WithReadMaxBytes(maxInputBytes),
+	)
+	path, ingest := ajsv1connect.NewWebhookIngestServiceHandler(&WebhookIngestServer{h}, ingestOpts)
+	ingest = h.webhookAuth(ingest)
+	mux.Handle(path, ingest)
+	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
+	d.Logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
 	return nil
 }
 
@@ -74,7 +92,9 @@ type handlers struct {
 	runs    *runs.Service
 	logger  *slog.Logger
 	schemas *schemaCache
-	logs    LogStore
+	// schedules may be nil.
+	schedules *schedules.Syncer
+	logs      LogStore
 	// taskQueueOverride replaces every job's task queue when set.
 	taskQueueOverride string
 }

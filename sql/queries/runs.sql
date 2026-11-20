@@ -1,7 +1,21 @@
 -- name: InsertRun :one
-INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id)
-VALUES (@id, @namespace_id, @job_id, @job_version_id, @inputs, @workflow_id)
+-- A run the API starts (manual, api, agent or webhook). It is pending until
+-- its workflow start is confirmed.
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by)
+VALUES (@id, @namespace_id, @job_id, @job_version_id, @inputs, @workflow_id, @triggered_by)
 RETURNING *;
+
+-- name: InsertScheduledRun :execrows
+-- Called by a workflow a Temporal Schedule started: the run is recorded
+-- already running with its workflow's IDs, so the reconciler never starts
+-- it. Repeating it (an activity retry) inserts nothing.
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                  status, start_attempts, started_at, triggered_by)
+SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
+       'running', 1, @started_at::timestamptz, 'schedule'
+FROM job_versions v
+WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
+ON CONFLICT DO NOTHING;
 
 -- name: GetRun :one
 SELECT r.*, j.name AS job_name, v.version AS job_version
@@ -18,16 +32,39 @@ JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_
 WHERE r.namespace_id = @namespace_id
   AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
   AND (cardinality(@statuses::text[]) = 0 OR r.status = ANY(@statuses::text[]))
+  AND (cardinality(@triggers::text[]) = 0 OR r.triggered_by = ANY(@triggers::text[]))
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
 
+-- name: FinishScheduledRun :execrows
+-- Ends a scheduled run whose CreateScheduledRun did not report success: the
+-- activity may still have inserted the row (a lost response, or an attempt
+-- still running). Inserts the run already terminal, or ends the row it finds.
+-- A later InsertScheduledRun then hits the row and changes nothing.
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                  status, start_attempts, started_at, finished_at, error, triggered_by)
+SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
+       @status::text, 1, @finished_at::timestamptz, @finished_at::timestamptz, sqlc.narg(error)::text, 'schedule'
+FROM job_versions v
+WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
+  AND @status::text IN ('failed', 'cancelled')
+ON CONFLICT (id) DO UPDATE SET
+    status = EXCLUDED.status,
+    error = EXCLUDED.error,
+    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+    finished_at = EXCLUDED.finished_at
+WHERE runs.namespace_id = EXCLUDED.namespace_id
+  AND runs.workflow_id = EXCLUDED.workflow_id
+  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled');
+
 -- name: RecordStartAttempt :one
+-- Scheduled runs are started by Temporal, never by the API.
 UPDATE runs SET start_attempts = start_attempts + 1, last_start_attempt_at = now()
-WHERE namespace_id = @namespace_id AND id = @id AND status = 'pending'
-RETURNING start_attempts;
+WHERE namespace_id = @namespace_id AND id = @id AND status = 'pending' AND triggered_by <> 'schedule'
+RETURNING start_attempts, workflow_id;
 
 -- name: MarkRunStarted :one
 -- Records the Temporal run ID and moves pending to running. Any other

@@ -70,6 +70,7 @@ func (p *pg) newRun(t *testing.T, inputs map[string]any) uuid.UUID {
 	id := uuid.New()
 	if _, err := p.q.InsertRun(context.Background(), db.InsertRunParams{
 		ID: id, NamespaceID: p.ns, JobID: p.job, JobVersionID: p.version, Inputs: data, WorkflowID: runs.WorkflowID(id),
+		TriggeredBy: runs.TriggerAPI,
 	}); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}

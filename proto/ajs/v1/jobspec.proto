@@ -54,6 +54,22 @@ message Schedule {
   string cron = 1;
   // IANA time zone the cron expression is evaluated in, e.g. "UTC".
   string timezone = 2;
+  // What happens when a run is due while the previous one is still running.
+  // Unset means skip.
+  OverlapPolicy overlap = 3;
+}
+
+// OverlapPolicy says what a schedule does when a run is due while an earlier
+// scheduled run of the job is still running.
+enum OverlapPolicy {
+  // Same as OVERLAP_POLICY_SKIP. The SDK leaves the field unset for skip.
+  OVERLAP_POLICY_UNSPECIFIED = 0;
+  // Do not start the new run.
+  OVERLAP_POLICY_SKIP = 1;
+  // Start it when the running one finishes; keep at most one waiting.
+  OVERLAP_POLICY_BUFFER_ONE = 2;
+  // Start it at once, alongside the running ones.
+  OVERLAP_POLICY_ALLOW_ALL = 3;
 }
 
 // TaskKind says how a task runs.

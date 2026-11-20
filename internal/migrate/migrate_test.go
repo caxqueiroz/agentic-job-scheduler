@@ -16,7 +16,10 @@ import (
 
 func TestMain(m *testing.M) { testdb.Main(m) }
 
-var tables = []string{"namespaces", "api_tokens", "jobs", "job_versions", "runs", "task_runs", "task_logs", "approvals"}
+var tables = []string{
+	"namespaces", "api_tokens", "jobs", "job_versions", "runs", "task_runs", "task_logs",
+	"job_schedules", "job_webhooks", "approvals",
+}
 
 func tableExists(ctx context.Context, t *testing.T, conn *pgx.Conn, name string) bool {
 	t.Helper()
@@ -36,7 +39,7 @@ func TestMigrationsUpDownUp(t *testing.T) {
 		t.Fatalf("up: %v", err)
 	}
 	if v < 40 || v > 49 {
-		t.Fatalf("schema version = %d, want within the 00040-00049 range", v)
+		t.Fatalf("schema version = %d, want within the 00040-00049 range (the highest ticket's)", v)
 	}
 
 	conn, err := pgx.Connect(ctx, u)

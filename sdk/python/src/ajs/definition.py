@@ -23,6 +23,7 @@ from ajs.errors import SpecError
 
 type Kind = Literal["python", "llm", "tool", "approval"]
 type IdempotencyMode = Literal["idempotent", "not_idempotent", "keyed"]
+type OverlapPolicy = Literal["skip", "buffer_one", "allow_all"]
 type DurationLike = timedelta | int | float
 type TaskFunction = Callable[..., Any]
 
@@ -59,10 +60,17 @@ class RetryPolicy:
 
 @dataclass(frozen=True)
 class Schedule:
-    """A cron schedule, evaluated in ``timezone``."""
+    """A cron schedule, evaluated in ``timezone``.
+
+    ``overlap`` says what happens when a run is due while the previous
+    scheduled run is still running: ``"skip"`` it (the default), start it
+    when the running one ends (``"buffer_one"``, at most one waiting), or
+    start it at once (``"allow_all"``).
+    """
 
     cron: str
     timezone: str = "UTC"
+    overlap: OverlapPolicy = "skip"
 
 
 @dataclass(frozen=True)

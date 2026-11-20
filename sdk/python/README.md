@@ -60,6 +60,10 @@ spec = ajs.build(my_module)  # ajs.JobSpec; spec.version is "sha256:..."
   task once per item of a list (a literal, a job input or an upstream output).
   A task bound to the mapped output gets a list in item order; with an empty
   list it gets `[]`.
+- **Schedule.** `ajs.Schedule("0 6 * * *", timezone="UTC", overlap="skip")`, or just a
+  cron string. `overlap` says what happens when a run is due while the last scheduled
+  run is still running: `"skip"` (the default), `"buffer_one"` or `"allow_all"`.
+  Scheduled runs start with empty inputs.
 - **Approval.** `review = ajs.approval("review", message="Publish?", wait=timedelta(days=2))`.
   It has the outputs `approved` (boolean) and `comment` (string).
 - **Idempotency.** Tasks run at least once. `"idempotent"` is the default, except

@@ -546,6 +546,12 @@ JOB_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = [
         "unknown time zone 'Mars/Olympus'",
     ),
     ("schedule of the wrong type", noop, {"schedule": 5}, "must be a cron string or ajs.Schedule"),
+    (
+        "unknown overlap policy",
+        noop,
+        {"schedule": ajs.Schedule("0 0 * * *", overlap="queue")},  # type: ignore[arg-type]
+        "overlap must be one of 'skip', 'buffer_one', 'allow_all', not 'queue'",
+    ),
     ("input schema of type string", noop, {"input_schema": {"type": "string"}}, '"type": "object"'),
     ("input schema not a mapping", noop, {"input_schema": ["x"]}, "must be a JSON Schema object"),
     (
@@ -607,6 +613,15 @@ def test_all_problems_are_reported_together() -> None:
         "0 0 * * 0,7",
         "5/10 * * * *",
         "59 23 31 12 6",
+        # Also in validCrons, internal/schedules/cron_test.go: the API accepts
+        # exactly what the SDK accepts.
+        "* * * * *",
+        "0 6 * * MON-FRI",
+        "*/15 0-23/2 1,15,31 JAN-jun/2 0-7",
+        "59 23 31 12 7",
+        "0 0 1 1 SUN",
+        "5-5 * * dec sat",
+        "0 0 29 2 *",
     ],
 )
 def test_valid_cron_expressions(expr: str) -> None:

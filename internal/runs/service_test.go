@@ -136,6 +136,7 @@ func (e *env) newRun(t *testing.T) uuid.UUID {
 	id := uuid.New()
 	if _, err := e.q.InsertRun(context.Background(), db.InsertRunParams{
 		ID: id, NamespaceID: e.ns, JobID: e.job, JobVersionID: e.version, Inputs: []byte("{}"), WorkflowID: runs.WorkflowID(id),
+		TriggeredBy: runs.TriggerAPI,
 	}); err != nil {
 		t.Fatalf("insert run: %v", err)
 	}

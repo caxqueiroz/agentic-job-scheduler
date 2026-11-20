@@ -95,6 +95,21 @@ enum RunStatus {
   RUN_STATUS_CANCELLED = 6;
 }
 
+// RunTrigger says what started a run.
+enum RunTrigger {
+  RUN_TRIGGER_UNSPECIFIED = 0;
+  // A person, from the UI or the CLI.
+  RUN_TRIGGER_MANUAL = 1;
+  // The job's cron schedule. Set by the server only.
+  RUN_TRIGGER_SCHEDULE = 2;
+  // The job's webhook. Set by the server only.
+  RUN_TRIGGER_WEBHOOK = 3;
+  // An AI agent, through the MCP server.
+  RUN_TRIGGER_AGENT = 4;
+  // A program calling the API.
+  RUN_TRIGGER_API = 5;
+}
+
 // TaskRunStatus is the status of one task attempt.
 enum TaskRunStatus {
   TASK_RUN_STATUS_UNSPECIFIED = 0;
@@ -134,6 +149,7 @@ message Run {
   google.protobuf.Timestamp finished_at = 9;
   google.protobuf.Timestamp cancel_requested_at = 10;
   string error = 11;
+  RunTrigger trigger = 12;
 }
 
 // TaskRun is one attempt of one task of a run.
@@ -160,6 +176,9 @@ message StartRunRequest {
   // 0 means the latest version.
   int32 version = 2;
   google.protobuf.Struct inputs = 3;
+  // Who is starting the run, as the caller declares it: MANUAL, AGENT or
+  // API. Unset means API; SCHEDULE and WEBHOOK are refused.
+  RunTrigger trigger = 4;
 }
 
 message StartRunResponse {
@@ -178,6 +197,8 @@ message ListRunsRequest {
   // Default 50, at most 500.
   int32 page_size = 5;
   string page_token = 6;
+  // Only runs with one of these triggers.
+  repeated RunTrigger triggers = 7;
 }
 
 message ListRunsResponse {

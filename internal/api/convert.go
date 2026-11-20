@@ -76,6 +76,22 @@ var runStatusFromProto = func() map[ajsv1.RunStatus]string {
 	return m
 }()
 
+var runTriggerToProto = map[string]ajsv1.RunTrigger{
+	runs.TriggerManual:   ajsv1.RunTrigger_RUN_TRIGGER_MANUAL,
+	runs.TriggerSchedule: ajsv1.RunTrigger_RUN_TRIGGER_SCHEDULE,
+	runs.TriggerWebhook:  ajsv1.RunTrigger_RUN_TRIGGER_WEBHOOK,
+	runs.TriggerAgent:    ajsv1.RunTrigger_RUN_TRIGGER_AGENT,
+	runs.TriggerAPI:      ajsv1.RunTrigger_RUN_TRIGGER_API,
+}
+
+var runTriggerFromProto = func() map[ajsv1.RunTrigger]string {
+	m := map[ajsv1.RunTrigger]string{}
+	for k, v := range runTriggerToProto {
+		m[v] = k
+	}
+	return m
+}()
+
 var taskStatusToProto = map[string]ajsv1.TaskRunStatus{
 	"pending":   ajsv1.TaskRunStatus_TASK_RUN_STATUS_PENDING,
 	"running":   ajsv1.TaskRunStatus_TASK_RUN_STATUS_RUNNING,
@@ -149,6 +165,7 @@ func fromGetRow(r db.GetRunRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
+		TriggeredBy: r.TriggeredBy,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
@@ -158,6 +175,7 @@ func fromListRow(r db.ListRunsRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
+		TriggeredBy: r.TriggeredBy,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
@@ -178,6 +196,7 @@ func runToProto(r runRow) (*ajsv1.Run, error) {
 		FinishedAt:        optTS(r.FinishedAt),
 		CancelRequestedAt: optTS(r.CancelRequestedAt),
 		Error:             r.Error.String,
+		Trigger:           runTriggerToProto[r.TriggeredBy],
 	}, nil
 }
 

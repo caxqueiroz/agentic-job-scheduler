@@ -57,9 +57,11 @@ type IndexStore interface {
 // Activities are the orchestrator's own activities: loading a run and
 // writing the run index.
 type Activities struct {
-	Load   LoadStore
-	Index  IndexStore
-	Config Config
+	Load  LoadStore
+	Index IndexStore
+	// Scheduled records runs started by Temporal Schedules. Nil refuses them.
+	Scheduled ScheduledRunStore
+	Config    Config
 }
 
 // LoadRunInput identifies the run to load.

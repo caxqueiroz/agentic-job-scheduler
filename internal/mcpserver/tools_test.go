@@ -42,6 +42,13 @@ func TestToolsAgainstAPI(t *testing.T) {
 	if runID == "" || started.Run.JobName != "digest" || started.Run.Inputs["topic"] != "synthetic" {
 		t.Fatalf("start_run = %+v", started)
 	}
+	var trigger string
+	if err := h.pool.QueryRow(context.Background(), "SELECT triggered_by FROM runs WHERE id = $1", runID).Scan(&trigger); err != nil {
+		t.Fatalf("read trigger: %v", err)
+	}
+	if trigger != "agent" {
+		t.Fatalf("run started over MCP has trigger %q, want agent", trigger)
+	}
 
 	var got mcpserver.GetRunOutput
 	mustOK(t, call(t, cs, mcpserver.ToolGetRun, map[string]any{"run_id": runID}, &got), "get_run")

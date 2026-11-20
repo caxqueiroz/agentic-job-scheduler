@@ -23,6 +23,64 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// OverlapPolicy says what a schedule does when a run is due while an earlier
+// scheduled run of the job is still running.
+type OverlapPolicy int32
+
+const (
+	// Same as OVERLAP_POLICY_SKIP. The SDK leaves the field unset for skip.
+	OverlapPolicy_OVERLAP_POLICY_UNSPECIFIED OverlapPolicy = 0
+	// Do not start the new run.
+	OverlapPolicy_OVERLAP_POLICY_SKIP OverlapPolicy = 1
+	// Start it when the running one finishes; keep at most one waiting.
+	OverlapPolicy_OVERLAP_POLICY_BUFFER_ONE OverlapPolicy = 2
+	// Start it at once, alongside the running ones.
+	OverlapPolicy_OVERLAP_POLICY_ALLOW_ALL OverlapPolicy = 3
+)
+
+// Enum value maps for OverlapPolicy.
+var (
+	OverlapPolicy_name = map[int32]string{
+		0: "OVERLAP_POLICY_UNSPECIFIED",
+		1: "OVERLAP_POLICY_SKIP",
+		2: "OVERLAP_POLICY_BUFFER_ONE",
+		3: "OVERLAP_POLICY_ALLOW_ALL",
+	}
+	OverlapPolicy_value = map[string]int32{
+		"OVERLAP_POLICY_UNSPECIFIED": 0,
+		"OVERLAP_POLICY_SKIP":        1,
+		"OVERLAP_POLICY_BUFFER_ONE":  2,
+		"OVERLAP_POLICY_ALLOW_ALL":   3,
+	}
+)
+
+func (x OverlapPolicy) Enum() *OverlapPolicy {
+	p := new(OverlapPolicy)
+	*p = x
+	return p
+}
+
+func (x OverlapPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (OverlapPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_jobspec_proto_enumTypes[0].Descriptor()
+}
+
+func (OverlapPolicy) Type() protoreflect.EnumType {
+	return &file_ajs_v1_jobspec_proto_enumTypes[0]
+}
+
+func (x OverlapPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use OverlapPolicy.Descriptor instead.
+func (OverlapPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{0}
+}
+
 // TaskKind says how a task runs.
 type TaskKind int32
 
@@ -67,11 +125,11 @@ func (x TaskKind) String() string {
 }
 
 func (TaskKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_ajs_v1_jobspec_proto_enumTypes[0].Descriptor()
+	return file_ajs_v1_jobspec_proto_enumTypes[1].Descriptor()
 }
 
 func (TaskKind) Type() protoreflect.EnumType {
-	return &file_ajs_v1_jobspec_proto_enumTypes[0]
+	return &file_ajs_v1_jobspec_proto_enumTypes[1]
 }
 
 func (x TaskKind) Number() protoreflect.EnumNumber {
@@ -80,7 +138,7 @@ func (x TaskKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TaskKind.Descriptor instead.
 func (TaskKind) EnumDescriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{0}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{1}
 }
 
 // IdempotencyMode says whether a task may run more than once.
@@ -123,11 +181,11 @@ func (x IdempotencyMode) String() string {
 }
 
 func (IdempotencyMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_ajs_v1_jobspec_proto_enumTypes[1].Descriptor()
+	return file_ajs_v1_jobspec_proto_enumTypes[2].Descriptor()
 }
 
 func (IdempotencyMode) Type() protoreflect.EnumType {
-	return &file_ajs_v1_jobspec_proto_enumTypes[1]
+	return &file_ajs_v1_jobspec_proto_enumTypes[2]
 }
 
 func (x IdempotencyMode) Number() protoreflect.EnumNumber {
@@ -136,7 +194,7 @@ func (x IdempotencyMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use IdempotencyMode.Descriptor instead.
 func (IdempotencyMode) EnumDescriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{1}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{2}
 }
 
 // ConditionOp compares a task output with a value.
@@ -183,11 +241,11 @@ func (x ConditionOp) String() string {
 }
 
 func (ConditionOp) Descriptor() protoreflect.EnumDescriptor {
-	return file_ajs_v1_jobspec_proto_enumTypes[2].Descriptor()
+	return file_ajs_v1_jobspec_proto_enumTypes[3].Descriptor()
 }
 
 func (ConditionOp) Type() protoreflect.EnumType {
-	return &file_ajs_v1_jobspec_proto_enumTypes[2]
+	return &file_ajs_v1_jobspec_proto_enumTypes[3]
 }
 
 func (x ConditionOp) Number() protoreflect.EnumNumber {
@@ -196,7 +254,7 @@ func (x ConditionOp) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use ConditionOp.Descriptor instead.
 func (ConditionOp) EnumDescriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{2}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{3}
 }
 
 // JobSpec is what a job compiles to. The Python SDK writes it as proto3 JSON
@@ -342,7 +400,10 @@ type Schedule struct {
 	// Five-field cron expression (minute hour day-of-month month day-of-week).
 	Cron string `protobuf:"bytes,1,opt,name=cron,proto3" json:"cron,omitempty"`
 	// IANA time zone the cron expression is evaluated in, e.g. "UTC".
-	Timezone      string `protobuf:"bytes,2,opt,name=timezone,proto3" json:"timezone,omitempty"`
+	Timezone string `protobuf:"bytes,2,opt,name=timezone,proto3" json:"timezone,omitempty"`
+	// What happens when a run is due while the previous one is still running.
+	// Unset means skip.
+	Overlap       OverlapPolicy `protobuf:"varint,3,opt,name=overlap,proto3,enum=ajs.v1.OverlapPolicy" json:"overlap,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -389,6 +450,13 @@ func (x *Schedule) GetTimezone() string {
 		return x.Timezone
 	}
 	return ""
+}
+
+func (x *Schedule) GetOverlap() OverlapPolicy {
+	if x != nil {
+		return x.Overlap
+	}
+	return OverlapPolicy_OVERLAP_POLICY_UNSPECIFIED
 }
 
 // TaskSpec is one node of the job graph.
@@ -1232,10 +1300,11 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\x05edges\x18\a \x03(\v2\f.ajs.v1.EdgeR\x05edges\x12\x18\n" +
 	"\aversion\x18\b \x01(\tR\aversion\x12:\n" +
 	"\vrun_timeout\x18\t \x01(\v2\x19.google.protobuf.DurationR\n" +
-	"runTimeout\":\n" +
+	"runTimeout\"k\n" +
 	"\bSchedule\x12\x12\n" +
 	"\x04cron\x18\x01 \x01(\tR\x04cron\x12\x1a\n" +
-	"\btimezone\x18\x02 \x01(\tR\btimezone\"\x97\x04\n" +
+	"\btimezone\x18\x02 \x01(\tR\btimezone\x12/\n" +
+	"\aoverlap\x18\x03 \x01(\x0e2\x15.ajs.v1.OverlapPolicyR\aoverlap\"\x97\x04\n" +
 	"\bTaskSpec\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x10.ajs.v1.TaskKindR\x04kind\x12\x1a\n" +
@@ -1295,7 +1364,12 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\tCondition\x12\x16\n" +
 	"\x06output\x18\x01 \x01(\tR\x06output\x12#\n" +
 	"\x02op\x18\x02 \x01(\x0e2\x13.ajs.v1.ConditionOpR\x02op\x12,\n" +
-	"\x05value\x18\x03 \x01(\v2\x16.google.protobuf.ValueR\x05value*z\n" +
+	"\x05value\x18\x03 \x01(\v2\x16.google.protobuf.ValueR\x05value*\x85\x01\n" +
+	"\rOverlapPolicy\x12\x1e\n" +
+	"\x1aOVERLAP_POLICY_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13OVERLAP_POLICY_SKIP\x10\x01\x12\x1d\n" +
+	"\x19OVERLAP_POLICY_BUFFER_ONE\x10\x02\x12\x1c\n" +
+	"\x18OVERLAP_POLICY_ALLOW_ALL\x10\x03*z\n" +
 	"\bTaskKind\x12\x19\n" +
 	"\x15TASK_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TASK_KIND_PYTHON\x10\x01\x12\x11\n" +
@@ -1327,66 +1401,68 @@ func file_ajs_v1_jobspec_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_jobspec_proto_rawDescData
 }
 
-var file_ajs_v1_jobspec_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_ajs_v1_jobspec_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_ajs_v1_jobspec_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_ajs_v1_jobspec_proto_goTypes = []any{
-	(TaskKind)(0),               // 0: ajs.v1.TaskKind
-	(IdempotencyMode)(0),        // 1: ajs.v1.IdempotencyMode
-	(ConditionOp)(0),            // 2: ajs.v1.ConditionOp
-	(*JobSpec)(nil),             // 3: ajs.v1.JobSpec
-	(*Schedule)(nil),            // 4: ajs.v1.Schedule
-	(*TaskSpec)(nil),            // 5: ajs.v1.TaskSpec
-	(*InputBinding)(nil),        // 6: ajs.v1.InputBinding
-	(*JobInputRef)(nil),         // 7: ajs.v1.JobInputRef
-	(*TaskOutputRef)(nil),       // 8: ajs.v1.TaskOutputRef
-	(*FanOutItem)(nil),          // 9: ajs.v1.FanOutItem
-	(*FanOut)(nil),              // 10: ajs.v1.FanOut
-	(*RetryPolicy)(nil),         // 11: ajs.v1.RetryPolicy
-	(*Timeouts)(nil),            // 12: ajs.v1.Timeouts
-	(*Idempotency)(nil),         // 13: ajs.v1.Idempotency
-	(*TaskOutput)(nil),          // 14: ajs.v1.TaskOutput
-	(*Edge)(nil),                // 15: ajs.v1.Edge
-	(*Condition)(nil),           // 16: ajs.v1.Condition
-	nil,                         // 17: ajs.v1.TaskSpec.InputsEntry
-	(*structpb.Struct)(nil),     // 18: google.protobuf.Struct
-	(*durationpb.Duration)(nil), // 19: google.protobuf.Duration
-	(*structpb.Value)(nil),      // 20: google.protobuf.Value
+	(OverlapPolicy)(0),          // 0: ajs.v1.OverlapPolicy
+	(TaskKind)(0),               // 1: ajs.v1.TaskKind
+	(IdempotencyMode)(0),        // 2: ajs.v1.IdempotencyMode
+	(ConditionOp)(0),            // 3: ajs.v1.ConditionOp
+	(*JobSpec)(nil),             // 4: ajs.v1.JobSpec
+	(*Schedule)(nil),            // 5: ajs.v1.Schedule
+	(*TaskSpec)(nil),            // 6: ajs.v1.TaskSpec
+	(*InputBinding)(nil),        // 7: ajs.v1.InputBinding
+	(*JobInputRef)(nil),         // 8: ajs.v1.JobInputRef
+	(*TaskOutputRef)(nil),       // 9: ajs.v1.TaskOutputRef
+	(*FanOutItem)(nil),          // 10: ajs.v1.FanOutItem
+	(*FanOut)(nil),              // 11: ajs.v1.FanOut
+	(*RetryPolicy)(nil),         // 12: ajs.v1.RetryPolicy
+	(*Timeouts)(nil),            // 13: ajs.v1.Timeouts
+	(*Idempotency)(nil),         // 14: ajs.v1.Idempotency
+	(*TaskOutput)(nil),          // 15: ajs.v1.TaskOutput
+	(*Edge)(nil),                // 16: ajs.v1.Edge
+	(*Condition)(nil),           // 17: ajs.v1.Condition
+	nil,                         // 18: ajs.v1.TaskSpec.InputsEntry
+	(*structpb.Struct)(nil),     // 19: google.protobuf.Struct
+	(*durationpb.Duration)(nil), // 20: google.protobuf.Duration
+	(*structpb.Value)(nil),      // 21: google.protobuf.Value
 }
 var file_ajs_v1_jobspec_proto_depIdxs = []int32{
-	18, // 0: ajs.v1.JobSpec.input_schema:type_name -> google.protobuf.Struct
-	4,  // 1: ajs.v1.JobSpec.schedule:type_name -> ajs.v1.Schedule
-	5,  // 2: ajs.v1.JobSpec.tasks:type_name -> ajs.v1.TaskSpec
-	15, // 3: ajs.v1.JobSpec.edges:type_name -> ajs.v1.Edge
-	19, // 4: ajs.v1.JobSpec.run_timeout:type_name -> google.protobuf.Duration
-	0,  // 5: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
-	17, // 6: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
-	10, // 7: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
-	11, // 8: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
-	12, // 9: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
-	13, // 10: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
-	14, // 11: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
-	18, // 12: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
-	7,  // 13: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
-	20, // 14: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
-	8,  // 15: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
-	9,  // 16: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
-	6,  // 17: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
-	19, // 18: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
-	19, // 19: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
-	19, // 20: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
-	19, // 21: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
-	19, // 22: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
-	1,  // 23: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
-	18, // 24: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
-	16, // 25: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
-	2,  // 26: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
-	20, // 27: ajs.v1.Condition.value:type_name -> google.protobuf.Value
-	6,  // 28: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
-	29, // [29:29] is the sub-list for method output_type
-	29, // [29:29] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	19, // 0: ajs.v1.JobSpec.input_schema:type_name -> google.protobuf.Struct
+	5,  // 1: ajs.v1.JobSpec.schedule:type_name -> ajs.v1.Schedule
+	6,  // 2: ajs.v1.JobSpec.tasks:type_name -> ajs.v1.TaskSpec
+	16, // 3: ajs.v1.JobSpec.edges:type_name -> ajs.v1.Edge
+	20, // 4: ajs.v1.JobSpec.run_timeout:type_name -> google.protobuf.Duration
+	0,  // 5: ajs.v1.Schedule.overlap:type_name -> ajs.v1.OverlapPolicy
+	1,  // 6: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
+	18, // 7: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
+	11, // 8: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
+	12, // 9: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
+	13, // 10: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
+	14, // 11: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
+	15, // 12: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
+	19, // 13: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
+	8,  // 14: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
+	21, // 15: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
+	9,  // 16: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
+	10, // 17: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
+	7,  // 18: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
+	20, // 19: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
+	20, // 20: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
+	20, // 21: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
+	20, // 22: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
+	20, // 23: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
+	2,  // 24: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
+	19, // 25: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
+	17, // 26: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
+	3,  // 27: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
+	21, // 28: ajs.v1.Condition.value:type_name -> google.protobuf.Value
+	7,  // 29: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_jobspec_proto_init() }
@@ -1405,7 +1481,7 @@ func file_ajs_v1_jobspec_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_jobspec_proto_rawDesc), len(file_ajs_v1_jobspec_proto_rawDesc)),
-			NumEnums:      3,
+			NumEnums:      4,
 			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   0,
