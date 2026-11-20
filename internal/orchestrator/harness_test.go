@@ -35,6 +35,7 @@ type fakeStore struct {
 	mu       sync.Mutex
 	spec     []byte
 	inputs   []byte
+	reuse    []byte
 	jobName  string
 	loadErrs int // GetRun fails this many times first
 	loadWait bool
@@ -76,7 +77,7 @@ func (f *fakeStore) GetRun(ctx context.Context, arg db.GetRunParams) (db.GetRunR
 	}
 	return db.GetRunRow{
 		ID: arg.ID, NamespaceID: arg.NamespaceID, JobVersionID: testVersion,
-		Inputs: f.inputs, JobName: f.jobName,
+		Inputs: f.inputs, JobName: f.jobName, Reuse: f.reuse,
 	}, nil
 }
 

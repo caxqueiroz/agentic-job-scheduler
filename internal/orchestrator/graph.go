@@ -188,6 +188,83 @@ func (g *Graph) Task(id string) *ajsv1.TaskSpec { return g.tasks[id] }
 // IDs returns every task id.
 func (g *Graph) IDs() []string { return slices.Clone(g.ids) }
 
+// Upstream returns the tasks with an edge (declared or implied by a
+// binding) into task id, sorted and without duplicates.
+func (g *Graph) Upstream(id string) []string {
+	var out []string
+	for _, e := range g.incoming[id] {
+		if !slices.Contains(out, e.GetFrom()) {
+			out = append(out, e.GetFrom())
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// UpstreamAll returns Upstream for every task.
+func (g *Graph) UpstreamAll() map[string][]string {
+	out := make(map[string][]string, len(g.ids))
+	for _, id := range g.ids {
+		out[id] = g.Upstream(id)
+	}
+	return out
+}
+
+// Descendants returns id and every task reachable from it, sorted.
+func (g *Graph) Descendants(id string) []string {
+	seen := map[string]bool{id: true}
+	stack := []string{id}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, to := range g.outgoing[cur] {
+			if !seen[to] {
+				seen[to] = true
+				stack = append(stack, to)
+			}
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for t := range seen {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// TopoOrder returns every task in dependency order: Kahn's algorithm, ties
+// broken by task id, so the order is the same on every replay.
+func (g *Graph) TopoOrder() []string {
+	indeg := make(map[string]int, len(g.ids))
+	for _, id := range g.ids {
+		indeg[id] = len(g.Upstream(id))
+	}
+	var ready []string
+	for _, id := range g.ids {
+		if indeg[id] == 0 {
+			ready = append(ready, id)
+		}
+	}
+	out := make([]string, 0, len(g.ids))
+	for len(ready) > 0 {
+		sort.Strings(ready)
+		id := ready[0]
+		ready = ready[1:]
+		out = append(out, id)
+		for _, to := range g.outgoing[id] {
+			indeg[to]--
+			if indeg[to] == 0 {
+				ready = append(ready, to)
+			}
+		}
+	}
+	return out
+}
+
+// Outputs returns the outputs recorded for succeeded task id (nil
+// otherwise). The map is the graph's own: callers must not change it.
+func (g *Graph) Outputs(id string) map[string]any { return g.outputs[id] }
+
 // State returns the state of task id.
 func (g *Graph) State(id string) TaskState { return g.state[id] }
 

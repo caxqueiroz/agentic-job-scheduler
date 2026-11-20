@@ -17,6 +17,7 @@ package orchestrator
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -33,6 +34,7 @@ import (
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/client"
 	temporallog "go.temporal.io/sdk/log"
+	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -418,6 +420,26 @@ func TestDevServerGraphShapes(t *testing.T) {
 			},
 		},
 		{
+			// A retry from a task: fetch is reused, summarize and store run.
+			name: "retry_from_task",
+			spec: func() *ajsv1.JobSpec {
+				return spec("retry-from", []*ajsv1.TaskSpec{
+					pyTask("fetch", fromInput("ticket", "ticket"), withOutputs("text")),
+					pyTask("summarize", fromOutput("text", "fetch", "text"), withOutputs("summary")),
+					pyTask("store", fromOutput("summary", "summarize", "summary")),
+				}, edge("fetch", "summarize"), edge("summarize", "store"))
+			},
+			tasks: func(s *fakeStore) map[string]taskFunc {
+				s.reuse = []byte(`{"from_run_id":"` + sourceRun.String() + `","from_task_id":"summarize",` +
+					`"tasks":{"fetch":{"outputs":{"text":"reused"}}}}`)
+				return map[string]taskFunc{
+					"fetch":     func(context.Context, TaskInput) (map[string]any, error) { panic("fetch is reused") },
+					"summarize": succeed(map[string]any{"summary": "hi"}),
+				}
+			},
+			wantOK: true,
+		},
+		{
 			name: "optional_failure",
 			spec: func() *ajsv1.JobSpec {
 				return spec("opt", []*ajsv1.TaskSpec{pyTask("enrich", optional, retry(1, 0)), pyTask("use"), pyTask("other")}, edge("enrich", "use"))
@@ -444,6 +466,83 @@ func TestDevServerGraphShapes(t *testing.T) {
 			d.record(c.name, wr)
 		})
 	}
+}
+
+// TestDevServerReuseSnapshotOfClosedRun queries a finished run: Temporal
+// replays its history on the worker, so the snapshot RetryRun reads is the
+// workflow's own state, not the index. It goes through the launcher the
+// API uses.
+func TestDevServerReuseSnapshotOfClosedRun(t *testing.T) {
+	d := newDevRun(t, spec("snap", []*ajsv1.TaskSpec{
+		pyTask("fetch", withOutputs("text")),
+		pyTask("summarize", fromOutput("text", "fetch", "text")),
+	}, edge("fetch", "summarize")), func(*fakeStore) map[string]taskFunc {
+		return map[string]taskFunc{
+			"fetch": succeed(map[string]any{"text": "hello"}),
+			"summarize": func(context.Context, TaskInput) (map[string]any, error) {
+				return nil, temporal.NewNonRetryableApplicationError("boom", "ValueError", nil)
+			},
+		}
+	})
+	wr := d.start()
+	if err := d.wait(wr); err == nil {
+		t.Fatal("want the run to fail")
+	}
+	l := runs.NewTemporalLauncher(d.c, d.queue)
+	snap, err := l.ReuseSnapshot(context.Background(), wr.GetID(), wr.GetRunID())
+	if err != nil {
+		t.Fatalf("query closed run: %v", err)
+	}
+	if f := snap.Tasks["fetch"]; f.State != "succeeded" || f.Outputs["text"] != "hello" {
+		t.Fatalf("fetch = %+v", f)
+	}
+	if s := snap.Tasks["summarize"]; s.State != "failed" || s.Outputs != nil {
+		t.Fatalf("summarize = %+v", s)
+	}
+	if _, err := l.ReuseSnapshot(context.Background(), "run-"+uuid.NewString(), ""); !errors.Is(err, runs.ErrSnapshotUnavailable) {
+		t.Fatalf("missing workflow: err = %v", err)
+	}
+}
+
+// TestDevServerSummarizeFailure runs the summary workflow through the
+// launcher the API uses, with a Go stand-in for the Python explainer, and
+// records its replay history.
+func TestDevServerSummarizeFailure(t *testing.T) {
+	c := temporalClient(t)
+	queue := "orch-" + uuid.NewString()
+	ow := worker.New(c, queue, worker.Options{})
+	Register(ow, &Activities{})
+	if err := ow.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ow.Stop)
+	explainQueue := "explain-" + uuid.NewString()
+	ew := worker.New(c, explainQueue, worker.Options{})
+	calls := 0
+	ew.RegisterActivityWithOptions(func(_ context.Context, in runs.SummarizeActivityInput) (runs.SummarizeResult, error) {
+		calls++
+		return runs.SummarizeResult{Text: "fetch was rate limited", Provider: "stub", Model: "stub", InputTokens: int64(len(in.Explanation))}, nil
+	}, activity.RegisterOptions{Name: runs.SummarizeActivityName})
+	if err := ew.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ew.Stop)
+
+	l := runs.NewTemporalLauncher(c, queue)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	id := "explain-summary:" + uuid.NewString()
+	in := runs.SummarizeInput{TaskQueue: explainQueue, Explanation: `{"summary":"synthetic"}`}
+	res, err := l.SummarizeFailure(ctx, id, in)
+	if err != nil || res.Text != "fetch was rate limited" {
+		t.Fatalf("summary = %+v, err %v", res, err)
+	}
+	// The same explanation again reads the finished workflow: no new call.
+	again, err := l.SummarizeFailure(ctx, id, in)
+	if err != nil || again.Text != res.Text || calls != 1 {
+		t.Fatalf("again = %+v, err %v, calls %d", again, err, calls)
+	}
+	(&devRun{t: t, c: c}).record("summarize_failure", c.GetWorkflow(ctx, id, ""))
 }
 
 // ---- wiring: runs.Service starts and cancels RunJob -----------------------------------

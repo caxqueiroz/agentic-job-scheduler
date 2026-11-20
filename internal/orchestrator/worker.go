@@ -13,6 +13,7 @@ import (
 // not here.
 func Register(r worker.Registry, a *Activities) {
 	r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
+	r.RegisterWorkflowWithOptions(SummarizeFailure, workflow.RegisterOptions{Name: runs.SummarizeWorkflowName})
 	r.RegisterActivityWithOptions(a.LoadRun, activity.RegisterOptions{Name: ActivityLoadRun})
 	r.RegisterActivityWithOptions(a.CreateScheduledRun, activity.RegisterOptions{Name: ActivityCreateScheduledRun})
 	r.RegisterActivityWithOptions(a.IndexScheduledRunFinished, activity.RegisterOptions{Name: ActivityScheduledRunFinished})
