@@ -21,6 +21,7 @@ import (
 var replayShapes = []string{
 	"linear", "fan_out_in", "conditional", "retry_then_success", "retry_then_failure",
 	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure",
+	"approval",
 }
 
 // TestReplayRecordedHistories replays histories recorded on a real Temporal

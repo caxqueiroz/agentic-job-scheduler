@@ -17,4 +17,5 @@ func Register(r worker.Registry, a *Activities) {
 	r.RegisterActivityWithOptions(a.IndexRunStarted, activity.RegisterOptions{Name: ActivityRunStarted})
 	r.RegisterActivityWithOptions(a.IndexTaskAttempt, activity.RegisterOptions{Name: ActivityTaskAttempt})
 	r.RegisterActivityWithOptions(a.IndexRunFinished, activity.RegisterOptions{Name: ActivityRunFinished})
+	r.RegisterActivityWithOptions(a.IndexApproval, activity.RegisterOptions{Name: ActivityApproval})
 }

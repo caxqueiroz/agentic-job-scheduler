@@ -20,6 +20,7 @@ const (
 	ErrTypeUnsupportedKind = "UnsupportedTaskKind"
 	ErrTypeBinding         = "InputBindingError"
 	ErrTypeIdempotencyKey  = "IdempotencyKeyError"
+	ErrTypeInvalidResult   = "InvalidTaskResult"
 )
 
 // Task-run statuses written to the index.
@@ -51,6 +52,32 @@ type TaskInput struct {
 	// IdempotencyKey is the resolved key of a keyed task: the same on every
 	// attempt, distinct per fan-out item.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// OutputSchema is the JSON Schema of the task's outputs object, sent to
+	// llm and tool tasks so the worker can validate structured output.
+	OutputSchema map[string]any `json:"output_schema,omitempty"`
+}
+
+// OutputSchema is the JSON Schema of t's outputs: config.output_schema when
+// the task sets one, else an object of its declared outputs, all required.
+// It is nil when the task declares neither.
+func OutputSchema(t *ajsv1.TaskSpec) map[string]any {
+	if s, ok := t.GetConfig().AsMap()["output_schema"].(map[string]any); ok {
+		return s
+	}
+	if len(t.GetOutputs()) == 0 {
+		return nil
+	}
+	props := map[string]any{}
+	required := make([]any, 0, len(t.GetOutputs()))
+	for _, o := range t.GetOutputs() {
+		schema := map[string]any{}
+		if o.GetSchema() != nil {
+			schema = o.GetSchema().AsMap()
+		}
+		props[o.GetName()] = schema
+		required = append(required, o.GetName())
+	}
+	return map[string]any{"type": "object", "properties": props, "required": required}
 }
 
 // RunResult is the result of a RunJob workflow.
@@ -82,7 +109,7 @@ var (
 // RunJob executes a run's task graph. Registered as runs.WorkflowName.
 func RunJob(ctx workflow.Context, in runs.WorkflowInput) (RunResult, error) {
 	bg, _ := workflow.NewDisconnectedContext(ctx)
-	r := &runner{in: in, bg: bg, fan: map[string]*taskRun{}}
+	r := &runner{in: in, bg: bg, fan: map[string]*taskRun{}, seenRequests: map[string]bool{}}
 	return r.run(ctx)
 }
 
@@ -128,6 +155,12 @@ type runner struct {
 	ctx      workflow.Context // the workflow's own context: cancelled by CancelRun
 	deadline workflow.Future  // run timeout timer, nil without a timeout
 	timeout  time.Duration
+
+	// Approval tasks waiting for a decision, in start order, and the
+	// request ids of decisions already seen.
+	approvals    workflow.ReceiveChannel
+	waiting      []*approvalWait
+	seenRequests map[string]bool
 }
 
 func (r *runner) run(ctx workflow.Context) (RunResult, error) {
@@ -172,6 +205,7 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	// retrying write never extends the run's time or lets a task start late.
 	r.graphCtx, r.cancelGraph = workflow.WithCancel(ctx)
 	r.results = workflow.NewChannel(r.bg)
+	r.approvals = workflow.GetSignalChannel(ctx, runs.ApprovalSignalName)
 	r.ctx, r.timeout = ctx, timeout
 	if timeout > 0 {
 		r.deadline = workflow.NewTimer(r.graphCtx, remaining)
@@ -203,6 +237,7 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 			c.Receive(r.bg, &res)
 			r.handle(res)
 		})
+		r.addApprovalCases(sel)
 		if r.deadline != nil {
 			sel.AddFuture(r.deadline, func(workflow.Future) {})
 		}
@@ -261,9 +296,18 @@ func (r *runner) startTask(id string) {
 	r.g.Start(id)
 	tr := &taskRun{items: []any{nil}}
 	r.fan[id] = tr
-	if t.GetKind() == ajsv1.TaskKind_TASK_KIND_APPROVAL || t.GetKind() == ajsv1.TaskKind_TASK_KIND_UNSPECIFIED {
+	switch t.GetKind() {
+	case ajsv1.TaskKind_TASK_KIND_UNSPECIFIED:
 		r.failNow(id, temporal.NewNonRetryableApplicationError(
-			fmt.Sprintf("task kind %s is not supported yet", t.GetKind()), ErrTypeUnsupportedKind, nil))
+			fmt.Sprintf("task kind %s is not supported", t.GetKind()), ErrTypeUnsupportedKind, nil))
+		return
+	case ajsv1.TaskKind_TASK_KIND_APPROVAL:
+		if t.GetFanOut() != nil {
+			r.failNow(id, temporal.NewNonRetryableApplicationError(
+				"an approval task cannot fan out", ErrTypeUnsupportedFanOut, nil))
+			return
+		}
+		r.startApproval(id, t)
 		return
 	}
 	if fo := t.GetFanOut(); fo != nil {
@@ -401,8 +445,12 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 		TaskID: id, ItemIndex: itemIndex, Kind: kindName(t.GetKind()), Function: t.GetFunction(),
 		Config: t.GetConfig().AsMap(), Args: args, IdempotencyMode: mode, IdempotencyKey: key,
 	}
+	if k := t.GetKind(); k == ajsv1.TaskKind_TASK_KIND_LLM || k == ajsv1.TaskKind_TASK_KIND_TOOL {
+		input.OutputSchema = OutputSchema(t)
+	}
 	actCtx := workflow.WithActivityOptions(gctx, r.activityOptions(t))
 	policy := policyFor(t)
+	rateLimitedAttempts := 0
 
 	for attempt := 1; ; attempt++ {
 		if gctx.Err() != nil {
@@ -412,25 +460,36 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 		started := workflow.Now(bg)
 		r.indexAttempt(bg, rowID, attempt, taskRunning, &started, nil, "")
 		input.Attempt = attempt
-		var out map[string]any
-		err := workflow.ExecuteActivity(actCtx, t.GetFunction(), input).Get(bg, &out)
+		var raw map[string]any
+		err := workflow.ExecuteActivity(actCtx, t.GetFunction(), input).Get(bg, &raw)
 		finished := workflow.Now(bg)
+		var res activityResult
+		if err == nil {
+			if res, err = decodeResult(raw); err != nil {
+				err = temporal.NewNonRetryableApplicationError("task result: "+err.Error(), ErrTypeInvalidResult, nil)
+			}
+		}
 		switch {
 		case err == nil:
-			r.indexSucceeded(bg, rowID, attempt, started, finished, out)
-			r.results.Send(bg, itemResult{taskID: id, index: index, outputs: out})
+			r.indexSucceeded(bg, rowID, attempt, started, finished, res.Outputs, res.Usage)
+			r.results.Send(bg, itemResult{taskID: id, index: index, outputs: res.Outputs})
 			return
 		case gctx.Err() != nil || isCanceled(err):
-			r.indexAttempt(bg, rowID, attempt, taskCancelled, &started, &finished, "")
+			r.indexEnded(bg, rowID, attempt, taskCancelled, started, finished, nil, usageFromError(err))
 			r.results.Send(bg, itemResult{taskID: id, index: index, cancelled: true})
 			return
 		case !policy.retryable(err) || policy.exhausted(attempt):
-			r.indexAttempt(bg, rowID, attempt, taskFailed, &started, &finished, message(err))
+			r.indexEnded(bg, rowID, attempt, taskFailed, started, finished, err, usageFromError(err))
 			r.results.Send(bg, itemResult{taskID: id, index: index, err: err})
 			return
 		}
-		r.indexAttempt(bg, rowID, attempt, taskFailed, &started, &finished, message(err))
-		if workflow.Sleep(gctx, policy.backoff(attempt)) != nil {
+		r.indexEnded(bg, rowID, attempt, taskFailed, started, finished, err, usageFromError(err))
+		wait := policy.backoff(attempt)
+		if limited, after := rateLimited(err); limited {
+			rateLimitedAttempts++
+			wait = rateLimitBackoff(rateLimitedAttempts, after)
+		}
+		if workflow.Sleep(gctx, wait) != nil {
 			r.results.Send(bg, itemResult{taskID: id, index: index, cancelled: true})
 			return
 		}
@@ -461,6 +520,7 @@ func (r *runner) activityOptions(t *ajsv1.TaskSpec) workflow.ActivityOptions {
 func (r *runner) shutdown(status, msg string) (RunResult, error) {
 	r.shuttingDown = true
 	r.cancelGraph()
+	r.cancelApprovals()
 	for r.inflight > 0 {
 		var res itemResult
 		r.results.Receive(r.bg, &res)
@@ -529,7 +589,7 @@ func (r *runner) indexAttempt(ctx workflow.Context, rowID string, attempt int, s
 // indexSucceeded records a succeeded attempt with its outputs ({} when it
 // returned none). Encoding a map is deterministic (keys are sorted), so
 // replays see the same input.
-func (r *runner) indexSucceeded(ctx workflow.Context, rowID string, attempt int, started, finished time.Time, out map[string]any) {
+func (r *runner) indexSucceeded(ctx workflow.Context, rowID string, attempt int, started, finished time.Time, out map[string]any, usage *Usage) {
 	if out == nil {
 		out = map[string]any{}
 	}
@@ -540,8 +600,21 @@ func (r *runner) indexSucceeded(ctx workflow.Context, rowID string, attempt int,
 	}
 	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
-		Status: taskSucceeded, StartedAt: &started, FinishedAt: &finished, Outputs: outputs,
+		Status: taskSucceeded, StartedAt: &started, FinishedAt: &finished, Outputs: outputs, Usage: usage,
 	})
+}
+
+// indexEnded records a failed or cancelled attempt with its error type and
+// the usage it incurred, so tokens billed by a failed attempt still count.
+func (r *runner) indexEnded(ctx workflow.Context, rowID string, attempt int, status string, started, finished time.Time, err error, usage *Usage) {
+	u := TaskAttemptUpdate{
+		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
+		Status: status, StartedAt: &started, FinishedAt: &finished, Usage: usage,
+	}
+	if err != nil {
+		u.Error, u.ErrorType = message(err), errorType(err)
+	}
+	r.local(ctx, ActivityTaskAttempt, u)
 }
 
 func (r *runner) indexSkipped(id string) {

@@ -48,6 +48,9 @@ type fakeStore struct {
 	finished []db.OrchestratorFinishRunParams
 	attempts []db.UpsertTaskRunParams
 	events   []string
+
+	approvals   map[string]db.UpsertApprovalParams
+	approvalLog []string
 }
 
 func (f *fakeStore) log(e string) {
@@ -107,6 +110,27 @@ func (f *fakeStore) UpsertTaskRun(_ context.Context, arg db.UpsertTaskRunParams)
 	}
 	f.attempts = append(f.attempts, arg)
 	return nil
+}
+
+// UpsertApproval keeps the first non-waiting outcome, like the real query.
+func (f *fakeStore) UpsertApproval(_ context.Context, arg db.UpsertApprovalParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.approvals == nil {
+		f.approvals = map[string]db.UpsertApprovalParams{}
+	}
+	if cur, ok := f.approvals[arg.TaskID]; ok && cur.Status != "waiting" {
+		return nil
+	}
+	f.approvals[arg.TaskID] = arg
+	f.approvalLog = append(f.approvalLog, arg.TaskID+"="+arg.Status)
+	return nil
+}
+
+func (f *fakeStore) approval(taskID string) db.UpsertApprovalParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.approvals[taskID]
 }
 
 // rows returns the final status of each (task, attempt), e.g. "a#1=failed".
