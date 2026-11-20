@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/jobspec.proto.
  */
 export const file_ajs_v1_jobspec: GenFile = /*@__PURE__*/
-  fileDesc("ChRhanMvdjEvam9ic3BlYy5wcm90bxIGYWpzLnYxIpMCCgdKb2JTcGVjEhMKC3NwZWNfZm9ybWF0GAEgASgNEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSLQoMaW5wdXRfc2NoZW1hGAQgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIiCghzY2hlZHVsZRgFIAEoCzIQLmFqcy52MS5TY2hlZHVsZRIfCgV0YXNrcxgGIAMoCzIQLmFqcy52MS5UYXNrU3BlYxIbCgVlZGdlcxgHIAMoCzIMLmFqcy52MS5FZGdlEg8KB3ZlcnNpb24YCCABKAkSLgoLcnVuX3RpbWVvdXQYCSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iKgoIU2NoZWR1bGUSDAoEY3JvbhgBIAEoCRIQCgh0aW1lem9uZRgCIAEoCSKuAwoIVGFza1NwZWMSCgoCaWQYASABKAkSHgoEa2luZBgCIAEoDjIQLmFqcy52MS5UYXNrS2luZBIQCghmdW5jdGlvbhgDIAEoCRIsCgZpbnB1dHMYBCADKAsyHC5hanMudjEuVGFza1NwZWMuSW5wdXRzRW50cnkSHwoHZmFuX291dBgFIAEoCzIOLmFqcy52MS5GYW5PdXQSIgoFcmV0cnkYBiABKAsyEy5hanMudjEuUmV0cnlQb2xpY3kSIgoIdGltZW91dHMYByABKAsyEC5hanMudjEuVGltZW91dHMSKAoLaWRlbXBvdGVuY3kYCCABKAsyEy5hanMudjEuSWRlbXBvdGVuY3kSIwoHb3V0cHV0cxgJIAMoCzISLmFqcy52MS5UYXNrT3V0cHV0EicKBmNvbmZpZxgKIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEAoIb3B0aW9uYWwYCyABKAgaQwoLSW5wdXRzRW50cnkSCwoDa2V5GAEgASgJEiMKBXZhbHVlGAIgASgLMhQuYWpzLnYxLklucHV0QmluZGluZzoCOAEivwEKDElucHV0QmluZGluZxIoCglqb2JfaW5wdXQYASABKAsyEy5hanMudjEuSm9iSW5wdXRSZWZIABIpCgdsaXRlcmFsGAIgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlSAASLAoLdGFza19vdXRwdXQYAyABKAsyFS5hanMudjEuVGFza091dHB1dFJlZkgAEiIKBGl0ZW0YBCABKAsyEi5hanMudjEuRmFuT3V0SXRlbUgAQggKBnNvdXJjZSIcCgtKb2JJbnB1dFJlZhINCgVmaWVsZBgBIAEoCSItCg1UYXNrT3V0cHV0UmVmEgwKBHRhc2sYASABKAkSDgoGb3V0cHV0GAIgASgJIgwKCkZhbk91dEl0ZW0iVwoGRmFuT3V0EiMKBWl0ZW1zGAEgASgLMhQuYWpzLnYxLklucHV0QmluZGluZxISCgppdGVtX2lucHV0GAIgASgJEhQKDG1heF9wYXJhbGxlbBgDIAEoDSLMAQoLUmV0cnlQb2xpY3kSGAoQbWF4aW11bV9hdHRlbXB0cxgBIAEoDRIzChBpbml0aWFsX2ludGVydmFsGAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEhsKE2JhY2tvZmZfY29lZmZpY2llbnQYAyABKAESMwoQbWF4aW11bV9pbnRlcnZhbBgEIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIcChRub25fcmV0cnlhYmxlX2Vycm9ycxgFIAMoCSKdAQoIVGltZW91dHMSMQoOc3RhcnRfdG9fY2xvc2UYASABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SLAoJaGVhcnRiZWF0GAIgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEjAKDWFwcHJvdmFsX3dhaXQYAyABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iQQoLSWRlbXBvdGVuY3kSJQoEbW9kZRgBIAEoDjIXLmFqcy52MS5JZGVtcG90ZW5jeU1vZGUSCwoDa2V5GAIgASgJIkMKClRhc2tPdXRwdXQSDAoEbmFtZRgBIAEoCRInCgZzY2hlbWEYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0IkYKBEVkZ2USDAoEZnJvbRgBIAEoCRIKCgJ0bxgCIAEoCRIkCgljb25kaXRpb24YAyABKAsyES5hanMudjEuQ29uZGl0aW9uImMKCUNvbmRpdGlvbhIOCgZvdXRwdXQYASABKAkSHwoCb3AYAiABKA4yEy5hanMudjEuQ29uZGl0aW9uT3ASJQoFdmFsdWUYAyABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUqegoIVGFza0tpbmQSGQoVVEFTS19LSU5EX1VOU1BFQ0lGSUVEEAASFAoQVEFTS19LSU5EX1BZVEhPThABEhEKDVRBU0tfS0lORF9MTE0QAhISCg5UQVNLX0tJTkRfVE9PTBADEhYKElRBU0tfS0lORF9BUFBST1ZBTBAEKpUBCg9JZGVtcG90ZW5jeU1vZGUSIAocSURFTVBPVEVOQ1lfTU9ERV9VTlNQRUNJRklFRBAAEh8KG0lERU1QT1RFTkNZX01PREVfSURFTVBPVEVOVBABEiMKH0lERU1QT1RFTkNZX01PREVfTk9UX0lERU1QT1RFTlQQAhIaChZJREVNUE9URU5DWV9NT0RFX0tFWUVEEAMqqwEKC0NvbmRpdGlvbk9wEhwKGENPTkRJVElPTl9PUF9VTlNQRUNJRklFRBAAEhcKE0NPTkRJVElPTl9PUF9FUVVBTFMQARIbChdDT05ESVRJT05fT1BfTk9UX0VRVUFMUxACEhMKD0NPTkRJVElPTl9PUF9JThADEhgKFENPTkRJVElPTl9PUF9JU19UUlVFEAQSGQoVQ09ORElUSU9OX09QX0lTX0ZBTFNFEAVCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_struct]);
+  fileDesc("ChRhanMvdjEvam9ic3BlYy5wcm90bxIGYWpzLnYxIpMCCgdKb2JTcGVjEhMKC3NwZWNfZm9ybWF0GAEgASgNEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSLQoMaW5wdXRfc2NoZW1hGAQgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIiCghzY2hlZHVsZRgFIAEoCzIQLmFqcy52MS5TY2hlZHVsZRIfCgV0YXNrcxgGIAMoCzIQLmFqcy52MS5UYXNrU3BlYxIbCgVlZGdlcxgHIAMoCzIMLmFqcy52MS5FZGdlEg8KB3ZlcnNpb24YCCABKAkSLgoLcnVuX3RpbWVvdXQYCSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iUgoIU2NoZWR1bGUSDAoEY3JvbhgBIAEoCRIQCgh0aW1lem9uZRgCIAEoCRImCgdvdmVybGFwGAMgASgOMhUuYWpzLnYxLk92ZXJsYXBQb2xpY3kirgMKCFRhc2tTcGVjEgoKAmlkGAEgASgJEh4KBGtpbmQYAiABKA4yEC5hanMudjEuVGFza0tpbmQSEAoIZnVuY3Rpb24YAyABKAkSLAoGaW5wdXRzGAQgAygLMhwuYWpzLnYxLlRhc2tTcGVjLklucHV0c0VudHJ5Eh8KB2Zhbl9vdXQYBSABKAsyDi5hanMudjEuRmFuT3V0EiIKBXJldHJ5GAYgASgLMhMuYWpzLnYxLlJldHJ5UG9saWN5EiIKCHRpbWVvdXRzGAcgASgLMhAuYWpzLnYxLlRpbWVvdXRzEigKC2lkZW1wb3RlbmN5GAggASgLMhMuYWpzLnYxLklkZW1wb3RlbmN5EiMKB291dHB1dHMYCSADKAsyEi5hanMudjEuVGFza091dHB1dBInCgZjb25maWcYCiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCG9wdGlvbmFsGAsgASgIGkMKC0lucHV0c0VudHJ5EgsKA2tleRgBIAEoCRIjCgV2YWx1ZRgCIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmc6AjgBIr8BCgxJbnB1dEJpbmRpbmcSKAoJam9iX2lucHV0GAEgASgLMhMuYWpzLnYxLkpvYklucHV0UmVmSAASKQoHbGl0ZXJhbBgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZUgAEiwKC3Rhc2tfb3V0cHV0GAMgASgLMhUuYWpzLnYxLlRhc2tPdXRwdXRSZWZIABIiCgRpdGVtGAQgASgLMhIuYWpzLnYxLkZhbk91dEl0ZW1IAEIICgZzb3VyY2UiHAoLSm9iSW5wdXRSZWYSDQoFZmllbGQYASABKAkiLQoNVGFza091dHB1dFJlZhIMCgR0YXNrGAEgASgJEg4KBm91dHB1dBgCIAEoCSIMCgpGYW5PdXRJdGVtIlcKBkZhbk91dBIjCgVpdGVtcxgBIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmcSEgoKaXRlbV9pbnB1dBgCIAEoCRIUCgxtYXhfcGFyYWxsZWwYAyABKA0izAEKC1JldHJ5UG9saWN5EhgKEG1heGltdW1fYXR0ZW1wdHMYASABKA0SMwoQaW5pdGlhbF9pbnRlcnZhbBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIbChNiYWNrb2ZmX2NvZWZmaWNpZW50GAMgASgBEjMKEG1heGltdW1faW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SHAoUbm9uX3JldHJ5YWJsZV9lcnJvcnMYBSADKAkinQEKCFRpbWVvdXRzEjEKDnN0YXJ0X3RvX2Nsb3NlGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEiwKCWhlYXJ0YmVhdBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIwCg1hcHByb3ZhbF93YWl0GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIkEKC0lkZW1wb3RlbmN5EiUKBG1vZGUYASABKA4yFy5hanMudjEuSWRlbXBvdGVuY3lNb2RlEgsKA2tleRgCIAEoCSJDCgpUYXNrT3V0cHV0EgwKBG5hbWUYASABKAkSJwoGc2NoZW1hGAIgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCJGCgRFZGdlEgwKBGZyb20YASABKAkSCgoCdG8YAiABKAkSJAoJY29uZGl0aW9uGAMgASgLMhEuYWpzLnYxLkNvbmRpdGlvbiJjCglDb25kaXRpb24SDgoGb3V0cHV0GAEgASgJEh8KAm9wGAIgASgOMhMuYWpzLnYxLkNvbmRpdGlvbk9wEiUKBXZhbHVlGAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlKoUBCg1PdmVybGFwUG9saWN5Eh4KGk9WRVJMQVBfUE9MSUNZX1VOU1BFQ0lGSUVEEAASFwoTT1ZFUkxBUF9QT0xJQ1lfU0tJUBABEh0KGU9WRVJMQVBfUE9MSUNZX0JVRkZFUl9PTkUQAhIcChhPVkVSTEFQX1BPTElDWV9BTExPV19BTEwQAyp6CghUYXNrS2luZBIZChVUQVNLX0tJTkRfVU5TUEVDSUZJRUQQABIUChBUQVNLX0tJTkRfUFlUSE9OEAESEQoNVEFTS19LSU5EX0xMTRACEhIKDlRBU0tfS0lORF9UT09MEAMSFgoSVEFTS19LSU5EX0FQUFJPVkFMEAQqlQEKD0lkZW1wb3RlbmN5TW9kZRIgChxJREVNUE9URU5DWV9NT0RFX1VOU1BFQ0lGSUVEEAASHwobSURFTVBPVEVOQ1lfTU9ERV9JREVNUE9URU5UEAESIwofSURFTVBPVEVOQ1lfTU9ERV9OT1RfSURFTVBPVEVOVBACEhoKFklERU1QT1RFTkNZX01PREVfS0VZRUQQAyqrAQoLQ29uZGl0aW9uT3ASHAoYQ09ORElUSU9OX09QX1VOU1BFQ0lGSUVEEAASFwoTQ09ORElUSU9OX09QX0VRVUFMUxABEhsKF0NPTkRJVElPTl9PUF9OT1RfRVFVQUxTEAISEwoPQ09ORElUSU9OX09QX0lOEAMSGAoUQ09ORElUSU9OX09QX0lTX1RSVUUQBBIZChVDT05ESVRJT05fT1BfSVNfRkFMU0UQBUI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_struct]);
 
 /**
  * JobSpec is what a job compiles to. The Python SDK writes it as proto3 JSON
@@ -129,6 +129,14 @@ export type Schedule = Message<"ajs.v1.Schedule"> & {
    * @generated from field: string timezone = 2;
    */
   timezone: string;
+
+  /**
+   * What happens when a run is due while the previous one is still running.
+   * Unset means skip.
+   *
+   * @generated from field: ajs.v1.OverlapPolicy overlap = 3;
+   */
+  overlap: OverlapPolicy;
 };
 
 /**
@@ -556,6 +564,48 @@ export const ConditionSchema: GenMessage<Condition> = /*@__PURE__*/
   messageDesc(file_ajs_v1_jobspec, 13);
 
 /**
+ * OverlapPolicy says what a schedule does when a run is due while an earlier
+ * scheduled run of the job is still running.
+ *
+ * @generated from enum ajs.v1.OverlapPolicy
+ */
+export enum OverlapPolicy {
+  /**
+   * Same as OVERLAP_POLICY_SKIP. The SDK leaves the field unset for skip.
+   *
+   * @generated from enum value: OVERLAP_POLICY_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Do not start the new run.
+   *
+   * @generated from enum value: OVERLAP_POLICY_SKIP = 1;
+   */
+  SKIP = 1,
+
+  /**
+   * Start it when the running one finishes; keep at most one waiting.
+   *
+   * @generated from enum value: OVERLAP_POLICY_BUFFER_ONE = 2;
+   */
+  BUFFER_ONE = 2,
+
+  /**
+   * Start it at once, alongside the running ones.
+   *
+   * @generated from enum value: OVERLAP_POLICY_ALLOW_ALL = 3;
+   */
+  ALLOW_ALL = 3,
+}
+
+/**
+ * Describes the enum ajs.v1.OverlapPolicy.
+ */
+export const OverlapPolicySchema: GenEnum<OverlapPolicy> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_jobspec, 0);
+
+/**
  * TaskKind says how a task runs.
  *
  * @generated from enum ajs.v1.TaskKind
@@ -599,7 +649,7 @@ export enum TaskKind {
  * Describes the enum ajs.v1.TaskKind.
  */
 export const TaskKindSchema: GenEnum<TaskKind> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_jobspec, 0);
+  enumDesc(file_ajs_v1_jobspec, 1);
 
 /**
  * IdempotencyMode says whether a task may run more than once.
@@ -638,7 +688,7 @@ export enum IdempotencyMode {
  * Describes the enum ajs.v1.IdempotencyMode.
  */
 export const IdempotencyModeSchema: GenEnum<IdempotencyMode> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_jobspec, 1);
+  enumDesc(file_ajs_v1_jobspec, 2);
 
 /**
  * ConditionOp compares a task output with a value.
@@ -683,5 +733,5 @@ export enum ConditionOp {
  * Describes the enum ajs.v1.ConditionOp.
  */
 export const ConditionOpSchema: GenEnum<ConditionOp> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_jobspec, 2);
+  enumDesc(file_ajs_v1_jobspec, 3);
 

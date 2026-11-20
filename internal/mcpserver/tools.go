@@ -355,7 +355,10 @@ func (s *Server) startRun(ctx context.Context, in StartRunInput) (RunOutput, err
 	if err != nil {
 		return RunOutput{}, invalidArgument("inputs: %v", err)
 	}
-	resp, err := s.runs.StartRun(ctx, connect.NewRequest(&ajsv1.StartRunRequest{JobName: in.JobName, Version: in.Version, Inputs: inputs}))
+	// Runs started over MCP are started by an agent.
+	resp, err := s.runs.StartRun(ctx, connect.NewRequest(&ajsv1.StartRunRequest{
+		JobName: in.JobName, Version: in.Version, Inputs: inputs, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_AGENT,
+	}))
 	if err != nil {
 		return RunOutput{}, fromAPI("start run", err)
 	}

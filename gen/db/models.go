@@ -31,6 +31,27 @@ type Job struct {
 	UpdatedAt     time.Time
 }
 
+type JobSchedule struct {
+	NamespaceID        uuid.UUID
+	JobID              uuid.UUID
+	JobVersionID       uuid.UUID
+	TemporalScheduleID string
+	Cron               string
+	Timezone           string
+	Overlap            string
+	Paused             bool
+	PauseNote          string
+	Deleted            bool
+	Generation         int64
+	SyncedGeneration   int64
+	SyncError          pgtype.Text
+	SyncFailedAt       pgtype.Timestamptz
+	SyncedAt           pgtype.Timestamptz
+	TombstoneCheckedAt pgtype.Timestamptz
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
+}
+
 type JobVersion struct {
 	ID          uuid.UUID
 	NamespaceID uuid.UUID
@@ -40,6 +61,16 @@ type JobVersion struct {
 	CodeRef     string
 	SpecDigest  []byte
 	CreatedAt   time.Time
+}
+
+type JobWebhook struct {
+	ID          uuid.UUID
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+	SecretHash  []byte
+	CreatedAt   time.Time
+	LastUsedAt  pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
 }
 
 type Namespace struct {
@@ -65,6 +96,7 @@ type Run struct {
 	StartedAt          pgtype.Timestamptz
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
+	TriggeredBy        string
 }
 
 type TaskLog struct {

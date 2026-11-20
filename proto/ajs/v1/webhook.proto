@@ -1,0 +1,73 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/struct.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// WebhookService manages job webhooks in the caller's namespace. Every
+// method requires scope admin.
+service WebhookService {
+  // CreateWebhook gives a job a webhook with a new secret, revoking the
+  // job's previous webhook. The secret is returned only here.
+  rpc CreateWebhook(CreateWebhookRequest) returns (CreateWebhookResponse) {}
+  // GetWebhook returns a job's webhook.
+  rpc GetWebhook(GetWebhookRequest) returns (GetWebhookResponse) {}
+  // DeleteWebhook revokes a job's webhook.
+  rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse) {}
+}
+
+// WebhookIngestService receives webhook calls. It does not take API tokens:
+// the caller sends the webhook's secret in the Ajs-Webhook-Secret header.
+// Senders normally POST to the webhook's path
+// (/webhooks/v1/{namespace}/{webhook_id}), which the API forwards here with
+// the namespace and webhook ID in the Ajs-Webhook-Namespace and
+// Ajs-Webhook-Id headers.
+service WebhookIngestService {
+  // Deliver starts a run of the webhook's latest job version. The request
+  // body, a JSON object, is the run's inputs and is validated against the
+  // version's input schema.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc Deliver(google.protobuf.Struct) returns (DeliverResponse) {}
+}
+
+// Webhook is a job's webhook. The secret is never returned after creation.
+message Webhook {
+  string id = 1;
+  string job_name = 2;
+  // URL path to POST to, relative to the API's address.
+  string path = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp last_used_at = 5;
+}
+
+message CreateWebhookRequest {
+  string job_name = 1;
+}
+
+message CreateWebhookResponse {
+  Webhook webhook = 1;
+  // Send it in the Ajs-Webhook-Secret header. Shown only once.
+  string secret = 2;
+}
+
+message GetWebhookRequest {
+  string job_name = 1;
+}
+
+message GetWebhookResponse {
+  Webhook webhook = 1;
+}
+
+message DeleteWebhookRequest {
+  string job_name = 1;
+}
+
+message DeleteWebhookResponse {}
+
+message DeliverResponse {
+  string run_id = 1;
+}

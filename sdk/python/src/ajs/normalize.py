@@ -48,6 +48,12 @@ ENUMS: Final[Mapping[str, tuple[str, ...]]] = {
         "IDEMPOTENCY_MODE_NOT_IDEMPOTENT",
         "IDEMPOTENCY_MODE_KEYED",
     ),
+    "OverlapPolicy": (
+        "OVERLAP_POLICY_UNSPECIFIED",
+        "OVERLAP_POLICY_SKIP",
+        "OVERLAP_POLICY_BUFFER_ONE",
+        "OVERLAP_POLICY_ALLOW_ALL",
+    ),
     "ConditionOp": (
         "CONDITION_OP_UNSPECIFIED",
         "CONDITION_OP_EQUALS",
@@ -72,7 +78,11 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "version": (SCALAR, ""),
         "run_timeout": (DURATION, ""),
     },
-    "Schedule": {"cron": (SCALAR, ""), "timezone": (SCALAR, "")},
+    "Schedule": {
+        "cron": (SCALAR, ""),
+        "timezone": (SCALAR, ""),
+        "overlap": (ENUM, "OverlapPolicy"),
+    },
     "TaskSpec": {
         "id": (SCALAR, ""),
         "kind": (ENUM, "TaskKind"),
