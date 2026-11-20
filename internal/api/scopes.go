@@ -1,0 +1,27 @@
+package api
+
+import (
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+)
+
+// Scopes maps every procedure to the scope it requires. A procedure that is
+// not listed is denied.
+var Scopes = map[string]auth.Scope{
+	ajsv1connect.HealthServiceCheckProcedure: auth.ScopeRead,
+
+	ajsv1connect.JobServiceDeployJobVersionProcedure: auth.ScopeAdmin,
+	ajsv1connect.JobServiceListJobsProcedure:         auth.ScopeRead,
+	ajsv1connect.JobServiceGetJobProcedure:           auth.ScopeRead,
+	ajsv1connect.JobServiceListJobVersionsProcedure:  auth.ScopeRead,
+	ajsv1connect.JobServiceGetJobVersionProcedure:    auth.ScopeRead,
+
+	ajsv1connect.RunServiceStartRunProcedure:  auth.ScopeRun,
+	ajsv1connect.RunServiceListRunsProcedure:  auth.ScopeRead,
+	ajsv1connect.RunServiceGetRunProcedure:    auth.ScopeRead,
+	ajsv1connect.RunServiceCancelRunProcedure: auth.ScopeRun,
+
+	ajsv1connect.TokenServiceCreateTokenProcedure: auth.ScopeAdmin,
+	ajsv1connect.TokenServiceListTokensProcedure:  auth.ScopeAdmin,
+	ajsv1connect.TokenServiceRevokeTokenProcedure: auth.ScopeAdmin,
+}

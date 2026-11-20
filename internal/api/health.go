@@ -1,10 +1,7 @@
-// Package api implements the Connect-RPC services served by cmd/api.
 package api
 
 import (
 	"context"
-	"log/slog"
-	"net/http"
 
 	"connectrpc.com/connect"
 
@@ -13,7 +10,9 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/version"
 )
 
-// HealthServer implements ajs.v1.HealthService.
+// HealthServer implements ajs.v1.HealthService. Like every API method it
+// requires a token (scope read); the unauthenticated process probe is the
+// plain HTTP /healthz endpoint.
 type HealthServer struct{}
 
 var _ ajsv1connect.HealthServiceHandler = HealthServer{}
@@ -24,12 +23,4 @@ func (HealthServer) Check(_ context.Context, _ *connect.Request[ajsv1.CheckReque
 		Status:  ajsv1.CheckResponse_STATUS_SERVING,
 		Version: version.Version,
 	}), nil
-}
-
-// Register mounts the API services on mux.
-func Register(mux *http.ServeMux, logger *slog.Logger) error {
-	path, h := ajsv1connect.NewHealthServiceHandler(HealthServer{})
-	mux.Handle(path, h)
-	logger.Info("registered service", "path", path)
-	return nil
 }
