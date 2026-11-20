@@ -23,7 +23,7 @@ A request without a token, or with an unknown or revoked token, gets
 |-------|---------|
 | `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
-| `approve` | none yet (approval steps come with the agent task kinds) |
+| `approve` | `RunService.Approve`, `RunService.Reject` |
 | `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its

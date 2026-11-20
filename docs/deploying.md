@@ -1,0 +1,131 @@
+# Deploying
+
+What a deployment runs, what each part needs, and the order to bring it up.
+`deploy/compose.yaml` is a working single-machine example of all of it;
+this page is for running the same parts elsewhere (a VM, Kubernetes).
+
+v1 runs in one region and one cluster. Multi-region and multi-cluster
+operation are out of scope (see [SPEC.md](../SPEC.md)).
+
+## The parts
+
+| Part | Image | Needs | Port |
+|------|-------|-------|------|
+| Postgres 17 | `postgres:17` | storage | 5432 |
+| Temporal | your Temporal cluster or Temporal Cloud | its own persistence | 7233 |
+| API | `deploy/go.Dockerfile`, `BIN=api` | Postgres, Temporal | `PORT` (8080), `METRICS_PORT` (9090) |
+| Orchestrator | `deploy/go.Dockerfile`, `BIN=orchestrator` | Postgres, Temporal | `PORT` (8081, `/healthz`) |
+| MCP server | `deploy/go.Dockerfile`, `BIN=mcp` | the API | `PORT` (8082, `/mcp`, `/healthz`) |
+| Python task workers | your image: the SDK plus your job code | Temporal, the API, a token with scope `run` | none |
+| Explainer (optional) | the SDK image, `python -m ajs.explainer` | Temporal | none |
+| UI | `ui/Dockerfile` (nginx) | the API at `http://api:8080` (`ui/nginx.conf`) | 80 |
+
+Build the Go images from the repository root:
+
+```bash
+docker build -f deploy/go.Dockerfile --build-arg BIN=api -t ajs-api .
+docker build -f deploy/go.Dockerfile --build-arg BIN=orchestrator -t ajs-orchestrator .
+docker build -f deploy/go.Dockerfile --build-arg BIN=mcp -t ajs-mcp .
+docker build -f deploy/go.Dockerfile --build-arg BIN=ajs -t ajs-cli .
+```
+
+They are static binaries on distroless, running as a non-root user.
+
+## Configuration
+
+Every service logs JSON with `slog` (`LOG_LEVEL`) and exports OpenTelemetry
+traces when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Keep `DATABASE_URL` and
+tokens in your secret store; nothing in this repository holds real ones.
+
+**API** ([api.md](api.md#configuration)): `DATABASE_URL` (required),
+`TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` (default
+`ajs-orchestrator`, must match the orchestrator), `PORT`, `METRICS_PORT`,
+`AJS_RECONCILE_INTERVAL`, `AJS_EXPLAIN_LLM_SUMMARY` (default `false`).
+
+**Orchestrator** ([orchestrator.md](orchestrator.md#configuration)):
+`DATABASE_URL`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
+`TEMPORAL_TASK_QUEUE`, `AJS_RUN_TIMEOUT`, `AJS_TASK_START_TO_CLOSE`, `PORT`.
+
+**MCP server** ([mcp.md](mcp.md)): `AJS_API_URL`, `AJS_MCP_TRANSPORT`
+(`http`, the default, or `stdio`), `PORT`. Over HTTP every client sends its
+own token; give each agent a token with only the scopes it needs.
+
+**Python workers** ([sdk/python/README.md](../sdk/python/README.md#running-tasks)):
+
+| Variable | Meaning |
+|----------|---------|
+| `AJS_API_URL`, `AJS_API_TOKEN` | The API, and a token with scope `run` in the namespace whose jobs the worker serves. It asks the API for each job's task queue and stores task logs |
+| `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE` | The Temporal frontend |
+| `AJS_LLM_PROVIDER` | `stub` (default), `anthropic` or `openai`. With a real provider, also `AJS_LLM_API_KEY_ENV` (the *name* of the variable holding the key) and, for `openai`, `AJS_LLM_BASE_URL` |
+| `AJS_LLM_PRICES_FILE` | Prices per model; without one, costs are marked incomplete |
+| `AJS_TOOLS_FILE` | The HTTP and MCP tools that `tool` tasks may call; header values come from environment variables named in it |
+| `AJS_MAX_CONCURRENT_TASKS`, `AJS_MAX_OUTPUT_BYTES`, `AJS_LOG_FLUSH_TIMEOUT` | Limits |
+
+Language model providers and tools are configured per deployment and are
+off by default: the stub provider never leaves the process. Turning one on
+sends prompts to that provider.
+
+## A worker image for your jobs
+
+Package the SDK with your job modules, as `deploy/python-worker.Dockerfile`
+does for the examples:
+
+```dockerfile
+FROM python:3.12-slim
+WORKDIR /app
+COPY sdk/python/ ./sdk/
+RUN pip install --no-cache-dir ./sdk && useradd --create-home --uid 10001 worker
+COPY my_jobs ./my_jobs
+USER worker
+ENTRYPOINT ["ajs"]
+CMD ["worker", "my_jobs.daily", "my_jobs.weekly"]
+```
+
+Deploy each job with the image as its code reference, so a run can be
+traced to the code that ran it:
+
+```bash
+AJS_TOKEN=ajs_... ajs deploy my_jobs.daily --code-ref registry.example/my-jobs:1.4.0
+```
+
+Run as many worker replicas as you need: they poll the same Temporal task
+queues and share the work. Roll out new code by deploying new versions and
+starting workers with the new image; keep the old workers until runs of the
+old versions have finished. A task runs at least once: make side effects
+idempotent (see [writing-jobs.md](writing-jobs.md#retries-timeouts-and-idempotency)).
+
+## Bring it up
+
+1. **Database.** Apply the migrations with goose
+   (`DATABASE_URL=... make migrate-up`), or start the API once with
+   `AJS_MIGRATE=up`, which applies the embedded migrations at start. Do it
+   from one place, before the other services start.
+2. **Temporal.** The orchestrator and the API use the Temporal namespace in
+   `TEMPORAL_NAMESPACE` (default `default`); create it first.
+3. **API, orchestrator, MCP server, UI.** Start them; check `/healthz`.
+4. **Tokens.** Mint the first admin token of each namespace straight into
+   Postgres, then mint the others through the API:
+
+   ```bash
+   ajs token create --bootstrap --database-url "$DATABASE_URL" \
+     --namespace team-a --name team-a-admin --scopes admin
+   AJS_TOKEN=ajs_... ajs token create --api https://ajs.example --name workers --scopes run
+   AJS_TOKEN=ajs_... ajs token create --api https://ajs.example --name agent --scopes read,run
+   ```
+
+   Namespaces separate teams: every call works only on its token's
+   namespace. Scopes are `read`, `run`, `approve` and `admin`
+   ([api.md](api.md#authentication-and-scopes)).
+5. **Workers.** Start them with the `run` token of their namespace.
+6. **Jobs.** `ajs deploy` each job (scope `admin`).
+
+## Operating it
+
+- **Metrics:** the API's Prometheus endpoint (`METRICS_PORT`, `/metrics`).
+- **Temporal UI:** for low-level debugging of a run's workflow
+  (`run-<run id>`).
+- **Failures:** the UI's failure view, `ajs explain`, or the MCP tool
+  `explain_failure`. Language model summaries of failures are off unless
+  `AJS_EXPLAIN_LLM_SUMMARY=true` and the explainer runs.
+- **Schedules:** pause one with `ScheduleService/PauseSchedule` (scope
+  `run`); it stays paused across deploys.

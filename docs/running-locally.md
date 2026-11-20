@@ -1,0 +1,93 @@
+# Running locally
+
+The local stack runs in Docker Compose: Postgres, Temporal (and its UI), the
+API, the orchestrator, the MCP server, a Python worker with the example
+jobs, the synthetic tool the `flaky_tool` example calls, the failure
+explainer and the UI. Every port is bound to 127.0.0.1. The credentials in
+`deploy/compose.yaml` are local defaults, not secrets.
+
+You need Docker with Compose v2, Go (the version in `go.mod`) for the `ajs`
+command line, and [uv](https://docs.astral.sh/uv/) for the Python SDK.
+
+## Start it
+
+```bash
+make dev     # build and start everything in the background
+make logs    # follow the logs
+make down    # stop it; the database volume is kept
+             # (docker compose -f deploy/compose.yaml down -v removes it)
+```
+
+| Service | URL |
+|---------|-----|
+| UI | http://127.0.0.1:3000 |
+| API | http://127.0.0.1:8080 (`/healthz`; see [api.md](api.md)) |
+| API metrics | http://127.0.0.1:9090/metrics |
+| Orchestrator | http://127.0.0.1:8081/healthz |
+| MCP server | http://127.0.0.1:8082/mcp (see [mcp.md](mcp.md)) |
+| Synthetic inventory tool | http://127.0.0.1:8099/healthz |
+| Temporal UI | http://127.0.0.1:8233 |
+| Temporal frontend (gRPC) | 127.0.0.1:7233 |
+| Postgres | 127.0.0.1:5432 (user, password and database `ajs`) |
+
+## The first token
+
+Every call needs a token. Mint the first admin token of a namespace
+straight into Postgres:
+
+```bash
+docker compose -f deploy/compose.yaml run --rm ajs token create \
+  --bootstrap --namespace default --name me --scopes admin
+export AJS_TOKEN=ajs_...   # the token printed above
+```
+
+The Python worker needs a token of the namespace whose jobs it serves (scope
+`run`); it restarts until it has one:
+
+```bash
+AJS_API_TOKEN="$AJS_TOKEN" docker compose -f deploy/compose.yaml up -d python-worker
+```
+
+It serves every example module (`examples.research`,
+`examples.approval_pipeline`, `examples.scheduled`, `examples.flaky` and the
+SDK's `examples.e2e`), with the stub language model provider and the
+synthetic prices in `examples/prices.json`.
+
+## Deploy and run an example
+
+```bash
+make build                       # bin/api, bin/orchestrator, bin/mcp, bin/ajs
+export AJS_PYTHON="uv run --project sdk/python python"
+bin/ajs deploy examples.research --code-ref local/python-worker:examples
+bin/ajs run research --input '{"topic": "tides", "sources": ["a", "b", "c"]}' --wait
+bin/ajs status RUN_ID            # every attempt, outputs, tokens and cost
+bin/ajs logs RUN_ID --task note --item 1
+```
+
+Run `ajs` from the repository root, so the SDK finds the `examples`
+package. See [examples/README.md](../examples/README.md) for the other
+examples, [cli.md](cli.md) for every command and [writing-jobs.md](writing-jobs.md)
+for writing your own.
+
+Sign in to the UI at http://127.0.0.1:3000 with a token that has scope
+`read` to follow the runs, their graph, logs and failures.
+
+## Agents
+
+Point an MCP client at http://127.0.0.1:8082/mcp with a bearer token (for
+example `ajs token create --name my-agent --scopes read,run,approve`). The
+walk-through in [mcp.md](mcp.md#a-walk-through-with-the-examples) starts the
+examples, approves a step and explains a failure.
+
+## Tests on the stack
+
+```bash
+make smoke     # start the stack on Docker-assigned ports, check every service, stop it
+make e2e-jobs  # ... and run every example through the API, the CLI and MCP
+make e2e       # ... and the UI's Playwright flow (npm ci and npm run e2e:install in ui/ first)
+```
+
+These add `deploy/compose.test.yaml`, which lets Docker pick every host
+port, and use a unique compose project name, so several runs can share a
+machine. `make e2e-jobs` builds `ajs` on the host and runs the SDK with uv;
+it takes a few minutes, because it waits for a run of the `digest` schedule.

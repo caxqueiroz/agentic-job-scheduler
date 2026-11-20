@@ -51,7 +51,7 @@ bearer header.
 | `list_jobs` | Jobs in the namespace with their latest version, paged | read |
 | `describe_job` | One job version: tasks and dependencies, full spec, and `input_schema` | read |
 | `start_run` | Start a run with inputs checked against the input schema. Not idempotent: each call starts a run | run |
-| `get_run` | A run with its status, inputs, error, every task attempt and its approval steps (status, who decided, when, comment) | read |
+| `get_run` | A run with its status, trigger, inputs and error; every task attempt with its status, error, outputs, model and token use and cost (and `reused_from_run_id` for a task reused by a retry); the run's total `usage`; and its approval steps (status, who decided, when, comment) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
 | `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
@@ -98,6 +98,52 @@ Inputs are checked against each tool's JSON Schema before anything is sent
 to the API: IDs are UUIDs, page sizes are 1 to 500, statuses are one of
 `pending`, `running`, `cancelling`, `succeeded`, `failed` or `cancelled`,
 and times are RFC 3339. Unknown fields are refused.
+
+### Costs
+
+A task attempt that called a language model has `usage`: `input_tokens`,
+`output_tokens`, `cost_pusd` (pico-USD, 1e-12 USD, exact), `cost_usd` (the
+same amount as a decimal string) and `cost_complete` (false when a model had
+no configured price). `get_run`'s top-level `usage` is the total over every
+attempt, failed ones included. Attempts and runs that called no model have
+no `usage`.
+
+## A walk-through with the examples
+
+An agent with a token holding `read`, `run` and `approve`, in a namespace
+where the [examples](../examples/README.md) are deployed, can do this. Each
+step is one `tools/call`; arguments are shown as JSON.
+
+1. **Find a job and its inputs.** `list_jobs {}` lists `research`,
+   `approval_pipeline`, `digest` and `flaky_tool`. `describe_job
+   {"job_name": "research"}` shows the tasks `note` (a fan-out over
+   `sources`), `summary` (depends on `note`) and `report`, and the
+   `input_schema`: `topic` and `sources` are required.
+2. **Start a run and follow it.** `start_run {"job_name": "research",
+   "inputs": {"topic": "tides", "sources": ["a", "b", "c"]}}` returns the run
+   with `trigger: "agent"`. Call `get_run {"run_id": ...}` until `status` is
+   `succeeded`, `failed` or `cancelled`. The task attempts `note[0]` to
+   `note[2]` and `summary` have `outputs` and `usage`; `report`'s outputs
+   hold the summary; the run's `usage` is the total cost.
+3. **Read what a task logged.** `get_task_logs {"run_id": ...,
+   "task_id": "note[1]"}`.
+4. **Decide an approval.** `start_run {"job_name": "approval_pipeline",
+   "inputs": {"title": "May release"}}`, then `get_run` until `approvals`
+   has `review` with status `waiting` (its `message` says what is asked).
+   `approve {"run_id": ..., "task_id": "review", "comment": "checked"}`, or
+   `reject {"run_id": ..., "task_id": "review", "reason": "needs a date"}`.
+   `get_run` then shows who decided, and `publish` (approved) or `notify`
+   (rejected) running.
+5. **Explain a failure.** `start_run {"job_name": "flaky_tool", "inputs":
+   {"sku": "SKU-2", "quantity": 1, "fail_first": 0, "mode": "broken"}}`
+   fails after three attempts of `lookup`. `explain_failure {"run_id": ...}`
+   returns `classification: "tool_error"`, the failed task `lookup` with its
+   three attempts and the suggested next steps. With `"mode": "flaky"` and
+   `"fail_first": 2` the same job succeeds on the third attempt, and
+   `get_run` shows the two failed attempts before it.
+
+Retrying a run from a task is not an MCP tool yet: use
+`RunService.RetryRun` with `from_task_id` (scope `run`).
 
 ## Errors
 
