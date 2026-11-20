@@ -1,0 +1,68 @@
+# The `ajs` command line
+
+`ajs` is the command line for people and CI. It talks to the Connect-RPC API
+(see [api.md](api.md)) with an API token. `ajs help` and `ajs <command> -h`
+list every flag.
+
+## Sign in
+
+```bash
+ajs login --api https://ajs.example            # type or paste the token; it is not echoed
+printenv CI_AJS_TOKEN | ajs login --api https://ajs.example   # CI
+ajs logout
+```
+
+`ajs login` reads the token from stdin, never from a flag, so it stays out
+of shell history. It checks the token with `AuthService.WhoAmI`, then
+stores the token and API URL in `credentials.json` (mode 0600, in a 0700
+directory) under `$AJS_CONFIG_DIR`, or `<user config dir>/ajs`
+(`~/.config/ajs` on Linux, `~/Library/Application Support/ajs` on macOS).
+`ajs` refuses a credentials file that others can read. The OS keychain is
+not used in this version.
+
+`$AJS_TOKEN` takes precedence over the stored token. The API URL comes from
+`--api`, `$AJS_API_URL`, the stored login, or `http://localhost:8080`.
+
+## Commands
+
+| Command | What it does | Scope |
+|---------|--------------|-------|
+| `ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD]` | Builds the spec with the Python SDK (`CMD -m ajs.cli spec MODULE`) and uploads it with its code reference | admin |
+| `ajs run JOB [--version N] [--input FILE\|JSON\|-] [--wait] [--poll D] [--timeout D]` | Starts a run; `--wait` follows it until it ends | run (and read for `--wait`) |
+| `ajs runs [--job NAME] [--status S,...] [--limit N] [--page-token T]` | Lists runs, newest first | read |
+| `ajs status RUN` | Shows a run and every task attempt | read |
+| `ajs logs RUN [--task ID] [--item N] [--attempt N] [--follow]` | Prints task logs; `--follow` keeps going until the run ends | read |
+| `ajs cancel RUN` | Asks the scheduler to cancel a run | run |
+| `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step | approve (and read) |
+| `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step | approve (and read) |
+| `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
+
+`ajs deploy` runs the Python SDK as a subprocess; `ajs` never imports job
+code. The subprocess does not get `$AJS_TOKEN`. `--code-ref` defaults to
+`$AJS_CODE_REF` and `--python` to `$AJS_PYTHON` or `python3`; it is split
+on spaces, for example `--python "uv run python"`.
+
+`--input` takes an inline JSON object (`--input '{"topic":"x"}'`), a file
+holding one, or `-` for stdin.
+
+**Not available yet:** `ajs approve` and `ajs reject` check that the token
+holds scope `approve`, then fail with `not available yet (AJS-07)`: the API
+has no approval call yet. `ajs explain` shows the errors as recorded;
+failures are not classified until AJS-10.
+
+## Output and exit codes
+
+Output is for people by default. `--json` prints stable snake_case JSON for
+scripts (`ajs logs --json` prints one JSON object per line). Errors go to
+stderr; with `--json` they are `{"error":{"code":"...","message":"..."}}`.
+
+| Exit code | Meaning |
+|-----------|---------|
+| 0 | Success; with `--wait`, the run succeeded |
+| 1 | Failure, including a failed or cancelled run with `--wait`, or a wait stopped by `--timeout` or Ctrl-C (the run goes on) |
+| 2 | Usage error |
+| 3 | No token, a refused token, or a missing scope |
+
+```bash
+ajs run digest --input inputs.json --wait --json > result.json || ajs explain "$(jq -r .run.run_id result.json)"
+```

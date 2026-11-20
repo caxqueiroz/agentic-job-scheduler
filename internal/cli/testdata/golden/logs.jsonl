@@ -1,0 +1,4 @@
+{"task_id":"fetch","attempt":1,"task_row_id":"fetch","seq":0,"time":"2026-03-04T09:00:05Z","level":"info","message":"fetching https://example.test/feed"}
+{"task_id":"fetch","attempt":1,"task_row_id":"fetch","seq":1,"time":"2026-03-04T09:00:34Z","level":"warn","message":"provider said 429"}
+{"task_id":"items","item_index":2,"attempt":1,"task_row_id":"items[2]","seq":0,"time":"2026-03-04T09:00:36Z","level":"info","message":"item two"}
+{"task_id":"fetch","attempt":2,"task_row_id":"fetch","seq":0,"time":"2026-03-04T09:01:10Z","level":"error","message":"timeout after 30s"}
