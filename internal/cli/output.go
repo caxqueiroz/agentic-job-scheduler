@@ -211,7 +211,7 @@ func writeExplanation(w io.Writer, e explain.Explanation) {
 			_ = tw.Flush()
 		}
 	}
-	if e.Source == explain.SourceRawError {
+	if e.Source == explain.SourceRawError && e.Status == "failed" {
 		_, _ = fmt.Fprintln(w, "\nThe errors are shown as recorded; failures are not classified yet.")
 	}
 }

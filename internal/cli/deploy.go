@@ -57,11 +57,15 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	if py == "" {
 		py = "python3"
 	}
+	pyCmd := strings.Fields(py)
+	if len(pyCmd) == 0 {
+		return c.usageError("--python must name a command")
+	}
 	cl, err := c.connect()
 	if err != nil {
 		return c.fail(err)
 	}
-	spec, name, err := buildSpec(ctx, c.env, strings.Fields(py), module, *job, c.stderr)
+	spec, name, err := buildSpec(ctx, c.env, pyCmd, module, *job, c.stderr)
 	if err != nil {
 		return c.fail(err)
 	}
@@ -82,7 +86,9 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 
 // buildSpec runs the Python SDK and returns the spec and the job name in it.
 func buildSpec(ctx context.Context, env Env, python []string, module, job string, stderr io.Writer) (*structpb.Struct, string, error) {
-	args := append(python[1:len(python):len(python)], "-m", "ajs.cli", "spec", module)
+	args := make([]string, 0, len(python)+5)
+	args = append(args, python[1:]...)
+	args = append(args, "-m", "ajs.cli", "spec", module)
 	if job != "" {
 		args = append(args, "--job", job)
 	}
