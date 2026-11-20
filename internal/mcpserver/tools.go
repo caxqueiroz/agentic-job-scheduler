@@ -276,8 +276,9 @@ func (s *Server) addTools() error {
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolExplainFailure, Title: "Explain a failed run", Annotations: readOnly,
-				Description: "Explain why a run failed: the run error and, for each task whose last attempt failed, its error and attempt history. " +
-					"source tells where the explanation comes from; today it is raw_error, the errors as recorded. Needs scope read.",
+				Description: "Explain why a run failed: the run error and, for each task whose last attempt failed, its error, attempt history and " +
+					"classification (timeout, rate_limit, tool_error, model_refusal, invalid_output, code_exception or cancelled), " +
+					"with suggested next steps. Secrets in errors are redacted. Needs scope read.",
 			}, s.explainFailure, uuidRule("run_id"))
 		},
 	}
@@ -429,8 +430,8 @@ func (s *Server) cancelRun(ctx context.Context, in RunIDInput) (RunOutput, error
 	return RunOutput{Run: runFromProto(resp.Msg.GetRun())}, nil
 }
 
-// explainFailure returns the recorded errors. When the failure explanation
-// API (AJS-10) exists, it should be called here and Source set from it.
+// explainFailure returns the classified, redacted errors of a run, built
+// with the same classification as RunService.ExplainFailure.
 func (s *Server) explainFailure(ctx context.Context, in RunIDInput) (ExplainFailureOutput, error) {
 	resp, err := s.runs.GetRun(ctx, connect.NewRequest(&ajsv1.GetRunRequest{RunId: in.RunID}))
 	if err != nil {

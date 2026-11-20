@@ -25,7 +25,7 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED
 )
 AND namespace_id = $1
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
 `
 
 type ClaimRunsToReconcileParams struct {
@@ -63,6 +63,9 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 			&i.FinishedAt,
 			&i.Error,
 			&i.TriggeredBy,
+			&i.RetryOfRunID,
+			&i.RetryFromTaskID,
+			&i.Reuse,
 		); err != nil {
 			return nil, err
 		}
@@ -156,8 +159,34 @@ func (q *Queries) GetApproval(ctx context.Context, arg GetApprovalParams) (Appro
 	return i, err
 }
 
+const getFailureSummary = `-- name: GetFailureSummary :one
+SELECT namespace_id, run_id, explanation_hash, summary, provider, model, created_at FROM run_failure_summaries
+WHERE namespace_id = $1 AND run_id = $2 AND explanation_hash = $3
+`
+
+type GetFailureSummaryParams struct {
+	NamespaceID     uuid.UUID
+	RunID           uuid.UUID
+	ExplanationHash string
+}
+
+func (q *Queries) GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error) {
+	row := q.db.QueryRow(ctx, getFailureSummary, arg.NamespaceID, arg.RunID, arg.ExplanationHash)
+	var i RunFailureSummary
+	err := row.Scan(
+		&i.NamespaceID,
+		&i.RunID,
+		&i.ExplanationHash,
+		&i.Summary,
+		&i.Provider,
+		&i.Model,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getRun = `-- name: GetRun :one
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -187,6 +216,9 @@ type GetRunRow struct {
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
 	TriggeredBy        string
+	RetryOfRunID       *uuid.UUID
+	RetryFromTaskID    pgtype.Text
+	Reuse              []byte
 	JobName            string
 	JobVersion         int32
 }
@@ -212,6 +244,9 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 		&i.FinishedAt,
 		&i.Error,
 		&i.TriggeredBy,
+		&i.RetryOfRunID,
+		&i.RetryFromTaskID,
+		&i.Reuse,
 		&i.JobName,
 		&i.JobVersion,
 	)
@@ -254,10 +289,96 @@ func (q *Queries) GetRunUsage(ctx context.Context, arg GetRunUsageParams) (GetRu
 	return i, err
 }
 
+const insertFailureSummary = `-- name: InsertFailureSummary :exec
+INSERT INTO run_failure_summaries (namespace_id, run_id, explanation_hash, summary, provider, model)
+SELECT r.namespace_id, r.id, $1, $2, $3, $4
+FROM runs r WHERE r.namespace_id = $5 AND r.id = $6
+ON CONFLICT DO NOTHING
+`
+
+type InsertFailureSummaryParams struct {
+	ExplanationHash string
+	Summary         string
+	Provider        string
+	Model           string
+	NamespaceID     uuid.UUID
+	RunID           uuid.UUID
+}
+
+func (q *Queries) InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error {
+	_, err := q.db.Exec(ctx, insertFailureSummary,
+		arg.ExplanationHash,
+		arg.Summary,
+		arg.Provider,
+		arg.Model,
+		arg.NamespaceID,
+		arg.RunID,
+	)
+	return err
+}
+
+const insertRetryRun = `-- name: InsertRetryRun :one
+INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by,
+                  retry_of_run_id, retry_from_task_id, reuse)
+SELECT $1, s.namespace_id, s.job_id, s.job_version_id, s.inputs, $2, $3,
+       s.id, $4::text, $5::jsonb
+FROM runs s
+WHERE s.namespace_id = $6 AND s.id = $7
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+`
+
+type InsertRetryRunParams struct {
+	ID              uuid.UUID
+	WorkflowID      string
+	TriggeredBy     string
+	RetryFromTaskID pgtype.Text
+	Reuse           []byte
+	NamespaceID     uuid.UUID
+	RetryOfRunID    uuid.UUID
+}
+
+// A run RetryRun starts: the retried run's version and inputs, and, for a
+// retry from a task, the frozen reuse snapshot. Pending, as InsertRun.
+func (q *Queries) InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) (Run, error) {
+	row := q.db.QueryRow(ctx, insertRetryRun,
+		arg.ID,
+		arg.WorkflowID,
+		arg.TriggeredBy,
+		arg.RetryFromTaskID,
+		arg.Reuse,
+		arg.NamespaceID,
+		arg.RetryOfRunID,
+	)
+	var i Run
+	err := row.Scan(
+		&i.ID,
+		&i.NamespaceID,
+		&i.JobID,
+		&i.JobVersionID,
+		&i.Status,
+		&i.Inputs,
+		&i.WorkflowID,
+		&i.TemporalRunID,
+		&i.StartAttempts,
+		&i.LastStartAttemptAt,
+		&i.CancelRequestedAt,
+		&i.LastCheckedAt,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.Error,
+		&i.TriggeredBy,
+		&i.RetryOfRunID,
+		&i.RetryFromTaskID,
+		&i.Reuse,
+	)
+	return i, err
+}
+
 const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
 `
 
 type InsertRunParams struct {
@@ -301,6 +422,9 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		&i.FinishedAt,
 		&i.Error,
 		&i.TriggeredBy,
+		&i.RetryOfRunID,
+		&i.RetryFromTaskID,
+		&i.Reuse,
 	)
 	return i, err
 }
@@ -388,7 +512,7 @@ func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -434,6 +558,9 @@ type ListRunsRow struct {
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
 	TriggeredBy        string
+	RetryOfRunID       *uuid.UUID
+	RetryFromTaskID    pgtype.Text
+	Reuse              []byte
 	JobName            string
 	JobVersion         int32
 }
@@ -476,6 +603,9 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.FinishedAt,
 			&i.Error,
 			&i.TriggeredBy,
+			&i.RetryOfRunID,
+			&i.RetryFromTaskID,
+			&i.Reuse,
 			&i.JobName,
 			&i.JobVersion,
 		); err != nil {
@@ -490,7 +620,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 }
 
 const listTaskRuns = `-- name: ListTaskRuns :many
-SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at, outputs, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls, error_type FROM task_runs
+SELECT id, namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, created_at, outputs, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls, error_type, inputs, reused_from_run_id FROM task_runs
 WHERE namespace_id = $1 AND run_id = $2
 ORDER BY created_at, task_id, attempt
 `
@@ -529,6 +659,8 @@ func (q *Queries) ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]T
 			&i.Provider,
 			&i.LlmCalls,
 			&i.ErrorType,
+			&i.Inputs,
+			&i.ReusedFromRunID,
 		); err != nil {
 			return nil, err
 		}
@@ -764,15 +896,19 @@ func (q *Queries) UpsertApproval(ctx context.Context, arg UpsertApprovalParams) 
 
 const upsertTaskRun = `-- name: UpsertTaskRun :exec
 INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs,
-                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls)
+                       error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls,
+                       inputs, reused_from_run_id)
 SELECT r.namespace_id, r.id, $1, $2, $3, $4::timestamptz,
        $5::timestamptz, $6::text, $7::jsonb,
        $8::text, $9::bigint, $10::bigint,
        $11::bigint, $12::boolean, $13::text,
-       $14::text, $15::jsonb
-FROM runs r WHERE r.namespace_id = $16 AND r.id = $17
+       $14::text, $15::jsonb, $16::jsonb,
+       $17::uuid
+FROM runs r WHERE r.namespace_id = $18 AND r.id = $19
 ON CONFLICT (run_id, task_id, attempt) DO UPDATE SET
     status = EXCLUDED.status,
+    inputs = COALESCE(task_runs.inputs, EXCLUDED.inputs),
+    reused_from_run_id = COALESCE(task_runs.reused_from_run_id, EXCLUDED.reused_from_run_id),
     started_at = COALESCE(task_runs.started_at, EXCLUDED.started_at),
     finished_at = COALESCE(EXCLUDED.finished_at, task_runs.finished_at),
     error = COALESCE(EXCLUDED.error, task_runs.error),
@@ -790,23 +926,25 @@ WHERE task_runs.namespace_id = EXCLUDED.namespace_id
 `
 
 type UpsertTaskRunParams struct {
-	TaskID       string
-	Attempt      int32
-	Status       string
-	StartedAt    pgtype.Timestamptz
-	FinishedAt   pgtype.Timestamptz
-	Error        pgtype.Text
-	Outputs      []byte
-	ErrorType    pgtype.Text
-	InputTokens  int64
-	OutputTokens int64
-	CostPusd     pgtype.Int8
-	CostComplete bool
-	Model        pgtype.Text
-	Provider     pgtype.Text
-	LlmCalls     []byte
-	NamespaceID  uuid.UUID
-	RunID        uuid.UUID
+	TaskID          string
+	Attempt         int32
+	Status          string
+	StartedAt       pgtype.Timestamptz
+	FinishedAt      pgtype.Timestamptz
+	Error           pgtype.Text
+	Outputs         []byte
+	ErrorType       pgtype.Text
+	InputTokens     int64
+	OutputTokens    int64
+	CostPusd        pgtype.Int8
+	CostComplete    bool
+	Model           pgtype.Text
+	Provider        pgtype.Text
+	LlmCalls        []byte
+	Inputs          []byte
+	ReusedFromRunID *uuid.UUID
+	NamespaceID     uuid.UUID
+	RunID           uuid.UUID
 }
 
 // Records one task attempt. Repeating a write is harmless, and a terminal
@@ -829,6 +967,8 @@ func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) er
 		arg.Model,
 		arg.Provider,
 		arg.LlmCalls,
+		arg.Inputs,
+		arg.ReusedFromRunID,
 		arg.NamespaceID,
 		arg.RunID,
 	)

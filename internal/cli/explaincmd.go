@@ -11,8 +11,9 @@ import (
 
 const explainUsage = `usage: ajs explain RUN [--api URL] [--json]
   Explain why a run failed: the run error and, for each task whose last
-  attempt failed, its error and attempt history. Same answer as the MCP
-  tool explain_failure.
+  attempt failed, its classified error and attempt history, with suggested
+  next steps. Secrets are redacted. Same answer as the MCP tool
+  explain_failure.
 `
 
 func explainCmd(ctx context.Context, c *cmdEnv, args []string) int {

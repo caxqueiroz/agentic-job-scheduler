@@ -2,14 +2,23 @@
   "run_id": "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
   "job_name": "digest",
   "status": "failed",
-  "source": "raw_error",
+  "source": "classified",
   "summary": "Task fetch failed after 2 attempt(s): timeout after 30s.",
+  "classification": "timeout",
+  "suggested_steps": [
+    "Check the task's last log lines for where it spent its time.",
+    "Raise the task's start_to_close (or the job's run_timeout) if the work is legitimately slow.",
+    "Add a heartbeat timeout to long tasks so a stuck worker is noticed sooner.",
+    "Retry from the failed task: the upstream outputs are reused."
+  ],
   "run_error": "task fetch failed",
   "failed_tasks": [
     {
       "task_id": "fetch",
       "attempts": 2,
       "last_error": "timeout after 30s",
+      "error_type": "Timeout",
+      "classification": "timeout",
       "history": [
         {
           "attempt": 1,

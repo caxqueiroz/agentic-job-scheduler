@@ -54,7 +54,7 @@ bearer header.
 | `get_run` | A run with its status, inputs, error, every task attempt and its approval steps (status, who decided, when, comment) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
-| `explain_failure` | Run error, plus each failed task's last error and attempt history. `source` is `raw_error` until failure classification (AJS-10) exists | read |
+| `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
 | `get_task_logs` | Log lines of one task attempt, oldest first, paged | read |
 | `approve` | Approve a waiting approval step, with an optional comment | approve |
 | `reject` | Reject a waiting approval step with a reason | approve |

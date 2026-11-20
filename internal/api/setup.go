@@ -32,6 +32,12 @@ type Config struct {
 	MetricsPort       string        // METRICS_PORT, default 9090
 	ReconcileInterval time.Duration // AJS_RECONCILE_INTERVAL, default 30s
 	TaskQueueOverride string        // AJS_TASK_QUEUE_OVERRIDE (local development only)
+	// Language model summaries of failure explanations, off by default:
+	// AJS_EXPLAIN_LLM_SUMMARY=true, AJS_EXPLAIN_TASK_QUEUE (default
+	// ajs-explain), AJS_EXPLAIN_TIMEOUT (default 30s).
+	ExplainSummary      bool
+	ExplainTaskQueue    string
+	ExplainSummaryLimit time.Duration
 }
 
 // ConfigFromEnv reads Config from environment variables.
@@ -45,9 +51,24 @@ func ConfigFromEnv() (Config, error) {
 		MetricsPort:       envOr("METRICS_PORT", "9090"),
 		ReconcileInterval: 30 * time.Second,
 		TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
+		ExplainTaskQueue:  envOr("AJS_EXPLAIN_TASK_QUEUE", runs.DefaultExplainTaskQueue),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
+	}
+	switch v := os.Getenv("AJS_EXPLAIN_LLM_SUMMARY"); v {
+	case "", "false", "0":
+	case "true", "1":
+		c.ExplainSummary = true
+	default:
+		return Config{}, fmt.Errorf("invalid AJS_EXPLAIN_LLM_SUMMARY %q (true or false)", v)
+	}
+	if v := os.Getenv("AJS_EXPLAIN_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid AJS_EXPLAIN_TIMEOUT %q", v)
+		}
+		c.ExplainSummaryLimit = d
 	}
 	if v := os.Getenv("AJS_RECONCILE_INTERVAL"); v != "" {
 		d, err := time.ParseDuration(v)
@@ -98,10 +119,15 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		pool.Close()
 		return nil, fmt.Errorf("create temporal client: %w", err)
 	}
-	svc := runs.NewService(db.New(pool), runs.NewTemporalLauncher(tc, cfg.TaskQueue), logger, runs.Config{})
+	launcher := runs.NewTemporalLauncher(tc, cfg.TaskQueue)
+	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
 	if err := Register(mux, Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
+		Summaries: SummaryConfig{
+			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,
+			Summarizer: launcher,
+		},
 	}); err != nil {
 		tc.Close()
 		pool.Close()

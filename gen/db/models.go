@@ -113,6 +113,19 @@ type Run struct {
 	FinishedAt         pgtype.Timestamptz
 	Error              pgtype.Text
 	TriggeredBy        string
+	RetryOfRunID       *uuid.UUID
+	RetryFromTaskID    pgtype.Text
+	Reuse              []byte
+}
+
+type RunFailureSummary struct {
+	NamespaceID     uuid.UUID
+	RunID           uuid.UUID
+	ExplanationHash string
+	Summary         string
+	Provider        string
+	Model           string
+	CreatedAt       time.Time
 }
 
 type TaskLog struct {
@@ -130,23 +143,25 @@ type TaskLog struct {
 }
 
 type TaskRun struct {
-	ID           uuid.UUID
-	NamespaceID  uuid.UUID
-	RunID        uuid.UUID
-	TaskID       string
-	Attempt      int32
-	Status       string
-	StartedAt    pgtype.Timestamptz
-	FinishedAt   pgtype.Timestamptz
-	Error        pgtype.Text
-	CreatedAt    time.Time
-	Outputs      []byte
-	InputTokens  int64
-	OutputTokens int64
-	CostPusd     pgtype.Int8
-	CostComplete bool
-	Model        pgtype.Text
-	Provider     pgtype.Text
-	LlmCalls     []byte
-	ErrorType    pgtype.Text
+	ID              uuid.UUID
+	NamespaceID     uuid.UUID
+	RunID           uuid.UUID
+	TaskID          string
+	Attempt         int32
+	Status          string
+	StartedAt       pgtype.Timestamptz
+	FinishedAt      pgtype.Timestamptz
+	Error           pgtype.Text
+	CreatedAt       time.Time
+	Outputs         []byte
+	InputTokens     int64
+	OutputTokens    int64
+	CostPusd        pgtype.Int8
+	CostComplete    bool
+	Model           pgtype.Text
+	Provider        pgtype.Text
+	LlmCalls        []byte
+	ErrorType       pgtype.Text
+	Inputs          []byte
+	ReusedFromRunID *uuid.UUID
 }

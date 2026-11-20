@@ -32,6 +32,8 @@ const (
 type LogStore interface {
 	AppendTaskLogs(ctx context.Context, arg db.AppendTaskLogsParams) (int64, error)
 	ListTaskLogs(ctx context.Context, arg db.ListTaskLogsParams) ([]db.TaskLog, error)
+	// ListLastTaskLogs returns the last lines of one attempt, newest first.
+	ListLastTaskLogs(ctx context.Context, arg db.ListLastTaskLogsParams) ([]db.TaskLog, error)
 }
 
 // WorkerServer implements ajs.v1.WorkerService.

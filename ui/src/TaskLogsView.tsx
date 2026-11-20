@@ -2,6 +2,7 @@ import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { Badge, ErrorBox } from "./components";
+import { redactText } from "./redact";
 import { logLevel } from "./status";
 import { useTaskLogs } from "./useTaskLogs";
 
@@ -91,7 +92,7 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
                     {l.taskRowId} #{l.attempt}{" "}
                   </span>
                 )}
-                <span className="log-msg">{l.line?.message ?? ""}</span>
+                <span className="log-msg">{redactText(l.line?.message ?? "")}</span>
               </div>
             );
           })}

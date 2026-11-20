@@ -139,6 +139,14 @@ var calls = map[string]call{
 		_, err := c.runs.Reject(ctx, connect.NewRequest(&ajsv1.RejectRequest{RunId: uuid.NewString(), TaskId: "review"}))
 		return err
 	},
+	"/ajs.v1.RunService/ExplainFailure": func(ctx context.Context, c clients) error {
+		_, err := c.runs.ExplainFailure(ctx, connect.NewRequest(&ajsv1.ExplainFailureRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.RunService/RetryRun": func(ctx context.Context, c clients) error {
+		_, err := c.runs.RetryRun(ctx, connect.NewRequest(&ajsv1.RetryRunRequest{RunId: uuid.NewString()}))
+		return err
+	},
 	"/ajs.v1.WorkerService/GetTaskQueue": func(ctx context.Context, c clients) error {
 		_, err := c.worker.GetTaskQueue(ctx, connect.NewRequest(&ajsv1.GetTaskQueueRequest{JobName: "none"}))
 		return err

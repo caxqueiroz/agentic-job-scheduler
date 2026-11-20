@@ -1,13 +1,15 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../api";
 import { Approvals } from "../Approvals";
 import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
+import { FailureView } from "../FailureView";
 import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../format";
 import { GraphView } from "../GraphView";
-import { ApprovalStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
+import { ApprovalStatus, RunStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
+import { redactText } from "../redact";
 import { useClients, useSession } from "../useSession";
 import { graphOf, parseSpec } from "../spec";
 import {
@@ -88,7 +90,9 @@ export function RunPage() {
 
   const [label, tone] = runStatus(run.status);
   const scopes = session?.scopes ?? [];
-  const mayCancel = canCancel(run.status) && hasScope(scopes, Scope.RUN);
+  const mayRun = hasScope(scopes, Scope.RUN);
+  const mayCancel = canCancel(run.status) && mayRun;
+  const failed = run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED;
   const approvals = res.data?.approvals ?? [];
   const waiting = approvals.filter((a) => a.status === ApprovalStatus.WAITING).length;
   const usage = res.data?.usage;
@@ -112,10 +116,14 @@ export function RunPage() {
       </div>
       {!isTerminal(run.status) && <p className="muted live">Live: refreshing every {runPollMs / 1000}s.</p>}
       <ErrorBox message={cancelError ?? res.error} />
-      {run.error && (
-        <p className="error" role="alert">
-          {run.error}
-        </p>
+      {failed ? (
+        <FailureView runId={run.id} mayRetry={mayRun} />
+      ) : (
+        run.error && (
+          <p className="error" role="alert">
+            {redactText(run.error)}
+          </p>
+        )
       )}
 
       <Section title="Summary">
@@ -137,6 +145,24 @@ export function RunPage() {
             ["Tokens", formatTokens(usage) ?? none],
             ["Approvals", approvals.length === 0 ? none : waiting > 0 ? `${waiting} waiting` : `${approvals.length} decided`],
             ["Workflow", <span className="mono">{run.workflowId}</span>],
+            ...(run.retryOfRunId
+              ? ([
+                  [
+                    "Retry of",
+                    <>
+                      <Link to={`/runs/${run.retryOfRunId}`} className="mono">
+                        {run.retryOfRunId.slice(0, 8)}
+                      </Link>
+                      {run.retryFromTaskId && (
+                        <>
+                          {" "}
+                          from task <span className="mono">{run.retryFromTaskId}</span>
+                        </>
+                      )}
+                    </>,
+                  ],
+                ] as [string, ReactNode][])
+              : []),
           ]}
         />
       </Section>

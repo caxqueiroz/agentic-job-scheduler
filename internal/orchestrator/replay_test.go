@@ -21,7 +21,7 @@ import (
 var replayShapes = []string{
 	"linear", "fan_out_in", "conditional", "retry_then_success", "retry_then_failure",
 	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure", "scheduled",
-	"scheduled_cancel_during_create", "scheduled_create_failed", "approval",
+	"scheduled_cancel_during_create", "scheduled_create_failed", "approval", "retry_from_task", "summarize_failure",
 }
 
 // TestReplayRecordedHistories replays histories recorded on a real Temporal
@@ -54,6 +54,7 @@ func TestReplayRecordedHistories(t *testing.T) {
 		t.Run(rel, func(t *testing.T) {
 			r := worker.NewWorkflowReplayer()
 			r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
+			r.RegisterWorkflowWithOptions(SummarizeFailure, workflow.RegisterOptions{Name: runs.SummarizeWorkflowName})
 			if err := r.ReplayWorkflowHistoryFromJSONFile(quietLogger(), f); err != nil {
 				t.Fatalf("replay: %v", err)
 			}

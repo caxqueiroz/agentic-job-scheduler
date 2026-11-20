@@ -41,6 +41,32 @@ type fakeLauncher struct {
 	startErr  error
 	signals   []runs.ApprovalSignal
 	signalErr error
+	// snapshots answer ReuseSnapshot by workflow ID; snapErr fails it.
+	snapshots map[string]runs.ReuseSnapshot
+	snapErr   error
+}
+
+// ReuseSnapshot stands in for the Temporal query of a run's state.
+func (f *fakeLauncher) ReuseSnapshot(_ context.Context, workflowID, _ string) (runs.ReuseSnapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.snapErr != nil {
+		return runs.ReuseSnapshot{}, f.snapErr
+	}
+	s, ok := f.snapshots[workflowID]
+	if !ok {
+		return runs.ReuseSnapshot{}, runs.ErrSnapshotUnavailable
+	}
+	return s, nil
+}
+
+func (f *fakeLauncher) setSnapshot(workflowID string, s runs.ReuseSnapshot) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.snapshots == nil {
+		f.snapshots = map[string]runs.ReuseSnapshot{}
+	}
+	f.snapshots[workflowID] = s
 }
 
 func (f *fakeLauncher) Signal(_ context.Context, _ string, sig runs.ApprovalSignal) error {

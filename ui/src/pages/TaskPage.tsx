@@ -7,6 +7,7 @@ import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../component
 import { durationBetween, formatCost, formatDuration, formatTime, formatTokens, none, sumUsage } from "../format";
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { ownOutputs, resolveTaskInputs, type Outputs, type RunData, type TaskInputs } from "../inputs";
+import { redactText } from "../redact";
 import { useClients, useSession } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
 import { TaskLogsView } from "../TaskLogsView";
@@ -132,7 +133,7 @@ export function TaskPage() {
           {errors.map((a) => (
             <div key={a.taskId}>
               {fanOut && <p className="mono">{a.taskId}</p>}
-              <pre className="json error-text">{a.error}</pre>
+              <pre className="json error-text">{redactText(a.error)}</pre>
             </div>
           ))}
         </Section>
@@ -172,12 +173,20 @@ export function TaskPage() {
                     <td data-label="Attempt">#{a.attempt}</td>
                     <td data-label="Status">
                       <Badge label={label} tone={tone} />
+                      {a.reusedFromRunId && (
+                        <>
+                          {" "}
+                          <Link to={`/runs/${a.reusedFromRunId}`} title="Outputs reused from the retried run">
+                            <Badge label="reused" tone="info" />
+                          </Link>
+                        </>
+                      )}
                     </td>
                     <td data-label="Started">{formatTime(a.startedAt)}</td>
                     <td data-label="Finished">{formatTime(a.finishedAt)}</td>
                     <td data-label="Duration">{durationBetween(a.startedAt, a.finishedAt, nowMs)}</td>
                     <td data-label="Cost">{formatCost(a.usage) ?? none}</td>
-                    <td data-label="Error">{a.error || none}</td>
+                    <td data-label="Error">{a.error ? redactText(a.error) : none}</td>
                   </tr>
                 );
               })}
@@ -195,7 +204,7 @@ export function TaskPage() {
           <OutputsView outputs={outputs} loading={version.loading} />
         </Section>
       </div>
-      <Section title="Logs">
+      <Section title="Logs" id="logs">
         {run && (
           <TaskLogsView
             runId={run.id}

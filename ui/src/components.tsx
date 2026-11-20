@@ -23,9 +23,9 @@ export function Loading({ show }: { show: boolean }) {
   return show ? <p className="muted">Loading…</p> : null;
 }
 
-export function Section({ title, children }: { title: string; children: ReactNode }) {
+export function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
-    <section className="card">
+    <section className="card" id={id}>
       <h2>{title}</h2>
       {children}
     </section>

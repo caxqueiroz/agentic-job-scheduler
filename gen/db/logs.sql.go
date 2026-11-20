@@ -49,6 +49,65 @@ func (q *Queries) AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) 
 	return result.RowsAffected(), nil
 }
 
+const listLastTaskLogs = `-- name: ListLastTaskLogs :many
+SELECT id, namespace_id, run_id, task_id, item_index, attempt, seq, logged_at, level, message, created_at FROM task_logs
+WHERE namespace_id = $1 AND run_id = $2 AND task_id = $3
+  AND item_index IS NOT DISTINCT FROM $4::integer
+  AND attempt = $5
+ORDER BY seq DESC
+LIMIT $6
+`
+
+type ListLastTaskLogsParams struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+	TaskID      string
+	ItemIndex   pgtype.Int4
+	Attempt     int32
+	RowLimit    int32
+}
+
+// The last @row_limit lines of one task attempt (a fan-out item when
+// item_index is set), newest first.
+func (q *Queries) ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error) {
+	rows, err := q.db.Query(ctx, listLastTaskLogs,
+		arg.NamespaceID,
+		arg.RunID,
+		arg.TaskID,
+		arg.ItemIndex,
+		arg.Attempt,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TaskLog{}
+	for rows.Next() {
+		var i TaskLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.RunID,
+			&i.TaskID,
+			&i.ItemIndex,
+			&i.Attempt,
+			&i.Seq,
+			&i.LoggedAt,
+			&i.Level,
+			&i.Message,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTaskLogs = `-- name: ListTaskLogs :many
 SELECT id, namespace_id, run_id, task_id, item_index, attempt, seq, logged_at, level, message, created_at FROM task_logs
 WHERE namespace_id = $1 AND run_id = $2

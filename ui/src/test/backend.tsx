@@ -11,6 +11,9 @@ import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } fr
 import {
   ApprovalSchema,
   ApprovalStatus,
+  FailureClass,
+  FailureExplanationSchema,
+  LlmSummaryStatus,
   LogLevel,
   RunSchema,
   RunService,
@@ -21,8 +24,11 @@ import {
   TaskRunStatus,
   UsageSchema,
   type Approval,
+  type ExplainFailureRequest,
+  type FailureExplanation,
   type ListRunsRequest,
   type ListTaskLogsRequest,
+  type RetryRunRequest,
   type Run,
   type TaskLog,
   type TaskRun,
@@ -150,6 +156,12 @@ export type Backend = {
   reject: ReturnType<typeof vi.fn<(runId: string, taskId: string, comment: string) => void>>;
   // When set, Approve and Reject fail with this message.
   decideError?: string;
+  // explanation answers ExplainFailure; explainError fails it.
+  explanation?: FailureExplanation;
+  explainFailure: ReturnType<typeof vi.fn<(req: ExplainFailureRequest) => void>>;
+  // retryRun records RetryRun calls; retryError fails them.
+  retryRun: ReturnType<typeof vi.fn<(req: RetryRunRequest) => void>>;
+  retryError?: ConnectError;
   authHeaders: string[];
 };
 
@@ -174,9 +186,57 @@ export function backend(over: Partial<Backend> = {}): Backend {
     listTaskLogs: vi.fn(),
     approve: vi.fn(),
     reject: vi.fn(),
+    explainFailure: vi.fn(),
+    retryRun: vi.fn(),
     authHeaders: [],
     ...over,
   };
+}
+
+// failedRunBackend is a run whose summarize task failed twice with a rate
+// limit after fetch succeeded, and its explanation.
+export function failedRunBackend(over: Partial<Backend> = {}): Backend {
+  const failedRun = run({ status: RunStatus.FAILED, error: "task summarize failed: quota (HTTP 429)", finishedAt: timestampFromMs(t0 + 60_000) });
+  return backend({
+    runs: [failedRun],
+    taskRuns: [
+      taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
+      taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 20, "quota (HTTP 429)"),
+      taskRun("summarize", 2, TaskRunStatus.FAILED, 25, 40, "quota (HTTP 429)"),
+      taskRun("publish", 1, TaskRunStatus.SKIPPED, 40, 40),
+    ],
+    explanation: create(FailureExplanationSchema, {
+      runId: failedRun.id,
+      jobName: "digest",
+      jobVersion: 2,
+      status: RunStatus.FAILED,
+      summary: "Task summarize failed after 2 attempt(s), classified as rate limit: quota (HTTP 429).",
+      classification: FailureClass.RATE_LIMIT,
+      suggestedSteps: ["Wait for the provider's rate limit window to pass, then retry from the failed task."],
+      runError: "task summarize failed: quota (HTTP 429)",
+      path: ["fetch", "summarize"],
+      failedTask: {
+        taskRowId: "summarize",
+        taskId: "summarize",
+        attempts: 2,
+        error: "quota (HTTP 429)",
+        errorType: "RateLimited",
+        classification: FailureClass.RATE_LIMIT,
+        history: [
+          taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 20, "quota (HTTP 429)"),
+          taskRun("summarize", 2, TaskRunStatus.FAILED, 25, 40, "quota (HTTP 429) token=should-not-show"),
+        ],
+        lastLogs: [
+          { seq: 0n, message: "calling the provider" },
+          { seq: 1n, message: "Authorization: Bearer should-not-show-either" },
+        ],
+        inputs: { text: "hello", api_key: "should-not-show" },
+      },
+      runInputs: { topic: "weather" },
+      llmSummaryStatus: LlmSummaryStatus.DISABLED,
+    }),
+    ...over,
+  });
 }
 
 function notFound(what: string): ConnectError {
@@ -309,6 +369,27 @@ export function transportFor(b: Backend) {
           },
           startRun() {
             throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+          explainFailure(req, ctx) {
+            authed(ctx.requestHeader);
+            b.explainFailure(req);
+            if (!b.explanation || b.explanation.runId !== req.runId) throw notFound("run");
+            return { explanation: b.explanation };
+          },
+          retryRun(req, ctx) {
+            authed(ctx.requestHeader);
+            b.retryRun(req);
+            if (b.retryError) throw b.retryError;
+            const src = b.runs.find((x) => x.id === req.runId);
+            if (!src) throw notFound("run");
+            const next = run({
+              id: "99999999-2222-3333-4444-555555555555",
+              status: RunStatus.RUNNING,
+              retryOfRunId: src.id,
+              retryFromTaskId: req.fromTaskId,
+            });
+            b.runs.push(next);
+            return { run: next };
           },
         });
       },

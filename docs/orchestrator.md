@@ -115,7 +115,37 @@ fan-out items as `<task>[<index>]`; skipped tasks as attempt 1). The
 orchestrator never reads the index back. A write that still fails after its
 retries is logged and the run goes on. A `cancelling` run stays
 `cancelling` until the workflow records `cancelled`, and a terminal status
-is never overwritten.
+is never overwritten. A started attempt also records its resolved inputs,
+redacted (secret-looking keys and token shapes) before the write; inputs
+over 64 KiB are not recorded.
+
+## Retry from a task
+
+`RunJob` answers the `ajs.reuse_snapshot` query with its own state: each
+task's state and, for a succeeded task, the outputs it passed downstream (a
+fan-out's merged outputs, in item order, only when every item succeeded).
+Temporal replays a closed run's history to answer, so this works for any
+run still in retention. `RetryRun` plans the reuse from it
+(`orchestrator.PlanReuse`) and stores the plan on the new run; `LoadRun`
+returns it, so it is part of the new run's history.
+
+Before scheduling, the new run restores its reused tasks in a fixed
+dependency order (Kahn's algorithm, ties broken by task id): each is marked
+succeeded with its outputs, without an activity, and indexed with
+`reused_from_run_id`. A condition on a reused output skips a task only when
+it did in the retried run. The run fails with a `retry:` error, before any
+task starts, when the plan does not fit the spec (a reused task whose
+upstream is not reused, a reused task that should run again, or the retried
+task skipped by the reused outputs). Runs without a plan take the usual
+path, so recorded histories replay unchanged
+(`testdata/histories/retry_from_task.json` covers the new one).
+
+## Failure summaries
+
+The `ajs.SummarizeFailure` workflow (registered next to `RunJob`) runs one
+`ajs.SummarizeFailure` activity on the explainer's queue: a minute per
+attempt, two attempts, no retry for `AgentConfigError`. The API starts it
+only when `AJS_EXPLAIN_LLM_SUMMARY=true`.
 
 ## Configuration
 

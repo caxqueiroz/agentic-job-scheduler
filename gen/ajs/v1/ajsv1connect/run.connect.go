@@ -47,6 +47,11 @@ const (
 	RunServiceApproveProcedure = "/ajs.v1.RunService/Approve"
 	// RunServiceRejectProcedure is the fully-qualified name of the RunService's Reject RPC.
 	RunServiceRejectProcedure = "/ajs.v1.RunService/Reject"
+	// RunServiceExplainFailureProcedure is the fully-qualified name of the RunService's ExplainFailure
+	// RPC.
+	RunServiceExplainFailureProcedure = "/ajs.v1.RunService/ExplainFailure"
+	// RunServiceRetryRunProcedure is the fully-qualified name of the RunService's RetryRun RPC.
+	RunServiceRetryRunProcedure = "/ajs.v1.RunService/RetryRun"
 )
 
 // RunServiceClient is a client for the ajs.v1.RunService service.
@@ -70,6 +75,17 @@ type RunServiceClient interface {
 	// Reject submits a rejection for a waiting approval task. Requires scope
 	// approve. As for Approve, the outcome is read from GetRun.
 	Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error)
+	// ExplainFailure says why a run failed: the failed task and the path that
+	// led to it, the classified error with suggested next steps, the retry
+	// history, the last log lines and the inputs, with secrets redacted.
+	// Requires scope read.
+	ExplainFailure(context.Context, *connect.Request[v1.ExplainFailureRequest]) (*connect.Response[v1.ExplainFailureResponse], error)
+	// RetryRun starts a new run of a failed or cancelled run's job version
+	// with the same inputs. With from_task_id, the new run reuses the outputs
+	// of the tasks that succeeded upstream of that task, read from the run's
+	// Temporal history, and runs that task and everything after it again.
+	// Requires scope run.
+	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
 }
 
 // NewRunServiceClient constructs a client for the ajs.v1.RunService service. By default, it uses
@@ -125,18 +141,32 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(runServiceMethods.ByName("Reject")),
 			connect.WithClientOptions(opts...),
 		),
+		explainFailure: connect.NewClient[v1.ExplainFailureRequest, v1.ExplainFailureResponse](
+			httpClient,
+			baseURL+RunServiceExplainFailureProcedure,
+			connect.WithSchema(runServiceMethods.ByName("ExplainFailure")),
+			connect.WithClientOptions(opts...),
+		),
+		retryRun: connect.NewClient[v1.RetryRunRequest, v1.RetryRunResponse](
+			httpClient,
+			baseURL+RunServiceRetryRunProcedure,
+			connect.WithSchema(runServiceMethods.ByName("RetryRun")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // runServiceClient implements RunServiceClient.
 type runServiceClient struct {
-	startRun     *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
-	listRuns     *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	getRun       *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	cancelRun    *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	listTaskLogs *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
-	approve      *connect.Client[v1.ApproveRequest, v1.ApproveResponse]
-	reject       *connect.Client[v1.RejectRequest, v1.RejectResponse]
+	startRun       *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
+	listRuns       *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	getRun         *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	cancelRun      *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	listTaskLogs   *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
+	approve        *connect.Client[v1.ApproveRequest, v1.ApproveResponse]
+	reject         *connect.Client[v1.RejectRequest, v1.RejectResponse]
+	explainFailure *connect.Client[v1.ExplainFailureRequest, v1.ExplainFailureResponse]
+	retryRun       *connect.Client[v1.RetryRunRequest, v1.RetryRunResponse]
 }
 
 // StartRun calls ajs.v1.RunService.StartRun.
@@ -174,6 +204,16 @@ func (c *runServiceClient) Reject(ctx context.Context, req *connect.Request[v1.R
 	return c.reject.CallUnary(ctx, req)
 }
 
+// ExplainFailure calls ajs.v1.RunService.ExplainFailure.
+func (c *runServiceClient) ExplainFailure(ctx context.Context, req *connect.Request[v1.ExplainFailureRequest]) (*connect.Response[v1.ExplainFailureResponse], error) {
+	return c.explainFailure.CallUnary(ctx, req)
+}
+
+// RetryRun calls ajs.v1.RunService.RetryRun.
+func (c *runServiceClient) RetryRun(ctx context.Context, req *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error) {
+	return c.retryRun.CallUnary(ctx, req)
+}
+
 // RunServiceHandler is an implementation of the ajs.v1.RunService service.
 type RunServiceHandler interface {
 	// StartRun starts a run of a job version with inputs validated against the
@@ -195,6 +235,17 @@ type RunServiceHandler interface {
 	// Reject submits a rejection for a waiting approval task. Requires scope
 	// approve. As for Approve, the outcome is read from GetRun.
 	Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error)
+	// ExplainFailure says why a run failed: the failed task and the path that
+	// led to it, the classified error with suggested next steps, the retry
+	// history, the last log lines and the inputs, with secrets redacted.
+	// Requires scope read.
+	ExplainFailure(context.Context, *connect.Request[v1.ExplainFailureRequest]) (*connect.Response[v1.ExplainFailureResponse], error)
+	// RetryRun starts a new run of a failed or cancelled run's job version
+	// with the same inputs. With from_task_id, the new run reuses the outputs
+	// of the tasks that succeeded upstream of that task, read from the run's
+	// Temporal history, and runs that task and everything after it again.
+	// Requires scope run.
+	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
 }
 
 // NewRunServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -246,6 +297,18 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(runServiceMethods.ByName("Reject")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runServiceExplainFailureHandler := connect.NewUnaryHandler(
+		RunServiceExplainFailureProcedure,
+		svc.ExplainFailure,
+		connect.WithSchema(runServiceMethods.ByName("ExplainFailure")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runServiceRetryRunHandler := connect.NewUnaryHandler(
+		RunServiceRetryRunProcedure,
+		svc.RetryRun,
+		connect.WithSchema(runServiceMethods.ByName("RetryRun")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunServiceStartRunProcedure:
@@ -262,6 +325,10 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 			runServiceApproveHandler.ServeHTTP(w, r)
 		case RunServiceRejectProcedure:
 			runServiceRejectHandler.ServeHTTP(w, r)
+		case RunServiceExplainFailureProcedure:
+			runServiceExplainFailureHandler.ServeHTTP(w, r)
+		case RunServiceRetryRunProcedure:
+			runServiceRetryRunHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -297,4 +364,12 @@ func (UnimplementedRunServiceHandler) Approve(context.Context, *connect.Request[
 
 func (UnimplementedRunServiceHandler) Reject(context.Context, *connect.Request[v1.RejectRequest]) (*connect.Response[v1.RejectResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.Reject is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) ExplainFailure(context.Context, *connect.Request[v1.ExplainFailureRequest]) (*connect.Response[v1.ExplainFailureResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.ExplainFailure is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.RetryRun is not implemented"))
 }
