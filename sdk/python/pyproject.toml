@@ -4,7 +4,8 @@ version = "0.0.0"
 description = "Python SDK for the Agentic Job Scheduler: define jobs and run their tasks on Temporal."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+# tzdata: time zone validation in job schedules gives the same answer on every machine.
+dependencies = ["tzdata>=2025.2"]
 
 [project.scripts]
 ajs-worker = "ajs.worker:main"
