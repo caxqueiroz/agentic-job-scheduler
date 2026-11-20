@@ -87,6 +87,70 @@ func (RunStatus) EnumDescriptor() ([]byte, []int) {
 	return file_ajs_v1_run_proto_rawDescGZIP(), []int{0}
 }
 
+// RunTrigger says what started a run.
+type RunTrigger int32
+
+const (
+	RunTrigger_RUN_TRIGGER_UNSPECIFIED RunTrigger = 0
+	// A person, from the UI or the CLI.
+	RunTrigger_RUN_TRIGGER_MANUAL RunTrigger = 1
+	// The job's cron schedule. Set by the server only.
+	RunTrigger_RUN_TRIGGER_SCHEDULE RunTrigger = 2
+	// The job's webhook. Set by the server only.
+	RunTrigger_RUN_TRIGGER_WEBHOOK RunTrigger = 3
+	// An AI agent, through the MCP server.
+	RunTrigger_RUN_TRIGGER_AGENT RunTrigger = 4
+	// A program calling the API.
+	RunTrigger_RUN_TRIGGER_API RunTrigger = 5
+)
+
+// Enum value maps for RunTrigger.
+var (
+	RunTrigger_name = map[int32]string{
+		0: "RUN_TRIGGER_UNSPECIFIED",
+		1: "RUN_TRIGGER_MANUAL",
+		2: "RUN_TRIGGER_SCHEDULE",
+		3: "RUN_TRIGGER_WEBHOOK",
+		4: "RUN_TRIGGER_AGENT",
+		5: "RUN_TRIGGER_API",
+	}
+	RunTrigger_value = map[string]int32{
+		"RUN_TRIGGER_UNSPECIFIED": 0,
+		"RUN_TRIGGER_MANUAL":      1,
+		"RUN_TRIGGER_SCHEDULE":    2,
+		"RUN_TRIGGER_WEBHOOK":     3,
+		"RUN_TRIGGER_AGENT":       4,
+		"RUN_TRIGGER_API":         5,
+	}
+)
+
+func (x RunTrigger) Enum() *RunTrigger {
+	p := new(RunTrigger)
+	*p = x
+	return p
+}
+
+func (x RunTrigger) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (RunTrigger) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_run_proto_enumTypes[1].Descriptor()
+}
+
+func (RunTrigger) Type() protoreflect.EnumType {
+	return &file_ajs_v1_run_proto_enumTypes[1]
+}
+
+func (x RunTrigger) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use RunTrigger.Descriptor instead.
+func (RunTrigger) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{1}
+}
+
 // TaskRunStatus is the status of one task attempt.
 type TaskRunStatus int32
 
@@ -133,11 +197,11 @@ func (x TaskRunStatus) String() string {
 }
 
 func (TaskRunStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_ajs_v1_run_proto_enumTypes[1].Descriptor()
+	return file_ajs_v1_run_proto_enumTypes[2].Descriptor()
 }
 
 func (TaskRunStatus) Type() protoreflect.EnumType {
-	return &file_ajs_v1_run_proto_enumTypes[1]
+	return &file_ajs_v1_run_proto_enumTypes[2]
 }
 
 func (x TaskRunStatus) Number() protoreflect.EnumNumber {
@@ -146,7 +210,7 @@ func (x TaskRunStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TaskRunStatus.Descriptor instead.
 func (TaskRunStatus) EnumDescriptor() ([]byte, []int) {
-	return file_ajs_v1_run_proto_rawDescGZIP(), []int{1}
+	return file_ajs_v1_run_proto_rawDescGZIP(), []int{2}
 }
 
 // Run is one execution of a job version.
@@ -164,6 +228,7 @@ type Run struct {
 	FinishedAt        *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
 	CancelRequestedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=cancel_requested_at,json=cancelRequestedAt,proto3" json:"cancel_requested_at,omitempty"`
 	Error             string                 `protobuf:"bytes,11,opt,name=error,proto3" json:"error,omitempty"`
+	Trigger           RunTrigger             `protobuf:"varint,12,opt,name=trigger,proto3,enum=ajs.v1.RunTrigger" json:"trigger,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -275,6 +340,13 @@ func (x *Run) GetError() string {
 	return ""
 }
 
+func (x *Run) GetTrigger() RunTrigger {
+	if x != nil {
+		return x.Trigger
+	}
+	return RunTrigger_RUN_TRIGGER_UNSPECIFIED
+}
+
 // TaskRun is one attempt of one task of a run.
 type TaskRun struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -364,8 +436,11 @@ type StartRunRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	JobName string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
 	// 0 means the latest version.
-	Version       int32            `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
-	Inputs        *structpb.Struct `protobuf:"bytes,3,opt,name=inputs,proto3" json:"inputs,omitempty"`
+	Version int32            `protobuf:"varint,2,opt,name=version,proto3" json:"version,omitempty"`
+	Inputs  *structpb.Struct `protobuf:"bytes,3,opt,name=inputs,proto3" json:"inputs,omitempty"`
+	// Who is starting the run, as the caller declares it: MANUAL, AGENT or
+	// API. Unset means API; SCHEDULE and WEBHOOK are refused.
+	Trigger       RunTrigger `protobuf:"varint,4,opt,name=trigger,proto3,enum=ajs.v1.RunTrigger" json:"trigger,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -419,6 +494,13 @@ func (x *StartRunRequest) GetInputs() *structpb.Struct {
 		return x.Inputs
 	}
 	return nil
+}
+
+func (x *StartRunRequest) GetTrigger() RunTrigger {
+	if x != nil {
+		return x.Trigger
+	}
+	return RunTrigger_RUN_TRIGGER_UNSPECIFIED
 }
 
 type StartRunResponse struct {
@@ -476,8 +558,10 @@ type ListRunsRequest struct {
 	// Only runs created before this time.
 	CreatedBefore *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_before,json=createdBefore,proto3" json:"created_before,omitempty"`
 	// Default 50, at most 500.
-	PageSize      int32  `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
-	PageToken     string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageSize  int32  `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Only runs with one of these triggers.
+	Triggers      []RunTrigger `protobuf:"varint,7,rep,packed,name=triggers,proto3,enum=ajs.v1.RunTrigger" json:"triggers,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -552,6 +636,13 @@ func (x *ListRunsRequest) GetPageToken() string {
 		return x.PageToken
 	}
 	return ""
+}
+
+func (x *ListRunsRequest) GetTriggers() []RunTrigger {
+	if x != nil {
+		return x.Triggers
+	}
+	return nil
 }
 
 type ListRunsResponse struct {
@@ -794,7 +885,7 @@ var File_ajs_v1_run_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_run_proto_rawDesc = "" +
 	"\n" +
-	"\x10ajs/v1/run.proto\x12\x06ajs.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe3\x03\n" +
+	"\x10ajs/v1/run.proto\x12\x06ajs.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x04\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bjob_name\x18\x02 \x01(\tR\ajobName\x12\x1f\n" +
@@ -812,7 +903,8 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"finishedAt\x12J\n" +
 	"\x13cancel_requested_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x11cancelRequestedAt\x12\x14\n" +
-	"\x05error\x18\v \x01(\tR\x05error\"\xf9\x01\n" +
+	"\x05error\x18\v \x01(\tR\x05error\x12,\n" +
+	"\atrigger\x18\f \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"\xf9\x01\n" +
 	"\aTaskRun\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x18\n" +
 	"\aattempt\x18\x02 \x01(\x05R\aattempt\x12-\n" +
@@ -821,13 +913,14 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
 	"\vfinished_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"finishedAt\x12\x14\n" +
-	"\x05error\x18\x06 \x01(\tR\x05error\"w\n" +
+	"\x05error\x18\x06 \x01(\tR\x05error\"\xa5\x01\n" +
 	"\x0fStartRunRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\x12/\n" +
-	"\x06inputs\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06inputs\"1\n" +
+	"\x06inputs\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06inputs\x12,\n" +
+	"\atrigger\x18\x04 \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"1\n" +
 	"\x10StartRunResponse\x12\x1d\n" +
-	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\x9b\x02\n" +
+	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\xcb\x02\n" +
 	"\x0fListRunsRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12-\n" +
 	"\bstatuses\x18\x02 \x03(\x0e2\x11.ajs.v1.RunStatusR\bstatuses\x12?\n" +
@@ -835,7 +928,8 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x0ecreated_before\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\rcreatedBefore\x12\x1b\n" +
 	"\tpage_size\x18\x05 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\x06 \x01(\tR\tpageToken\"[\n" +
+	"page_token\x18\x06 \x01(\tR\tpageToken\x12.\n" +
+	"\btriggers\x18\a \x03(\x0e2\x12.ajs.v1.RunTriggerR\btriggers\"[\n" +
 	"\x10ListRunsResponse\x12\x1f\n" +
 	"\x04runs\x18\x01 \x03(\v2\v.ajs.v1.RunR\x04runs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"&\n" +
@@ -855,7 +949,15 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x15RUN_STATUS_CANCELLING\x10\x03\x12\x18\n" +
 	"\x14RUN_STATUS_SUCCEEDED\x10\x04\x12\x15\n" +
 	"\x11RUN_STATUS_FAILED\x10\x05\x12\x18\n" +
-	"\x14RUN_STATUS_CANCELLED\x10\x06*\xe1\x01\n" +
+	"\x14RUN_STATUS_CANCELLED\x10\x06*\xa0\x01\n" +
+	"\n" +
+	"RunTrigger\x12\x1b\n" +
+	"\x17RUN_TRIGGER_UNSPECIFIED\x10\x00\x12\x16\n" +
+	"\x12RUN_TRIGGER_MANUAL\x10\x01\x12\x18\n" +
+	"\x14RUN_TRIGGER_SCHEDULE\x10\x02\x12\x17\n" +
+	"\x13RUN_TRIGGER_WEBHOOK\x10\x03\x12\x15\n" +
+	"\x11RUN_TRIGGER_AGENT\x10\x04\x12\x13\n" +
+	"\x0fRUN_TRIGGER_API\x10\x05*\xe1\x01\n" +
 	"\rTaskRunStatus\x12\x1f\n" +
 	"\x1bTASK_RUN_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17TASK_RUN_STATUS_PENDING\x10\x01\x12\x1b\n" +
@@ -883,56 +985,60 @@ func file_ajs_v1_run_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_run_proto_rawDescData
 }
 
-var file_ajs_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_ajs_v1_run_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
 var file_ajs_v1_run_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_ajs_v1_run_proto_goTypes = []any{
 	(RunStatus)(0),                // 0: ajs.v1.RunStatus
-	(TaskRunStatus)(0),            // 1: ajs.v1.TaskRunStatus
-	(*Run)(nil),                   // 2: ajs.v1.Run
-	(*TaskRun)(nil),               // 3: ajs.v1.TaskRun
-	(*StartRunRequest)(nil),       // 4: ajs.v1.StartRunRequest
-	(*StartRunResponse)(nil),      // 5: ajs.v1.StartRunResponse
-	(*ListRunsRequest)(nil),       // 6: ajs.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),      // 7: ajs.v1.ListRunsResponse
-	(*GetRunRequest)(nil),         // 8: ajs.v1.GetRunRequest
-	(*GetRunResponse)(nil),        // 9: ajs.v1.GetRunResponse
-	(*CancelRunRequest)(nil),      // 10: ajs.v1.CancelRunRequest
-	(*CancelRunResponse)(nil),     // 11: ajs.v1.CancelRunResponse
-	(*structpb.Struct)(nil),       // 12: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil), // 13: google.protobuf.Timestamp
+	(RunTrigger)(0),               // 1: ajs.v1.RunTrigger
+	(TaskRunStatus)(0),            // 2: ajs.v1.TaskRunStatus
+	(*Run)(nil),                   // 3: ajs.v1.Run
+	(*TaskRun)(nil),               // 4: ajs.v1.TaskRun
+	(*StartRunRequest)(nil),       // 5: ajs.v1.StartRunRequest
+	(*StartRunResponse)(nil),      // 6: ajs.v1.StartRunResponse
+	(*ListRunsRequest)(nil),       // 7: ajs.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),      // 8: ajs.v1.ListRunsResponse
+	(*GetRunRequest)(nil),         // 9: ajs.v1.GetRunRequest
+	(*GetRunResponse)(nil),        // 10: ajs.v1.GetRunResponse
+	(*CancelRunRequest)(nil),      // 11: ajs.v1.CancelRunRequest
+	(*CancelRunResponse)(nil),     // 12: ajs.v1.CancelRunResponse
+	(*structpb.Struct)(nil),       // 13: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil), // 14: google.protobuf.Timestamp
 }
 var file_ajs_v1_run_proto_depIdxs = []int32{
 	0,  // 0: ajs.v1.Run.status:type_name -> ajs.v1.RunStatus
-	12, // 1: ajs.v1.Run.inputs:type_name -> google.protobuf.Struct
-	13, // 2: ajs.v1.Run.created_at:type_name -> google.protobuf.Timestamp
-	13, // 3: ajs.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	13, // 4: ajs.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
-	13, // 5: ajs.v1.Run.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	1,  // 6: ajs.v1.TaskRun.status:type_name -> ajs.v1.TaskRunStatus
-	13, // 7: ajs.v1.TaskRun.started_at:type_name -> google.protobuf.Timestamp
-	13, // 8: ajs.v1.TaskRun.finished_at:type_name -> google.protobuf.Timestamp
-	12, // 9: ajs.v1.StartRunRequest.inputs:type_name -> google.protobuf.Struct
-	2,  // 10: ajs.v1.StartRunResponse.run:type_name -> ajs.v1.Run
-	0,  // 11: ajs.v1.ListRunsRequest.statuses:type_name -> ajs.v1.RunStatus
-	13, // 12: ajs.v1.ListRunsRequest.created_after:type_name -> google.protobuf.Timestamp
-	13, // 13: ajs.v1.ListRunsRequest.created_before:type_name -> google.protobuf.Timestamp
-	2,  // 14: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
-	2,  // 15: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
-	3,  // 16: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
-	2,  // 17: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
-	4,  // 18: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
-	6,  // 19: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
-	8,  // 20: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
-	10, // 21: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
-	5,  // 22: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
-	7,  // 23: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
-	9,  // 24: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
-	11, // 25: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
-	22, // [22:26] is the sub-list for method output_type
-	18, // [18:22] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	13, // 1: ajs.v1.Run.inputs:type_name -> google.protobuf.Struct
+	14, // 2: ajs.v1.Run.created_at:type_name -> google.protobuf.Timestamp
+	14, // 3: ajs.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	14, // 4: ajs.v1.Run.finished_at:type_name -> google.protobuf.Timestamp
+	14, // 5: ajs.v1.Run.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	1,  // 6: ajs.v1.Run.trigger:type_name -> ajs.v1.RunTrigger
+	2,  // 7: ajs.v1.TaskRun.status:type_name -> ajs.v1.TaskRunStatus
+	14, // 8: ajs.v1.TaskRun.started_at:type_name -> google.protobuf.Timestamp
+	14, // 9: ajs.v1.TaskRun.finished_at:type_name -> google.protobuf.Timestamp
+	13, // 10: ajs.v1.StartRunRequest.inputs:type_name -> google.protobuf.Struct
+	1,  // 11: ajs.v1.StartRunRequest.trigger:type_name -> ajs.v1.RunTrigger
+	3,  // 12: ajs.v1.StartRunResponse.run:type_name -> ajs.v1.Run
+	0,  // 13: ajs.v1.ListRunsRequest.statuses:type_name -> ajs.v1.RunStatus
+	14, // 14: ajs.v1.ListRunsRequest.created_after:type_name -> google.protobuf.Timestamp
+	14, // 15: ajs.v1.ListRunsRequest.created_before:type_name -> google.protobuf.Timestamp
+	1,  // 16: ajs.v1.ListRunsRequest.triggers:type_name -> ajs.v1.RunTrigger
+	3,  // 17: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
+	3,  // 18: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
+	4,  // 19: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
+	3,  // 20: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
+	5,  // 21: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
+	7,  // 22: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
+	9,  // 23: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
+	11, // 24: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
+	6,  // 25: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
+	8,  // 26: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
+	10, // 27: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
+	12, // 28: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
+	25, // [25:29] is the sub-list for method output_type
+	21, // [21:25] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_run_proto_init() }
@@ -945,7 +1051,7 @@ func file_ajs_v1_run_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_run_proto_rawDesc), len(file_ajs_v1_run_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      3,
 			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
