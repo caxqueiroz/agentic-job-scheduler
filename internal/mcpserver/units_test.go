@@ -50,13 +50,51 @@ func TestParseToolError(t *testing.T) {
 			t.Errorf("ParseToolError(%q) = %v, %v", tc.text, te, ok)
 		}
 	}
-	err := notAvailable(ToolApprove, "approval steps (AJS-07)")
+	err := &ToolError{Code: CodeNotAvailable, Message: "approve is not available"}
 	if !errors.Is(err, ErrNotAvailable) || errors.Is(err, &ToolError{Code: CodeNotFound}) {
 		t.Errorf("errors.Is on %v", err)
 	}
 	te, ok := ParseToolError(err.Error())
 	if !ok || te.Code != CodeNotAvailable {
 		t.Errorf("round trip of %q failed", err)
+	}
+}
+
+func TestSplitTaskRowID(t *testing.T) {
+	for _, tc := range []struct {
+		in, task string
+		item     int32 // -1: none
+	}{
+		{"fetch", "fetch", -1},
+		{"fetch[2]", "fetch", 2},
+		{"fetch[0]", "fetch", 0},
+		{"a[1][3]", "a[1]", 3},
+		{"fetch[]", "fetch[]", -1},
+		{"fetch[01]", "fetch[01]", -1},
+		{"fetch[-1]", "fetch[-1]", -1},
+		{"[4]", "[4]", -1},
+	} {
+		task, item := splitTaskRowID(tc.in)
+		got := int32(-1)
+		if item != nil {
+			got = *item
+		}
+		if task != tc.task || got != tc.item {
+			t.Errorf("splitTaskRowID(%q) = %q, %d; want %q, %d", tc.in, task, got, tc.task, tc.item)
+		}
+	}
+}
+
+func TestLogCursor(t *testing.T) {
+	c := logCursor{Attempt: 3, APIToken: "abc"}
+	got, err := decodeLogCursor(c.encode())
+	if err != nil || got != c {
+		t.Fatalf("round trip = %+v, %v", got, err)
+	}
+	for _, bad := range []string{"!!", "e30", logCursor{Attempt: 0, APIToken: "x"}.encode(), logCursor{Attempt: 1}.encode()} {
+		if _, err := decodeLogCursor(bad); !errors.Is(err, &ToolError{Code: CodeInvalidArgument}) {
+			t.Errorf("decodeLogCursor(%q) = %v, want invalid_argument", bad, err)
+		}
 	}
 }
 
