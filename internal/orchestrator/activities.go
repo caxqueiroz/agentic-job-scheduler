@@ -145,6 +145,8 @@ type TaskAttemptUpdate struct {
 	StartedAt   *time.Time `json:"started_at,omitempty"`
 	FinishedAt  *time.Time `json:"finished_at,omitempty"`
 	Error       string     `json:"error,omitempty"`
+	// Outputs are the outputs of a succeeded attempt (a JSON object).
+	Outputs json.RawMessage `json:"outputs,omitempty"`
 }
 
 // IndexRunStarted marks the run running.
@@ -184,6 +186,7 @@ func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) 
 	if err := a.Index.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
 		NamespaceID: nsID, RunID: runID, TaskID: u.TaskID, Attempt: u.Attempt, Status: u.Status,
 		StartedAt: timestamp(u.StartedAt), FinishedAt: timestamp(u.FinishedAt), Error: text(u.Error),
+		Outputs: u.Outputs,
 	}); err != nil {
 		return fmt.Errorf("index task attempt: %w", err)
 	}

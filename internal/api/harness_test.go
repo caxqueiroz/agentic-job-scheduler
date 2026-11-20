@@ -87,7 +87,7 @@ type harness struct {
 	logs     *syncBuffer
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...func(*api.Deps)) *harness {
 	t.Helper()
 	pool, err := pgxpool.New(context.Background(), testdb.New(t))
 	if err != nil {
@@ -99,7 +99,11 @@ func newHarness(t *testing.T) *harness {
 	f := &fakeLauncher{workflows: map[string]bool{}}
 	svc := runs.NewService(db.New(pool), f, logger, runs.Config{})
 	mux := http.NewServeMux()
-	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	deps := api.Deps{Pool: pool, Runs: svc, Logger: logger}
+	for _, o := range opts {
+		o(&deps)
+	}
+	if err := api.Register(mux, deps); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
@@ -142,6 +146,7 @@ type clients struct {
 	jobs   ajsv1connect.JobServiceClient
 	runs   ajsv1connect.RunServiceClient
 	tokens ajsv1connect.TokenServiceClient
+	worker ajsv1connect.WorkerServiceClient
 }
 
 func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
@@ -153,6 +158,7 @@ func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 		jobs:   ajsv1connect.NewJobServiceClient(c, u, opts...),
 		runs:   ajsv1connect.NewRunServiceClient(c, u, opts...),
 		tokens: ajsv1connect.NewTokenServiceClient(c, u, opts...),
+		worker: ajsv1connect.NewWorkerServiceClient(c, u, opts...),
 	}
 }
 

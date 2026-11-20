@@ -19,6 +19,7 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_job_proto,
 	ajsv1.File_ajs_v1_run_proto,
 	ajsv1.File_ajs_v1_token_proto,
+	ajsv1.File_ajs_v1_worker_proto,
 }
 
 func allProcedures() []string {
@@ -92,6 +93,20 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.RunService/CancelRun": func(ctx context.Context, c clients) error {
 		_, err := c.runs.CancelRun(ctx, connect.NewRequest(&ajsv1.CancelRunRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.RunService/ListTaskLogs": func(ctx context.Context, c clients) error {
+		_, err := c.runs.ListTaskLogs(ctx, connect.NewRequest(&ajsv1.ListTaskLogsRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.WorkerService/GetTaskQueue": func(ctx context.Context, c clients) error {
+		_, err := c.worker.GetTaskQueue(ctx, connect.NewRequest(&ajsv1.GetTaskQueueRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WorkerService/AppendTaskLogs": func(ctx context.Context, c clients) error {
+		_, err := c.worker.AppendTaskLogs(ctx, connect.NewRequest(&ajsv1.AppendTaskLogsRequest{
+			RunId: uuid.NewString(), TaskId: "t", Attempt: 1,
+		}))
 		return err
 	},
 	"/ajs.v1.TokenService/CreateToken": func(ctx context.Context, c clients) error {

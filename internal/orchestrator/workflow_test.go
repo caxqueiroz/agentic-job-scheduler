@@ -74,6 +74,13 @@ func TestLinear(t *testing.T) {
 		in.RunID != testRun.String() || in.IdempotencyMode != "idempotent" || in.IdempotencyKey != "" {
 		t.Fatalf("task input %+v", in)
 	}
+	// Succeeded attempts carry their outputs into the index; others none.
+	for task, want := range map[string]string{"fetch": `{"text":"hello"}`, "summarize": `{"summary":"hi"}`, "store": `{}`} {
+		rows := h.store.attemptRows(task)
+		if len(rows) != 1 || string(rows[0].Outputs) != want {
+			t.Fatalf("%s index outputs = %v, want %s", task, rows, want)
+		}
+	}
 }
 
 func TestFanOutIn(t *testing.T) {
@@ -116,6 +123,9 @@ func TestFanOutIn(t *testing.T) {
 		if in.ItemIndex == nil {
 			t.Fatal("fan-out item without item_index")
 		}
+	}
+	if rows := h.store.attemptRows("fetch[2]"); len(rows) != 1 || string(rows[0].Outputs) != `{"size":3}` {
+		t.Fatalf("fetch[2] index outputs = %v, want its own item's outputs", rows)
 	}
 }
 

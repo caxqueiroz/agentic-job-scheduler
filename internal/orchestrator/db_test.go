@@ -140,12 +140,25 @@ func TestIndexQueries(t *testing.T) {
 	if len(rows) != 1 || rows[0].Status != "failed" || rows[0].Error.String != "boom" || !rows[0].FinishedAt.Time.Equal(done) {
 		t.Fatalf("task rows %+v", rows)
 	}
+	// A succeeded attempt stores its outputs.
+	ok := TaskAttemptUpdate{NamespaceID: p.ns.String(), RunID: runID.String(), TaskID: "a", Attempt: 2,
+		Status: "succeeded", StartedAt: &now, FinishedAt: &done, Outputs: []byte(`{"n":1,"s":"x"}`)}
+	if err := a.IndexTaskAttempt(ctx, ok); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = p.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: p.ns, RunID: runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || string(rows[1].Outputs) != `{"n": 1, "s": "x"}` || rows[0].Outputs != nil {
+		t.Fatalf("task rows after success %+v", rows)
+	}
 	if err := p.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
 		NamespaceID: other, RunID: runID, TaskID: "x", Attempt: 1, Status: "running",
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if rows, _ := p.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: p.ns, RunID: runID}); len(rows) != 1 {
+	if rows, _ := p.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: p.ns, RunID: runID}); len(rows) != 2 {
 		t.Fatalf("a write from another namespace was stored: %+v", rows)
 	}
 

@@ -154,6 +154,12 @@ e2e: ## Start the stack on Docker-assigned ports, run the UI's Playwright flow, 
 	trap 'bash deploy/smoke.sh down' EXIT; \
 	bash deploy/smoke.sh up && bash deploy/smoke.sh e2e
 
+.PHONY: e2e-jobs
+e2e-jobs: ## Start the stack, run the example jobs end to end (deploy/e2e_check.py), stop it
+	@export SMOKE_PROJECT="ajs-e2e-jobs-$$$$"; \
+	trap 'bash deploy/smoke.sh down' EXIT; \
+	bash deploy/smoke.sh up && bash deploy/smoke.sh check && bash deploy/smoke.sh e2e-jobs
+
 .PHONY: logs
 logs: ## Follow logs of the local stack
 	$(COMPOSE) logs -f

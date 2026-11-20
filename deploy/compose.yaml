@@ -120,16 +120,24 @@ services:
     ports:
       - "127.0.0.1:8082:8082"
 
+  # Runs the task functions of sdk/python/examples/e2e.py. It needs a token
+  # with scope run in the namespace whose jobs it serves, and exits (and is
+  # restarted) until one is set:
+  #   AJS_API_TOKEN=<token> docker compose -f deploy/compose.yaml up -d python-worker
   python-worker:
     build:
       context: ../sdk/python
     restart: unless-stopped
+    command: ["worker", "examples.e2e"]
     environment:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
-      AJS_TASK_QUEUE: ajs-default
+      AJS_API_URL: http://api:8080
+      AJS_API_TOKEN: ${AJS_API_TOKEN:-}
     depends_on:
       temporal:
+        condition: service_started
+      api:
         condition: service_started
 
   ui:

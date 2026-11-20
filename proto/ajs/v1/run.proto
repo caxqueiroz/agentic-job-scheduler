@@ -19,6 +19,9 @@ service RunService {
   rpc GetRun(GetRunRequest) returns (GetRunResponse) {}
   // CancelRun asks Temporal to cancel a run. Requires scope run.
   rpc CancelRun(CancelRunRequest) returns (CancelRunResponse) {}
+  // ListTaskLogs returns the log lines of a run's tasks in (task, item,
+  // attempt, seq) order. Requires scope read.
+  rpc ListTaskLogs(ListTaskLogsRequest) returns (ListTaskLogsResponse) {}
 }
 
 // RunStatus is the status of a run in the index.
@@ -69,6 +72,8 @@ message TaskRun {
   google.protobuf.Timestamp started_at = 4;
   google.protobuf.Timestamp finished_at = 5;
   string error = 6;
+  // The outputs of a succeeded attempt.
+  google.protobuf.Struct outputs = 7;
 }
 
 message StartRunRequest {
@@ -116,4 +121,54 @@ message CancelRunRequest {
 
 message CancelRunResponse {
   Run run = 1;
+}
+
+// LogLevel is the severity of a log line.
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARN = 3;
+  LOG_LEVEL_ERROR = 4;
+}
+
+// LogLine is one log line of a task attempt.
+message LogLine {
+  // Position within the attempt, from 0. Unique per attempt.
+  int64 seq = 1;
+  google.protobuf.Timestamp time = 2;
+  // Unspecified is stored as info.
+  LogLevel level = 3;
+  string message = 4;
+}
+
+// TaskLog is a stored log line with the task attempt it belongs to.
+message TaskLog {
+  string task_id = 1;
+  // The fan-out item, unset for a task that does not fan out.
+  optional int32 item_index = 2;
+  int32 attempt = 3;
+  // The task as the run index names it: "<task_id>[<item_index>]" for a
+  // fan-out item, else the task id.
+  string task_row_id = 4;
+  LogLine line = 5;
+}
+
+message ListTaskLogsRequest {
+  string run_id = 1;
+  // Only lines of this task.
+  string task_id = 2;
+  // Only lines of this fan-out item.
+  optional int32 item_index = 3;
+  // Only lines of this attempt; 0 means every attempt.
+  int32 attempt = 4;
+  // Default 50, at most 500.
+  int32 page_size = 5;
+  string page_token = 6;
+}
+
+message ListTaskLogsResponse {
+  repeated TaskLog logs = 1;
+  // Empty when there are no more results.
+  string next_page_token = 2;
 }

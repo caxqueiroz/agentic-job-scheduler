@@ -144,6 +144,8 @@ jobs:
         run: bash deploy/smoke.sh up
       - name: Check services
         run: bash deploy/smoke.sh check
+      - name: End-to-end runs of the example jobs
+        run: bash deploy/smoke.sh e2e-jobs
       - name: UI flow (Playwright)
         run: bash deploy/smoke.sh e2e
       - name: Show logs

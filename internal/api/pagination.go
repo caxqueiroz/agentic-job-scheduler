@@ -35,6 +35,10 @@ type cursor struct {
 	ID        uuid.UUID `json:"i,omitzero"`
 	Name      string    `json:"n,omitempty"`
 	Version   int32     `json:"v,omitempty"`
+	// Log lines: Name is the task id, Item the fan-out item (-1 for none).
+	Item    int32 `json:"x,omitempty"`
+	Attempt int32 `json:"a,omitempty"`
+	Seq     int64 `json:"s,omitempty"`
 }
 
 var errBadPageToken = errors.New("invalid page_token")

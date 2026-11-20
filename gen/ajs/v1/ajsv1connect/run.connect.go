@@ -41,6 +41,8 @@ const (
 	RunServiceGetRunProcedure = "/ajs.v1.RunService/GetRun"
 	// RunServiceCancelRunProcedure is the fully-qualified name of the RunService's CancelRun RPC.
 	RunServiceCancelRunProcedure = "/ajs.v1.RunService/CancelRun"
+	// RunServiceListTaskLogsProcedure is the fully-qualified name of the RunService's ListTaskLogs RPC.
+	RunServiceListTaskLogsProcedure = "/ajs.v1.RunService/ListTaskLogs"
 )
 
 // RunServiceClient is a client for the ajs.v1.RunService service.
@@ -54,6 +56,9 @@ type RunServiceClient interface {
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	// CancelRun asks Temporal to cancel a run. Requires scope run.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	// ListTaskLogs returns the log lines of a run's tasks in (task, item,
+	// attempt, seq) order. Requires scope read.
+	ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error)
 }
 
 // NewRunServiceClient constructs a client for the ajs.v1.RunService service. By default, it uses
@@ -91,15 +96,22 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(runServiceMethods.ByName("CancelRun")),
 			connect.WithClientOptions(opts...),
 		),
+		listTaskLogs: connect.NewClient[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse](
+			httpClient,
+			baseURL+RunServiceListTaskLogsProcedure,
+			connect.WithSchema(runServiceMethods.ByName("ListTaskLogs")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // runServiceClient implements RunServiceClient.
 type runServiceClient struct {
-	startRun  *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
-	listRuns  *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	getRun    *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	cancelRun *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	startRun     *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
+	listRuns     *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	getRun       *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	cancelRun    *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	listTaskLogs *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
 }
 
 // StartRun calls ajs.v1.RunService.StartRun.
@@ -122,6 +134,11 @@ func (c *runServiceClient) CancelRun(ctx context.Context, req *connect.Request[v
 	return c.cancelRun.CallUnary(ctx, req)
 }
 
+// ListTaskLogs calls ajs.v1.RunService.ListTaskLogs.
+func (c *runServiceClient) ListTaskLogs(ctx context.Context, req *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error) {
+	return c.listTaskLogs.CallUnary(ctx, req)
+}
+
 // RunServiceHandler is an implementation of the ajs.v1.RunService service.
 type RunServiceHandler interface {
 	// StartRun starts a run of a job version with inputs validated against the
@@ -133,6 +150,9 @@ type RunServiceHandler interface {
 	GetRun(context.Context, *connect.Request[v1.GetRunRequest]) (*connect.Response[v1.GetRunResponse], error)
 	// CancelRun asks Temporal to cancel a run. Requires scope run.
 	CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error)
+	// ListTaskLogs returns the log lines of a run's tasks in (task, item,
+	// attempt, seq) order. Requires scope read.
+	ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error)
 }
 
 // NewRunServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -166,6 +186,12 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(runServiceMethods.ByName("CancelRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runServiceListTaskLogsHandler := connect.NewUnaryHandler(
+		RunServiceListTaskLogsProcedure,
+		svc.ListTaskLogs,
+		connect.WithSchema(runServiceMethods.ByName("ListTaskLogs")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunServiceStartRunProcedure:
@@ -176,6 +202,8 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 			runServiceGetRunHandler.ServeHTTP(w, r)
 		case RunServiceCancelRunProcedure:
 			runServiceCancelRunHandler.ServeHTTP(w, r)
+		case RunServiceListTaskLogsProcedure:
+			runServiceListTaskLogsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -199,4 +227,8 @@ func (UnimplementedRunServiceHandler) GetRun(context.Context, *connect.Request[v
 
 func (UnimplementedRunServiceHandler) CancelRun(context.Context, *connect.Request[v1.CancelRunRequest]) (*connect.Response[v1.CancelRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.CancelRun is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) ListTaskLogs(context.Context, *connect.Request[v1.ListTaskLogsRequest]) (*connect.Response[v1.ListTaskLogsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.ListTaskLogs is not implemented"))
 }

@@ -30,6 +30,7 @@ type Config struct {
 	TaskQueue         string        // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
 	MetricsPort       string        // METRICS_PORT, default 9090
 	ReconcileInterval time.Duration // AJS_RECONCILE_INTERVAL, default 30s
+	TaskQueueOverride string        // AJS_TASK_QUEUE_OVERRIDE (local development only)
 }
 
 // ConfigFromEnv reads Config from environment variables.
@@ -42,6 +43,7 @@ func ConfigFromEnv() (Config, error) {
 		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
 		MetricsPort:       envOr("METRICS_PORT", "9090"),
 		ReconcileInterval: 30 * time.Second,
+		TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
@@ -96,7 +98,9 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		return nil, fmt.Errorf("create temporal client: %w", err)
 	}
 	svc := runs.NewService(db.New(pool), runs.NewTemporalLauncher(tc, cfg.TaskQueue), logger, runs.Config{})
-	if err := Register(mux, Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	if err := Register(mux, Deps{
+		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride,
+	}); err != nil {
 		tc.Close()
 		pool.Close()
 		return nil, err
