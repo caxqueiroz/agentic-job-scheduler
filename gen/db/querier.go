@@ -11,6 +11,10 @@ import (
 )
 
 type Querier interface {
+	// Appends log lines of one task attempt. Lines already stored (same
+	// attempt and seq) are left as they are, so a retried append is harmless.
+	// @lines is a JSON array of {seq, logged_at, level, message}.
+	AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) (int64, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
@@ -34,6 +38,9 @@ type Querier interface {
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
+	// Log lines of a run in (task, item, attempt, seq) order, optionally for
+	// one task, fan-out item or attempt.
+	ListTaskLogs(ctx context.Context, arg ListTaskLogsParams) ([]TaskLog, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
 	// Serialises concurrent deploys of one job inside a transaction.

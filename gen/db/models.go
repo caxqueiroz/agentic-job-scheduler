@@ -67,6 +67,20 @@ type Run struct {
 	Error              pgtype.Text
 }
 
+type TaskLog struct {
+	ID          int64
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+	TaskID      string
+	ItemIndex   pgtype.Int4
+	Attempt     int32
+	Seq         int64
+	LoggedAt    time.Time
+	Level       string
+	Message     string
+	CreatedAt   time.Time
+}
+
 type TaskRun struct {
 	ID          uuid.UUID
 	NamespaceID uuid.UUID
@@ -78,4 +92,5 @@ type TaskRun struct {
 	FinishedAt  pgtype.Timestamptz
 	Error       pgtype.Text
 	CreatedAt   time.Time
+	Outputs     []byte
 }
