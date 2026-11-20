@@ -1,0 +1,513 @@
+"""The job definition API: ``@job``, ``@task`` and the wiring between tasks.
+
+A job body is ordinary Python that runs only while ``ajs.build`` builds the
+spec. Inside it, calling a task does not run the task: it adds a node to the
+graph and returns a :class:`TaskNode`. The body must therefore only declare
+tasks and their wiring. It must not do I/O, read the clock or use randomness,
+so the same code always gives the same spec and the same version.
+
+Outside a job body, calling a task runs its function, which keeps task
+functions easy to unit test.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import copy
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any, Final, Literal, overload
+
+from ajs.errors import SpecError
+
+type Kind = Literal["python", "llm", "tool", "approval"]
+type IdempotencyMode = Literal["idempotent", "not_idempotent", "keyed"]
+type DurationLike = timedelta | int | float
+type TaskFunction = Callable[..., Any]
+
+KINDS: Final = ("python", "llm", "tool", "approval")
+
+#: Outputs every approval task has.
+APPROVAL_OUTPUTS: Final[Mapping[str, Mapping[str, str]]] = {
+    "approved": {"type": "boolean"},
+    "comment": {"type": "string"},
+}
+
+
+class _Missing:
+    def __repr__(self) -> str:
+        return "<missing>"
+
+
+MISSING: Final = _Missing()
+
+
+@dataclass(frozen=True)
+class RetryPolicy:
+    """How a failed task is retried (Temporal's activity retry policy).
+
+    ``maximum_attempts`` counts the first attempt; 0 means no limit.
+    """
+
+    maximum_attempts: int = 0
+    initial_interval: DurationLike | None = None
+    backoff_coefficient: float | None = None
+    maximum_interval: DurationLike | None = None
+    non_retryable_errors: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """A cron schedule, evaluated in ``timezone``."""
+
+    cron: str
+    timezone: str = "UTC"
+
+
+@dataclass(frozen=True)
+class JobInput:
+    """A reference to a top-level field of the run input."""
+
+    field: str
+
+
+def job_input(name: str) -> JobInput:
+    """Bind a task argument to the run input field ``name``."""
+    return JobInput(name)
+
+
+@dataclass(frozen=True, eq=False)
+class OutputRef:
+    """A reference to one output of a task node."""
+
+    node: TaskNode
+    output: str
+
+
+@dataclass(eq=False)
+class FanOutDef:
+    over: object
+    item: str
+    max_parallel: object
+
+
+@dataclass(eq=False)
+class EdgeDef:
+    source: object
+    target: object
+    condition: ConditionDef | None
+    explicit: bool
+
+
+@dataclass(eq=False)
+class ConditionDef:
+    output: object
+    operators: dict[str, object]
+
+
+@dataclass(eq=False)
+class Definition:
+    """Everything a job body declared. Filled while the body runs."""
+
+    job: Job
+    nodes: list[TaskNode] = field(default_factory=list)
+    edges: list[EdgeDef] = field(default_factory=list)
+
+
+_CURRENT: contextvars.ContextVar[Definition | None] = contextvars.ContextVar(
+    "ajs_definition", default=None
+)
+
+
+def current_definition() -> Definition | None:
+    """Return the definition being built, or None outside a job body."""
+    return _CURRENT.get()
+
+
+def run_body(job: Job) -> Definition:
+    """Run ``job``'s body in a fresh definition context and return what it declared."""
+    if _CURRENT.get() is not None:
+        raise SpecError(["ajs.build cannot be called inside a job body"])
+    definition = Definition(job)
+    token = _CURRENT.set(definition)
+    try:
+        job.fn()
+    finally:
+        _CURRENT.reset(token)
+    return definition
+
+
+class Task:
+    """A task: a function plus its settings. Create it with ``@task``."""
+
+    def __init__(
+        self,
+        fn: TaskFunction | None,
+        *,
+        task_id: str,
+        kind: object = "python",
+        retries: object = None,
+        start_to_close: object = None,
+        heartbeat: object = None,
+        approval_wait: object = None,
+        idempotency: object = None,
+        idempotency_key: object = None,
+        outputs: object = None,
+        config: object = None,
+    ) -> None:
+        self.fn = fn
+        self.id = task_id
+        self.kind = kind
+        self.retries = retries
+        self.start_to_close = start_to_close
+        self.heartbeat = heartbeat
+        self.approval_wait = approval_wait
+        self.idempotency = idempotency
+        self.idempotency_key = idempotency_key
+        self.outputs = outputs
+        self.config = config
+
+    def __repr__(self) -> str:
+        return f"Task({self.id!r}, kind={self.kind!r})"
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        definition = _CURRENT.get()
+        if definition is None:
+            if self.fn is None:
+                raise SpecError([f"task {self.id!r} can only be used inside a job body"])
+            return self.fn(*args, **kwargs)
+        if args:
+            raise SpecError(
+                [f"task {self.id!r}: inside a job body, pass inputs as keyword arguments"]
+            )
+        return self._add(definition, kwargs, None)
+
+    def map(self, *, over: object, item: str, max_parallel: int = 0, **inputs: object) -> TaskNode:
+        """Run this task once per element of ``over``.
+
+        ``over`` is a list literal, ``job_input(...)`` or ``node.output(...)``.
+        Each element is passed as the argument named ``item``.
+        """
+        definition = _CURRENT.get()
+        if definition is None:
+            raise SpecError([f"task {self.id!r}: map() can only be used inside a job body"])
+        return self._add(definition, inputs, FanOutDef(over, item, max_parallel))
+
+    def with_id(self, task_id: str) -> Task:
+        """Return a copy of this task with another id, to use it twice in a job."""
+        clone = copy.copy(self)
+        clone.id = task_id
+        return clone
+
+    def _add(
+        self, definition: Definition, inputs: dict[str, object], fan_out: FanOutDef | None
+    ) -> TaskNode:
+        node = TaskNode(definition, self, dict(inputs), fan_out)
+        definition.nodes.append(node)
+        return node
+
+
+def _depend(source: object, target: object, condition: ConditionDef | None) -> None:
+    definition = _CURRENT.get()
+    if definition is None:
+        raise SpecError(["dependencies (>> and <<) can only be declared inside a job body"])
+    definition.edges.append(EdgeDef(source, target, condition, explicit=True))
+
+
+def _nodes(value: object) -> list[object]:
+    if isinstance(value, list | tuple):
+        return list(value)
+    return [value]
+
+
+class TaskNode:
+    """One use of a task in a job graph. Returned by calling a task in a job body."""
+
+    def __init__(
+        self,
+        definition: Definition,
+        task: Task,
+        inputs: dict[str, object],
+        fan_out: FanOutDef | None,
+    ) -> None:
+        self.definition = definition
+        self.task = task
+        self.inputs = inputs
+        self.fan_out = fan_out
+
+    @property
+    def id(self) -> str:
+        return self.task.id
+
+    def __repr__(self) -> str:
+        return f"TaskNode({self.id!r})"
+
+    def output(self, name: str) -> OutputRef:
+        """Refer to the output ``name`` of this node, to bind it to another task."""
+        return OutputRef(self, name)
+
+    def when(
+        self,
+        output: str,
+        *,
+        equals: object = MISSING,
+        not_equals: object = MISSING,
+        in_: object = MISSING,
+        is_true: object = MISSING,
+        is_false: object = MISSING,
+    ) -> Branch:
+        """Start a conditional edge: ``a.when("decision", equals="go") >> b``."""
+        operators = {
+            name: value
+            for name, value in (
+                ("equals", equals),
+                ("not_equals", not_equals),
+                ("in_", in_),
+                ("is_true", is_true),
+                ("is_false", is_false),
+            )
+            if value is not MISSING
+        }
+        return Branch(self, ConditionDef(output, operators))
+
+    def __rshift__(self, other: object) -> Any:
+        for target in _nodes(other):
+            _depend(self, target, None)
+        return other
+
+    def __rrshift__(self, other: object) -> Any:
+        for source in _nodes(other):
+            _depend(source, self, None)
+        return self
+
+    def __lshift__(self, other: object) -> Any:
+        if isinstance(other, Branch):
+            other >> self
+            return other
+        for source in _nodes(other):
+            _depend(source, self, None)
+        return other
+
+    def __rlshift__(self, other: object) -> Any:
+        for target in _nodes(other):
+            _depend(self, target, None)
+        return self
+
+
+class Branch:
+    """A task node plus a condition on one of its outputs."""
+
+    def __init__(self, node: TaskNode, condition: ConditionDef) -> None:
+        self.node = node
+        self.condition = condition
+
+    def __rshift__(self, other: object) -> Any:
+        for target in _nodes(other):
+            _depend(self.node, target, self.condition)
+        return other
+
+
+class Job:
+    """A job. Create it with ``@job`` and turn it into a spec with ``ajs.build``."""
+
+    def __init__(
+        self,
+        fn: Callable[[], object],
+        *,
+        name: str,
+        description: object = "",
+        input_schema: object = None,
+        schedule: object = None,
+    ) -> None:
+        self.fn = fn
+        self.name = name
+        self.description = description
+        self.input_schema = input_schema
+        self.schedule = schedule
+
+    def __repr__(self) -> str:
+        return f"Job({self.name!r})"
+
+    def __call__(self) -> None:
+        raise SpecError([f"job {self.name!r} is not called directly; use ajs.build(module)"])
+
+
+def _task_decorator(
+    fn: TaskFunction | None, kind: object, settings: dict[str, object]
+) -> Task | Callable[[TaskFunction], Task]:
+    def wrap(f: TaskFunction) -> Task:
+        task_id = settings.pop("id", None)
+        return Task(
+            f,
+            task_id=str(task_id) if task_id is not None else f.__name__,
+            kind=kind,
+            **settings,
+        )
+
+    if fn is not None:
+        return wrap(fn)
+    return wrap
+
+
+@overload
+def task(fn: TaskFunction, /) -> Task: ...
+@overload
+def task(
+    *,
+    id: str | None = None,
+    kind: Kind = "python",
+    retries: int | RetryPolicy | None = None,
+    start_to_close: DurationLike | None = None,
+    heartbeat: DurationLike | None = None,
+    idempotency: IdempotencyMode | None = None,
+    idempotency_key: str | None = None,
+    outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
+    config: Mapping[str, object] | None = None,
+) -> Callable[[TaskFunction], Task]: ...
+def task(
+    fn: TaskFunction | None = None,
+    /,
+    *,
+    id: str | None = None,
+    kind: Kind = "python",
+    retries: int | RetryPolicy | None = None,
+    start_to_close: DurationLike | None = None,
+    heartbeat: DurationLike | None = None,
+    idempotency: IdempotencyMode | None = None,
+    idempotency_key: str | None = None,
+    outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
+    config: Mapping[str, object] | None = None,
+) -> Task | Callable[[TaskFunction], Task]:
+    """Declare a task. Use as ``@task`` or ``@task(retries=3, ...)``.
+
+    ``retries`` is the number of retries after the first attempt, or a full
+    :class:`RetryPolicy`. ``idempotency`` says whether running the task twice
+    is safe: ``"idempotent"`` (the default except for tool tasks),
+    ``"not_idempotent"`` (never retried) or ``"keyed"`` with an
+    ``idempotency_key`` template such as ``"{run_id}-{task_id}"``.
+    """
+    return _task_decorator(
+        fn,
+        kind,
+        {
+            "id": id,
+            "retries": retries,
+            "start_to_close": start_to_close,
+            "heartbeat": heartbeat,
+            "idempotency": idempotency,
+            "idempotency_key": idempotency_key,
+            "outputs": outputs,
+            "config": config,
+        },
+    )
+
+
+def llm_task(
+    *,
+    id: str | None = None,
+    model: str | None = None,
+    retries: int | RetryPolicy | None = None,
+    start_to_close: DurationLike | None = None,
+    heartbeat: DurationLike | None = None,
+    idempotency: IdempotencyMode | None = None,
+    idempotency_key: str | None = None,
+    outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
+    config: Mapping[str, object] | None = None,
+) -> Callable[[TaskFunction], Task]:
+    """Declare a language model task. ``model`` is stored in the task config."""
+    merged: dict[str, object] = dict(config or {})
+    if model is not None:
+        merged["model"] = model
+    return task(
+        id=id,
+        kind="llm",
+        retries=retries,
+        start_to_close=start_to_close,
+        heartbeat=heartbeat,
+        idempotency=idempotency,
+        idempotency_key=idempotency_key,
+        outputs=outputs,
+        config=merged or None,
+    )
+
+
+def tool_task(
+    *,
+    idempotency: IdempotencyMode,
+    id: str | None = None,
+    tool: str | None = None,
+    retries: int | RetryPolicy | None = None,
+    start_to_close: DurationLike | None = None,
+    heartbeat: DurationLike | None = None,
+    idempotency_key: str | None = None,
+    outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
+    config: Mapping[str, object] | None = None,
+) -> Callable[[TaskFunction], Task]:
+    """Declare a tool task. Tools have side effects, so idempotency is required."""
+    merged: dict[str, object] = dict(config or {})
+    if tool is not None:
+        merged["tool"] = tool
+    return task(
+        id=id,
+        kind="tool",
+        retries=retries,
+        start_to_close=start_to_close,
+        heartbeat=heartbeat,
+        idempotency=idempotency,
+        idempotency_key=idempotency_key,
+        outputs=outputs,
+        config=merged or None,
+    )
+
+
+def approval(task_id: str, *, message: str, wait: DurationLike | None = None) -> Task:
+    """Declare a human approval step.
+
+    The run waits up to ``wait`` for a decision. The task's outputs are
+    ``approved`` (boolean) and ``comment`` (string); branch on them with
+    ``node.when("approved", is_true=True)``. Arguments passed to it in the
+    job body are shown to the approver.
+    """
+    return Task(
+        None,
+        task_id=task_id,
+        kind="approval",
+        approval_wait=wait,
+        config={"message": message},
+    )
+
+
+@overload
+def job(fn: Callable[[], object], /) -> Job: ...
+@overload
+def job(
+    *,
+    name: str | None = None,
+    description: str = "",
+    input_schema: Mapping[str, object] | None = None,
+    schedule: Schedule | str | None = None,
+) -> Callable[[Callable[[], object]], Job]: ...
+def job(
+    fn: Callable[[], object] | None = None,
+    /,
+    *,
+    name: str | None = None,
+    description: str = "",
+    input_schema: Mapping[str, object] | None = None,
+    schedule: Schedule | str | None = None,
+) -> Job | Callable[[Callable[[], object]], Job]:
+    """Declare a job. The decorated function's body declares its tasks."""
+
+    def wrap(f: Callable[[], object]) -> Job:
+        return Job(
+            f,
+            name=name if name is not None else f.__name__,
+            description=description,
+            input_schema=input_schema,
+            schedule=Schedule(schedule) if isinstance(schedule, str) else schedule,
+        )
+
+    if fn is not None:
+        return wrap(fn)
+    return wrap

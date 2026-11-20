@@ -1,0 +1,136 @@
+{
+  "description": "Fetch a page, summarise it and publish the summary.",
+  "edges": [
+    {
+      "from": "fetch",
+      "to": "summarize"
+    },
+    {
+      "from": "summarize",
+      "to": "publish"
+    }
+  ],
+  "inputSchema": {
+    "properties": {
+      "url": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ],
+    "type": "object"
+  },
+  "name": "linear",
+  "schedule": {
+    "cron": "0 6 * * MON-FRI",
+    "timezone": "Europe/Lisbon"
+  },
+  "spec_format": 1,
+  "tasks": [
+    {
+      "config": null,
+      "function": "linear:fetch",
+      "id": "fetch",
+      "idempotency": {
+        "key": "",
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "url": {
+          "jobInput": {
+            "field": "url"
+          }
+        }
+      },
+      "kind": 1,
+      "outputs": [
+        {
+          "name": "text",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "retry": {
+        "backoffCoefficient": 0,
+        "maximumAttempts": 4,
+        "nonRetryableErrors": []
+      },
+      "timeouts": {
+        "heartbeat": "30s",
+        "startToClose": "300s"
+      }
+    },
+    {
+      "config": {
+        "tool": "blog.publish"
+      },
+      "function": "linear:publish",
+      "id": "publish",
+      "idempotency": {
+        "key": "{run_id}-{task_id}",
+        "mode": "IDEMPOTENCY_MODE_KEYED"
+      },
+      "inputs": {
+        "channel": {
+          "literal": "example-channel"
+        },
+        "summary": {
+          "taskOutput": {
+            "output": "summary",
+            "task": "summarize"
+          }
+        }
+      },
+      "kind": 3,
+      "timeouts": {
+        "startToClose": "60s"
+      }
+    },
+    {
+      "config": {
+        "model": "stub-model"
+      },
+      "function": "linear:summarize",
+      "id": "summarize",
+      "idempotency": {
+        "key": "",
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "style": {
+          "literal": "short"
+        },
+        "text": {
+          "taskOutput": {
+            "output": "text",
+            "task": "fetch"
+          }
+        }
+      },
+      "kind": 2,
+      "outputs": [
+        {
+          "name": "summary",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "retry": {
+        "backoffCoefficient": 2.0,
+        "initial_interval": "1.5s",
+        "maximumAttempts": 5,
+        "maximumInterval": "60s",
+        "nonRetryableErrors": [
+          "ModelRefusal"
+        ]
+      },
+      "timeouts": {
+        "startToClose": "120s"
+      }
+    }
+  ],
+  "version": "sha256:51f3234dfdeb185e4dfcd201c3b1ac64274c68c3ec12fd4427ca97a233ba3849"
+}

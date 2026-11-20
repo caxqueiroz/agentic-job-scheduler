@@ -1,0 +1,131 @@
+{
+  "edges": [
+    {
+      "condition": {
+        "op": "CONDITION_OP_IN",
+        "output": "category",
+        "value": [
+          "question",
+          "other"
+        ]
+      },
+      "from": "classify",
+      "to": "answer"
+    },
+    {
+      "condition": {
+        "op": "CONDITION_OP_EQUALS",
+        "output": "category",
+        "value": "bug"
+      },
+      "from": "classify",
+      "to": "open_issue"
+    },
+    {
+      "condition": {
+        "op": "CONDITION_OP_IS_TRUE",
+        "output": "urgent"
+      },
+      "from": "classify",
+      "to": "page_on_call"
+    }
+  ],
+  "inputSchema": {
+    "properties": {
+      "ticket": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "conditional",
+  "specFormat": 1,
+  "tasks": [
+    {
+      "function": "conditional:answer",
+      "id": "answer",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "ticket": {
+          "jobInput": {
+            "field": "ticket"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON"
+    },
+    {
+      "config": {
+        "model": "stub-model"
+      },
+      "function": "conditional:classify",
+      "id": "classify",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "ticket": {
+          "jobInput": {
+            "field": "ticket"
+          }
+        }
+      },
+      "kind": "TASK_KIND_LLM",
+      "outputs": [
+        {
+          "name": "category",
+          "schema": {
+            "enum": [
+              "bug",
+              "question",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        {
+          "name": "urgent",
+          "schema": {
+            "type": "boolean"
+          }
+        }
+      ]
+    },
+    {
+      "function": "conditional:open_issue",
+      "id": "open_issue",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "ticket": {
+          "jobInput": {
+            "field": "ticket"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON"
+    },
+    {
+      "function": "conditional:page_on_call",
+      "id": "page_on_call",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_NOT_IDEMPOTENT"
+      },
+      "inputs": {
+        "ticket": {
+          "jobInput": {
+            "field": "ticket"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "retry": {
+        "maximumAttempts": 1
+      }
+    }
+  ],
+  "version": "sha256:553ed954065ff77a329547bd799e6d9fea6182e0063b132114552ce09114985b"
+}

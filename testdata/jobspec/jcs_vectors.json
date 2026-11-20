@@ -1,0 +1,39 @@
+[
+  {"name": "zero", "input": 0, "canonical": "0"},
+  {"name": "negative zero", "input": -0.0, "canonical": "0"},
+  {"name": "integral float", "input": 1.0, "canonical": "1"},
+  {"name": "fraction", "input": 0.1, "canonical": "0.1"},
+  {"name": "negative fraction", "input": -1.5, "canonical": "-1.5"},
+  {"name": "trailing zeros", "input": 4.50, "canonical": "4.5"},
+  {"name": "1e20 in full", "input": 1e20, "canonical": "100000000000000000000"},
+  {"name": "1e21 as exponent", "input": 1e21, "canonical": "1e+21"},
+  {"name": "1.23e20 in full", "input": 123e18, "canonical": "123000000000000000000"},
+  {"name": "1e-6 in full", "input": 1e-6, "canonical": "0.000001"},
+  {"name": "1e-7 as exponent", "input": 1e-7, "canonical": "1e-7"},
+  {"name": "small with digits", "input": 1.5e-7, "canonical": "1.5e-7"},
+  {"name": "small in full", "input": 0.000001234, "canonical": "0.000001234"},
+  {"name": "smallest subnormal", "input": 5e-324, "canonical": "5e-324"},
+  {"name": "largest double", "input": 1.7976931348623157e308, "canonical": "1.7976931348623157e+308"},
+  {"name": "2**53", "input": 9007199254740992, "canonical": "9007199254740992"},
+  {"name": "negative 2**53", "input": -9007199254740992, "canonical": "-9007199254740992"},
+  {"name": "shortest round trip", "input": 333333333.33333329, "canonical": "333333333.3333333"},
+  {"name": "rfc 8785 numbers", "input": [333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001], "canonical": "[333333333.3333333,1e+30,4.5,0.002,1e-27]"},
+  {"name": "literals", "input": [null, true, false], "canonical": "[null,true,false]"},
+  {"name": "empty containers", "input": {"a": [], "b": {}}, "canonical": "{\"a\":[],\"b\":{}}"},
+  {"name": "escapes", "input": "\u0000\u001f\b\f\n\r\t\"\\/", "canonical": "\"\\u0000\\u001f\\b\\f\\n\\r\\t\\\"\\\\/\""},
+  {"name": "non-ascii as utf-8", "input": "\u20ac\u00f6\u2028\u2029\u007f\ud83d\ude00", "canonical": "\"\u20ac\u00f6\u2028\u2029\u007f\ud83d\ude00\""},
+  {"name": "nested key order", "input": {"b": [1, {"z": true, "a": null}], "a": "x"}, "canonical": "{\"a\":\"x\",\"b\":[1,{\"a\":null,\"z\":true}]}"},
+  {
+    "name": "rfc 8785 key order by utf-16 code units",
+    "input": {
+      "\u20ac": "Euro Sign",
+      "\r": "Carriage Return",
+      "\ufb33": "Hebrew Letter Dalet With Dagesh",
+      "1": "One",
+      "\ud83d\ude00": "Emoji: Grinning Face",
+      "\u0080": "Control",
+      "\u00f6": "Latin Small Letter O With Diaeresis"
+    },
+    "canonical": "{\"\\r\":\"Carriage Return\",\"1\":\"One\",\"\u0080\":\"Control\",\"\u00f6\":\"Latin Small Letter O With Diaeresis\",\"\u20ac\":\"Euro Sign\",\"\ud83d\ude00\":\"Emoji: Grinning Face\",\"\ufb33\":\"Hebrew Letter Dalet With Dagesh\"}"
+  }
+]

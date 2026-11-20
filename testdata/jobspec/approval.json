@@ -1,0 +1,142 @@
+{
+  "description": "Draft a post, wait for approval, then publish or tell the author why not.",
+  "edges": [
+    {
+      "condition": {
+        "op": "CONDITION_OP_IS_FALSE",
+        "output": "approved"
+      },
+      "from": "review",
+      "to": "notify_author"
+    },
+    {
+      "condition": {
+        "op": "CONDITION_OP_IS_TRUE",
+        "output": "approved"
+      },
+      "from": "review",
+      "to": "publish"
+    },
+    {
+      "from": "write_draft",
+      "to": "publish"
+    },
+    {
+      "from": "write_draft",
+      "to": "review"
+    }
+  ],
+  "inputSchema": {
+    "properties": {
+      "topic": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "approval",
+  "specFormat": 1,
+  "tasks": [
+    {
+      "function": "approval:notify_author",
+      "id": "notify_author",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_NOT_IDEMPOTENT"
+      },
+      "inputs": {
+        "comment": {
+          "taskOutput": {
+            "output": "comment",
+            "task": "review"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "retry": {
+        "maximumAttempts": 1
+      }
+    },
+    {
+      "config": {
+        "tool": "blog.publish"
+      },
+      "function": "approval:publish",
+      "id": "publish",
+      "idempotency": {
+        "key": "{run_id}-{task_id}",
+        "mode": "IDEMPOTENCY_MODE_KEYED"
+      },
+      "inputs": {
+        "draft": {
+          "taskOutput": {
+            "output": "draft",
+            "task": "write_draft"
+          }
+        }
+      },
+      "kind": "TASK_KIND_TOOL"
+    },
+    {
+      "config": {
+        "message": "Publish this draft?"
+      },
+      "id": "review",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "draft": {
+          "taskOutput": {
+            "output": "draft",
+            "task": "write_draft"
+          }
+        }
+      },
+      "kind": "TASK_KIND_APPROVAL",
+      "outputs": [
+        {
+          "name": "approved",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
+          "name": "comment",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "timeouts": {
+        "approvalWait": "172800s"
+      }
+    },
+    {
+      "config": {
+        "model": "stub-model"
+      },
+      "function": "approval:write_draft",
+      "id": "write_draft",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "topic": {
+          "jobInput": {
+            "field": "topic"
+          }
+        }
+      },
+      "kind": "TASK_KIND_LLM",
+      "outputs": [
+        {
+          "name": "draft",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "version": "sha256:646ce3f80c8b4fe24d6116000c0b96a12b80b2d0a53fd9688935dd6b08ae83a0"
+}

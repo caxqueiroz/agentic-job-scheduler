@@ -1,0 +1,193 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/struct.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// JobSpec is what a job compiles to. The Python SDK writes it as proto3 JSON
+// (`ajs.build`); the API stores it as an immutable job version and the
+// orchestrator executes it.
+//
+// Execution semantics (implemented by the orchestrator):
+//   - A task is ready when every incoming edge is satisfied: its source task
+//     succeeded and, for a conditional edge, the condition holds.
+//   - When a conditional edge's condition is false, its target is skipped and
+//     the skip spreads to every task downstream of it.
+//   - A fan-out task runs once per item of its list. A downstream binding to
+//     one of its outputs receives a list of the per-item values, ordered by
+//     item index. An empty list runs the task zero times; dependents still run
+//     and receive an empty list.
+message JobSpec {
+  // Version of this format. The current format is 1.
+  uint32 spec_format = 1;
+  // Job name, unique within a namespace.
+  string name = 2;
+  // Human-readable description.
+  string description = 3;
+  // JSON Schema (type object) of the run input.
+  google.protobuf.Struct input_schema = 4;
+  // Cron schedule. Unset means the job only runs when triggered.
+  Schedule schedule = 5;
+  // Tasks, sorted by id.
+  repeated TaskSpec tasks = 6;
+  // Dependencies, sorted by (from, to, condition).
+  repeated Edge edges = 7;
+  // Content hash: "sha256:" + hex of the SHA-256 of the RFC 8785 canonical
+  // JSON of this spec in proto3 JSON form, with version cleared and default
+  // values omitted.
+  string version = 8;
+}
+
+// Schedule runs a job on a cron expression.
+message Schedule {
+  // Five-field cron expression (minute hour day-of-month month day-of-week).
+  string cron = 1;
+  // IANA time zone the cron expression is evaluated in, e.g. "UTC".
+  string timezone = 2;
+}
+
+// TaskKind says how a task runs.
+enum TaskKind {
+  TASK_KIND_UNSPECIFIED = 0;
+  // A Python function run as an activity.
+  TASK_KIND_PYTHON = 1;
+  // A language model call.
+  TASK_KIND_LLM = 2;
+  // A tool call.
+  TASK_KIND_TOOL = 3;
+  // A human approval: the run waits for a signal.
+  TASK_KIND_APPROVAL = 4;
+}
+
+// TaskSpec is one node of the job graph.
+message TaskSpec {
+  // Task id, unique in the job: ^[a-z][a-z0-9_]{0,62}$.
+  string id = 1;
+  TaskKind kind = 2;
+  // Python function implementing the task, as "module:qualname".
+  string function = 3;
+  // Where each function argument comes from, by parameter name.
+  map<string, InputBinding> inputs = 4;
+  // Set when the task runs once per item of a list.
+  FanOut fan_out = 5;
+  RetryPolicy retry = 6;
+  Timeouts timeouts = 7;
+  Idempotency idempotency = 8;
+  // Declared outputs, sorted by name.
+  repeated TaskOutput outputs = 9;
+  // Kind-specific settings (for example an approval message or a model name).
+  google.protobuf.Struct config = 10;
+}
+
+// InputBinding is the source of one task argument.
+message InputBinding {
+  oneof source {
+    // A top-level field of the run input.
+    JobInputRef job_input = 1;
+    // A constant JSON value.
+    google.protobuf.Value literal = 2;
+    // A declared output of an upstream task. Implies an edge from that task.
+    TaskOutputRef task_output = 3;
+    // The current item of this task's fan-out.
+    FanOutItem item = 4;
+  }
+}
+
+// JobInputRef names a top-level property of the job's input schema.
+message JobInputRef {
+  string field = 1;
+}
+
+// TaskOutputRef names one output of a task.
+message TaskOutputRef {
+  string task = 1;
+  string output = 2;
+}
+
+// FanOutItem stands for the current item of a fan-out.
+message FanOutItem {}
+
+// FanOut runs a task once per item of a list.
+message FanOut {
+  // The list: a job input, a task output (implies an edge) or a literal list.
+  InputBinding items = 1;
+  // Parameter that receives each item.
+  string item_input = 2;
+  // Maximum items running at once. Zero means no limit.
+  uint32 max_parallel = 3;
+}
+
+// RetryPolicy mirrors Temporal's activity retry policy.
+message RetryPolicy {
+  // Maximum attempts including the first. Zero means unlimited.
+  uint32 maximum_attempts = 1;
+  google.protobuf.Duration initial_interval = 2;
+  double backoff_coefficient = 3;
+  google.protobuf.Duration maximum_interval = 4;
+  // Error types that are never retried, sorted.
+  repeated string non_retryable_errors = 5;
+}
+
+// Timeouts of one task attempt.
+message Timeouts {
+  google.protobuf.Duration start_to_close = 1;
+  google.protobuf.Duration heartbeat = 2;
+  // How long an approval task waits for a decision.
+  google.protobuf.Duration approval_wait = 3;
+}
+
+// IdempotencyMode says whether a task may run more than once.
+enum IdempotencyMode {
+  IDEMPOTENCY_MODE_UNSPECIFIED = 0;
+  // Running the task again has no extra effect.
+  IDEMPOTENCY_MODE_IDEMPOTENT = 1;
+  // The task has side effects: it is never retried.
+  IDEMPOTENCY_MODE_NOT_IDEMPOTENT = 2;
+  // The task passes an idempotency key to the systems it calls.
+  IDEMPOTENCY_MODE_KEYED = 3;
+}
+
+// Idempotency of a task. Tasks are at-least-once; this makes it explicit.
+message Idempotency {
+  IdempotencyMode mode = 1;
+  // Key template for KEYED, using {run_id}, {task_id}, {item_index} and
+  // {input.<name>}.
+  string key = 2;
+}
+
+// TaskOutput is a named output of a task.
+message TaskOutput {
+  string name = 1;
+  // JSON Schema of the value.
+  google.protobuf.Struct schema = 2;
+}
+
+// Edge makes `to` depend on `from`.
+message Edge {
+  string from = 1;
+  string to = 2;
+  // When set, `to` runs only if the condition on `from`'s output holds.
+  Condition condition = 3;
+}
+
+// ConditionOp compares a task output with a value.
+enum ConditionOp {
+  CONDITION_OP_UNSPECIFIED = 0;
+  CONDITION_OP_EQUALS = 1;
+  CONDITION_OP_NOT_EQUALS = 2;
+  // The output is one of the values in a list.
+  CONDITION_OP_IN = 3;
+  CONDITION_OP_IS_TRUE = 4;
+  CONDITION_OP_IS_FALSE = 5;
+}
+
+// Condition on an output of an edge's source task.
+message Condition {
+  string output = 1;
+  ConditionOp op = 2;
+  // Operand: a scalar for EQUALS and NOT_EQUALS, a list for IN, unset otherwise.
+  google.protobuf.Value value = 3;
+}

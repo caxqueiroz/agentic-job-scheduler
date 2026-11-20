@@ -1,0 +1,156 @@
+{
+  "edges": [
+    {
+      "from": "list_docs",
+      "to": "summarize"
+    },
+    {
+      "from": "summarize",
+      "to": "combine"
+    },
+    {
+      "from": "translate",
+      "to": "combine"
+    }
+  ],
+  "inputSchema": {
+    "properties": {
+      "folder": {
+        "type": "string"
+      }
+    },
+    "type": "object"
+  },
+  "name": "fan-out-in",
+  "specFormat": 1,
+  "tasks": [
+    {
+      "function": "fan_out_in:combine",
+      "id": "combine",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "summaries": {
+          "taskOutput": {
+            "output": "summary",
+            "task": "summarize"
+          }
+        },
+        "titles": {
+          "taskOutput": {
+            "output": "title",
+            "task": "translate"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "outputs": [
+        {
+          "name": "report",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    {
+      "function": "fan_out_in:list_docs",
+      "id": "list_docs",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "folder": {
+          "jobInput": {
+            "field": "folder"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "outputs": [
+        {
+          "name": "docs",
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      ]
+    },
+    {
+      "fanOut": {
+        "itemInput": "doc",
+        "items": {
+          "taskOutput": {
+            "output": "docs",
+            "task": "list_docs"
+          }
+        },
+        "maxParallel": 4
+      },
+      "function": "fan_out_in:summarize",
+      "id": "summarize",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "doc": {
+          "item": {}
+        },
+        "words": {
+          "literal": 50
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "outputs": [
+        {
+          "name": "summary",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "retry": {
+        "maximumAttempts": 3
+      }
+    },
+    {
+      "fanOut": {
+        "itemInput": "language",
+        "items": {
+          "literal": [
+            "en",
+            "pt",
+            "fr"
+          ]
+        }
+      },
+      "function": "fan_out_in:translate",
+      "id": "translate",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "language": {
+          "item": {}
+        },
+        "text": {
+          "literal": "Weekly report"
+        }
+      },
+      "kind": "TASK_KIND_PYTHON",
+      "outputs": [
+        {
+          "name": "title",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  ],
+  "version": "sha256:62cac6d47eda70ecfe237c829b2bbbb256da8bfec95cc9710c0a12e9339224e7"
+}
