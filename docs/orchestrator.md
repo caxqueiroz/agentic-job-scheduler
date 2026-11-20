@@ -64,9 +64,9 @@ application error or an error type listed in the task's
 **Idempotency keys.** The orchestrator expands the key template, the worker
 never does. It replaces `{run_id}`, `{task_id}`, `{item_index}` and
 `{input.<name>}` (strings as they are, other values as canonical JSON). The
-key is the same on every attempt. If a fan-out task's template depends on
-neither `{item_index}` nor the item input, `:<item index>` is appended so
-items never share a key. An unknown placeholder or a missing input fails the
+key is the same on every attempt. If a fan-out task's template has no
+`{item_index}`, `:<item index>` is appended so items never share a key, even
+when two items have the same value. An unknown placeholder or a missing input fails the
 task without running it.
 
 Approval tasks are not supported yet (AJS-07): they fail the run.

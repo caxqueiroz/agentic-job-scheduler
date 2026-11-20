@@ -15,16 +15,15 @@ type KeyParams struct {
 	TaskID string
 	// ItemIndex is the fan-out item, or -1 when the task does not fan out.
 	ItemIndex int
-	// ItemInput is the parameter that receives the fan-out item, if any.
-	ItemInput string
 	Args      map[string]any
 }
 
 // ExpandKey resolves a KEYED task's idempotency key template. It replaces
 // {run_id}, {task_id}, {item_index} and {input.<name>}. The attempt number is
 // never part of the key, so it is the same on every retry. For a fan-out item
-// whose template does not depend on the item, ":<item index>" is appended so
-// items never share a key.
+// whose template has no {item_index}, ":<item index>" is appended: item
+// values need not be unique, so only the index guarantees that items never
+// share a key.
 func ExpandKey(template string, p KeyParams) (string, error) {
 	var b strings.Builder
 	itemDependent := false
@@ -80,7 +79,7 @@ func placeholder(name string, p KeyParams) (value string, itemDependent bool, er
 			return "", false, fmt.Errorf("input %q is not an argument of the task", arg)
 		}
 		s, err := renderKeyValue(v)
-		return s, p.ItemIndex >= 0 && arg == p.ItemInput, err
+		return s, false, err
 	default:
 		return "", false, fmt.Errorf("unknown placeholder {%s}", name)
 	}

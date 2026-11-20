@@ -42,9 +42,12 @@ func TestExpandKey(t *testing.T) {
 		{"{run_id}/{input.user}/{input.amount}", -1, "r1/u-1/12.5", ""},
 		{"{input.tags}|{input.meta}", -1, `["b","a"]|{"a":true,"z":1}`, ""},
 		{"{run_id}-{item_index}", 3, "r1-3", ""},
-		{"{run_id}-{task_id}", 3, "r1-pay:3", ""},    // not item-dependent: index appended
-		{"{run_id}-{input.item}", 2, "r1-x", ""},     // the item input makes it item-dependent
-		{"{run_id}-{input.user}", 2, "r1-u-1:2", ""}, // another input does not
+		{"{run_id}-{task_id}", 3, "r1-pay:3", ""}, // no {item_index}: index appended
+		// Item values need not be unique, so the item input does not replace
+		// the index.
+		{"{run_id}-{input.item}", 2, "r1-x:2", ""},
+		{"{run_id}-{input.user}", 2, "r1-u-1:2", ""},
+		{"{item_index}-{input.item}", 2, "2-x", ""},
 		{"plain", -1, "plain", ""},
 		{"{attempt}", -1, "", "unknown placeholder {attempt}"},
 		{"{input.missing}", -1, "", `input "missing" is not an argument`},
@@ -57,7 +60,7 @@ func TestExpandKey(t *testing.T) {
 			for k, v := range args {
 				a[k] = v
 			}
-			got, err := ExpandKey(tc.template, KeyParams{RunID: "r1", TaskID: "pay", ItemIndex: tc.item, ItemInput: "item", Args: a})
+			got, err := ExpandKey(tc.template, KeyParams{RunID: "r1", TaskID: "pay", ItemIndex: tc.item, Args: a})
 			if tc.err != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.err) {
 					t.Fatalf("err %v, want %q", err, tc.err)
