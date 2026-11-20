@@ -13,7 +13,7 @@ import (
 )
 
 const ackScheduleSync = `-- name: AckScheduleSync :execrows
-UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, synced_at = now()
+UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
 WHERE namespace_id = $2 AND job_id = $3 AND generation = $1
 `
 
@@ -33,7 +33,7 @@ func (q *Queries) AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams
 }
 
 const getSchedule = `-- name: GetSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, synced_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
 `
 
 type GetScheduleParams struct {
@@ -58,7 +58,9 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSc
 		&i.Generation,
 		&i.SyncedGeneration,
 		&i.SyncError,
+		&i.SyncFailedAt,
 		&i.SyncedAt,
+		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -69,7 +71,7 @@ const listRecentScheduleTombstones = `-- name: ListRecentScheduleTombstones :man
 SELECT job_id FROM job_schedules
 WHERE namespace_id = $1 AND deleted AND generation = synced_generation
   AND updated_at >= $2::timestamptz
-ORDER BY updated_at
+ORDER BY tombstone_checked_at NULLS FIRST, updated_at, job_id
 LIMIT $3
 `
 
@@ -79,9 +81,10 @@ type ListRecentScheduleTombstonesParams struct {
 	RowLimit    int32
 }
 
-// Tombstones changed since @since. The reconciler checks that Temporal has
-// no schedule for them, in case a create whose outcome was unknown landed
-// after the delete.
+// Synced tombstones deleted since @since, least recently checked first. The
+// reconciler checks that Temporal has no schedule for them, in case a create
+// whose outcome was unknown landed after the delete, and marks each one
+// checked, so the next pass moves on to the others.
 func (q *Queries) ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listRecentScheduleTombstones, arg.NamespaceID, arg.Since, arg.RowLimit)
 	if err != nil {
@@ -105,7 +108,7 @@ func (q *Queries) ListRecentScheduleTombstones(ctx context.Context, arg ListRece
 const listUnsyncedSchedules = `-- name: ListUnsyncedSchedules :many
 SELECT job_id FROM job_schedules
 WHERE namespace_id = $1 AND generation > synced_generation
-ORDER BY updated_at
+ORDER BY sync_failed_at NULLS FIRST, updated_at, job_id
 LIMIT $2
 `
 
@@ -114,6 +117,8 @@ type ListUnsyncedSchedulesParams struct {
 	RowLimit    int32
 }
 
+// Never tried or least recently failed first, so every unsynced schedule
+// gets its turn however many keep failing.
 func (q *Queries) ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listUnsyncedSchedules, arg.NamespaceID, arg.RowLimit)
 	if err != nil {
@@ -135,7 +140,7 @@ func (q *Queries) ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSch
 }
 
 const lockSchedule = `-- name: LockSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, synced_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2 FOR UPDATE
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2 FOR UPDATE
 `
 
 type LockScheduleParams struct {
@@ -162,11 +167,29 @@ func (q *Queries) LockSchedule(ctx context.Context, arg LockScheduleParams) (Job
 		&i.Generation,
 		&i.SyncedGeneration,
 		&i.SyncError,
+		&i.SyncFailedAt,
 		&i.SyncedAt,
+		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const markScheduleTombstoneChecked = `-- name: MarkScheduleTombstoneChecked :exec
+UPDATE job_schedules SET tombstone_checked_at = now()
+WHERE namespace_id = $1 AND job_id = $2 AND deleted
+`
+
+type MarkScheduleTombstoneCheckedParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+}
+
+// Leaves updated_at alone: the check window counts from the delete.
+func (q *Queries) MarkScheduleTombstoneChecked(ctx context.Context, arg MarkScheduleTombstoneCheckedParams) error {
+	_, err := q.db.Exec(ctx, markScheduleTombstoneChecked, arg.NamespaceID, arg.JobID)
+	return err
 }
 
 const putScheduleWanted = `-- name: PutScheduleWanted :one
@@ -180,7 +203,7 @@ ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()
-RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, synced_at, created_at, updated_at
+RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at
 `
 
 type PutScheduleWantedParams struct {
@@ -220,7 +243,9 @@ func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedPa
 		&i.Generation,
 		&i.SyncedGeneration,
 		&i.SyncError,
+		&i.SyncFailedAt,
 		&i.SyncedAt,
+		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -228,7 +253,7 @@ func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedPa
 }
 
 const recordScheduleSyncError = `-- name: RecordScheduleSyncError :exec
-UPDATE job_schedules SET sync_error = $1::text
+UPDATE job_schedules SET sync_error = $1::text, sync_failed_at = now()
 WHERE namespace_id = $2 AND job_id = $3
 `
 
@@ -247,7 +272,7 @@ const setSchedulePaused = `-- name: SetSchedulePaused :one
 UPDATE job_schedules SET
     paused = $1, pause_note = $2, generation = generation + 1, updated_at = now()
 WHERE namespace_id = $3 AND job_id = $4 AND NOT deleted
-RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, synced_at, created_at, updated_at
+RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at
 `
 
 type SetSchedulePausedParams struct {
@@ -279,7 +304,9 @@ func (q *Queries) SetSchedulePaused(ctx context.Context, arg SetSchedulePausedPa
 		&i.Generation,
 		&i.SyncedGeneration,
 		&i.SyncError,
+		&i.SyncFailedAt,
 		&i.SyncedAt,
+		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -287,7 +314,8 @@ func (q *Queries) SetSchedulePaused(ctx context.Context, arg SetSchedulePausedPa
 }
 
 const tombstoneSchedule = `-- name: TombstoneSchedule :execrows
-UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now()
+UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now(),
+    tombstone_checked_at = NULL
 WHERE namespace_id = $1 AND job_id = $2 AND NOT deleted
 `
 
@@ -306,7 +334,7 @@ func (q *Queries) TombstoneSchedule(ctx context.Context, arg TombstoneSchedulePa
 }
 
 const tryLockSchedule = `-- name: TryLockSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, synced_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
 FOR UPDATE SKIP LOCKED
 `
 
@@ -333,7 +361,9 @@ func (q *Queries) TryLockSchedule(ctx context.Context, arg TryLockScheduleParams
 		&i.Generation,
 		&i.SyncedGeneration,
 		&i.SyncError,
+		&i.SyncFailedAt,
 		&i.SyncedAt,
+		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)

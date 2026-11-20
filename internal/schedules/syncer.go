@@ -151,10 +151,14 @@ func wantedFrom(row db.JobSchedule) Wanted {
 }
 
 // checkTombstone removes a schedule Temporal still has for a deleted row:
-// a create whose outcome was unknown may have landed after the delete.
+// a create whose outcome was unknown may have landed after the delete. The
+// row is marked checked even when Temporal fails, so one failing tombstone
+// never holds back the others; it comes round again in a later pass.
 func (s *Syncer) checkTombstone(ctx context.Context, nsID, jobID uuid.UUID) error {
-	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		row, err := db.New(tx).TryLockSchedule(ctx, db.TryLockScheduleParams{NamespaceID: nsID, JobID: jobID})
+	var checkErr error
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		row, err := q.TryLockSchedule(ctx, db.TryLockScheduleParams{NamespaceID: nsID, JobID: jobID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -164,17 +168,26 @@ func (s *Syncer) checkTombstone(ctx context.Context, nsID, jobID uuid.UUID) erro
 		if !row.Deleted || row.Generation != row.SyncedGeneration {
 			return nil
 		}
+		if err := q.MarkScheduleTombstoneChecked(ctx, db.MarkScheduleTombstoneCheckedParams{NamespaceID: nsID, JobID: jobID}); err != nil {
+			return fmt.Errorf("mark tombstone checked: %w", err)
+		}
 		tctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 		defer cancel()
 		exists, err := s.sched.Exists(tctx, row.TemporalScheduleID)
 		if err != nil || !exists {
-			return err
+			checkErr = err
+			return nil
 		}
 		s.logger.WarnContext(ctx, "removing a schedule that was deleted", "namespace_id", nsID.String(),
 			"job_id", jobID.String(), "schedule_id", row.TemporalScheduleID)
 		s.count(ctx, "deleted_again")
-		return s.sched.Delete(tctx, row.TemporalScheduleID)
+		checkErr = s.sched.Delete(tctx, row.TemporalScheduleID)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	return checkErr
 }
 
 // ReconcileOnce syncs every unsynced schedule once, skipping jobs another

@@ -141,6 +141,9 @@ down, the deploy or pause still succeeds and the schedule shows
 `sync_pending`; the reconciler (`AJS_RECONCILE_INTERVAL`) applies it later.
 For an hour after a delete, the reconciler also checks that Temporal has no
 schedule for the job, in case a create whose outcome was unknown landed late.
+Each pass handles up to 100 schedules per namespace; unsynced schedules that
+keep failing and tombstones checked most recently go last, so every one gets
+its turn.
 
 ## Webhooks
 

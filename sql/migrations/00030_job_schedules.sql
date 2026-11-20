@@ -19,7 +19,14 @@ CREATE TABLE job_schedules (
     generation           bigint      NOT NULL DEFAULT 1 CHECK (generation > 0),
     synced_generation    bigint      NOT NULL DEFAULT 0 CHECK (synced_generation >= 0),
     sync_error           text,
+    -- Last failed sync. The reconciler retries the least recently failed
+    -- first, so failing schedules never hold back the others.
+    sync_failed_at       timestamptz,
     synced_at            timestamptz,
+    -- Last time the reconciler checked that Temporal has no schedule for this
+    -- tombstone. Checks go to the least recently checked first, so every
+    -- tombstone is checked in turn however many there are.
+    tombstone_checked_at timestamptz,
     created_at           timestamptz NOT NULL DEFAULT now(),
     updated_at           timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (namespace_id, job_id),
@@ -28,9 +35,9 @@ CREATE TABLE job_schedules (
         REFERENCES job_versions (namespace_id, job_id, id) ON DELETE RESTRICT
 );
 
-CREATE INDEX job_schedules_unsynced_idx ON job_schedules (namespace_id, updated_at)
+CREATE INDEX job_schedules_unsynced_idx ON job_schedules (namespace_id, sync_failed_at NULLS FIRST, updated_at)
     WHERE generation > synced_generation;
-CREATE INDEX job_schedules_tombstones_idx ON job_schedules (namespace_id, updated_at)
+CREATE INDEX job_schedules_tombstones_idx ON job_schedules (namespace_id, tombstone_checked_at NULLS FIRST, updated_at)
     WHERE deleted;
 
 -- +goose Down

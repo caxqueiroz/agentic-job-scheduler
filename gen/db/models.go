@@ -45,7 +45,9 @@ type JobSchedule struct {
 	Generation         int64
 	SyncedGeneration   int64
 	SyncError          pgtype.Text
+	SyncFailedAt       pgtype.Timestamptz
 	SyncedAt           pgtype.Timestamptz
+	TombstoneCheckedAt pgtype.Timestamptz
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
 }

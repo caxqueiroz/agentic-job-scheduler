@@ -48,13 +48,16 @@ type Querier interface {
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
-	// Tombstones changed since @since. The reconciler checks that Temporal has
-	// no schedule for them, in case a create whose outcome was unknown landed
-	// after the delete.
+	// Synced tombstones deleted since @since, least recently checked first. The
+	// reconciler checks that Temporal has no schedule for them, in case a create
+	// whose outcome was unknown landed after the delete, and marks each one
+	// checked, so the next pass moves on to the others.
 	ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
+	// Never tried or least recently failed first, so every unsynced schedule
+	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
 	// Serialises concurrent deploys of one job inside a transaction.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
@@ -69,6 +72,8 @@ type Querier interface {
 	// Records the Temporal run ID and moves pending to running. Any other
 	// status (cancelling or terminal) is left as it is.
 	MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) (string, error)
+	// Leaves updated_at alone: the check window counts from the delete.
+	MarkScheduleTombstoneChecked(ctx context.Context, arg MarkScheduleTombstoneCheckedParams) error
 	// Writes the run's terminal status. A run that is already terminal keeps
 	// its status, so a repeated write never changes the outcome.
 	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (int64, error)

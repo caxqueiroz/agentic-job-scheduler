@@ -15,7 +15,8 @@ RETURNING *;
 
 -- name: TombstoneSchedule :execrows
 -- Deploy of a version without a schedule.
-UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now()
+UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now(),
+    tombstone_checked_at = NULL
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND NOT deleted;
 
 -- name: SetSchedulePaused :one
@@ -39,25 +40,33 @@ FOR UPDATE SKIP LOCKED;
 
 -- name: AckScheduleSync :execrows
 -- Marks a generation applied, only if the row still has that generation.
-UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, synced_at = now()
+UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND generation = @generation;
 
 -- name: RecordScheduleSyncError :exec
-UPDATE job_schedules SET sync_error = @sync_error::text
+UPDATE job_schedules SET sync_error = @sync_error::text, sync_failed_at = now()
 WHERE namespace_id = @namespace_id AND job_id = @job_id;
 
 -- name: ListUnsyncedSchedules :many
+-- Never tried or least recently failed first, so every unsynced schedule
+-- gets its turn however many keep failing.
 SELECT job_id FROM job_schedules
 WHERE namespace_id = @namespace_id AND generation > synced_generation
-ORDER BY updated_at
+ORDER BY sync_failed_at NULLS FIRST, updated_at, job_id
 LIMIT @row_limit;
 
 -- name: ListRecentScheduleTombstones :many
--- Tombstones changed since @since. The reconciler checks that Temporal has
--- no schedule for them, in case a create whose outcome was unknown landed
--- after the delete.
+-- Synced tombstones deleted since @since, least recently checked first. The
+-- reconciler checks that Temporal has no schedule for them, in case a create
+-- whose outcome was unknown landed after the delete, and marks each one
+-- checked, so the next pass moves on to the others.
 SELECT job_id FROM job_schedules
 WHERE namespace_id = @namespace_id AND deleted AND generation = synced_generation
   AND updated_at >= @since::timestamptz
-ORDER BY updated_at
+ORDER BY tombstone_checked_at NULLS FIRST, updated_at, job_id
 LIMIT @row_limit;
+
+-- name: MarkScheduleTombstoneChecked :exec
+-- Leaves updated_at alone: the check window counts from the delete.
+UPDATE job_schedules SET tombstone_checked_at = now()
+WHERE namespace_id = @namespace_id AND job_id = @job_id AND deleted;

@@ -26,7 +26,8 @@ type fakeScheduler struct {
 	schedules map[string]Wanted
 	calls     []string
 	applyErr  error
-	block     chan struct{} // when set, Apply waits for it to close
+	failIDs   map[string]bool // Apply and Exists of these schedules fail
+	block     chan struct{}   // when set, Apply waits for it to close
 	entered   chan struct{} // receives when a blocked Apply starts
 }
 
@@ -52,6 +53,9 @@ func (f *fakeScheduler) Apply(ctx context.Context, w Wanted) error {
 	if f.applyErr != nil {
 		return f.applyErr
 	}
+	if f.failIDs[w.ScheduleID] {
+		return errors.New("refused")
+	}
 	f.schedules[w.ScheduleID] = w
 	return nil
 }
@@ -67,6 +71,9 @@ func (f *fakeScheduler) Delete(_ context.Context, id string) error {
 func (f *fakeScheduler) Exists(_ context.Context, id string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failIDs[id] {
+		return false, errors.New("unavailable")
+	}
 	_, ok := f.schedules[id]
 	return ok, nil
 }
@@ -400,5 +407,122 @@ func TestTombstoneAndRevive(t *testing.T) {
 	r := e.row(t)
 	if r.Deleted || !r.Paused || r.Cron != "0 4 * * *" {
 		t.Fatalf("revived row %+v: want not deleted, still paused, new cron", r)
+	}
+}
+
+// addJob adds job name with one version and a schedule; it returns the
+// job's ID and schedule ID.
+func (e *env) addJob(t *testing.T, name string) (uuid.UUID, string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: e.ns, Name: name}); err != nil {
+		t.Fatal(err)
+	}
+	job, err := e.q.GetJobByName(ctx, db.GetJobByNameParams{NamespaceID: e.ns, Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(name))
+	v, err := e.q.InsertJobVersion(ctx, db.InsertJobVersionParams{
+		NamespaceID: e.ns, JobID: job.ID, Version: 1, Spec: []byte(`{}`), CodeRef: "image:1", SpecDigest: sum[:],
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := ScheduleID(e.ns, job.ID)
+	if _, err := e.q.PutScheduleWanted(ctx, db.PutScheduleWantedParams{
+		NamespaceID: e.ns, JobID: job.ID, JobVersionID: v.ID, TemporalScheduleID: id,
+		Cron: "0 2 * * *", Timezone: "UTC", Overlap: OverlapSkip,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return job.ID, id
+}
+
+// With more tombstones than a pass checks, every pass moves on to the ones
+// checked least recently, so all of them are checked within their window.
+func TestTombstoneChecksRotate(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	f := newFakeScheduler()
+	s := NewSyncer(e.pool, f, slog.New(slog.DiscardHandler), Config{BatchSize: 2})
+	var ids []string
+	for i := range 5 {
+		job, id := e.addJob(t, fmt.Sprintf("job-%d", i))
+		if _, err := e.q.TombstoneSchedule(ctx, db.TombstoneScheduleParams{NamespaceID: e.ns, JobID: job}); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Sync(ctx, e.ns, job); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	// Late creates landed for every one of them; the first one's checks fail.
+	f.mu.Lock()
+	for _, id := range ids {
+		f.schedules[id] = Wanted{ScheduleID: id}
+	}
+	f.failIDs = map[string]bool{ids[0]: true}
+	f.mu.Unlock()
+
+	left := func() int {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.schedules)
+	}
+	// Each pass checks 2, least recently checked first: pass 1 the failing
+	// one and job 1, pass 2 jobs 2 and 3, pass 3 job 4 and the failing one.
+	for pass, want := range []int{4, 2, 1} {
+		if _, err := s.ReconcileOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if left() != want {
+			t.Fatalf("after pass %d: %d schedules left, want %d", pass+1, left(), want)
+		}
+	}
+	if _, ok := f.get(ids[0]); !ok {
+		t.Fatal("the failing tombstone was removed")
+	}
+	f.mu.Lock()
+	f.failIDs = nil
+	f.mu.Unlock()
+	// It was just checked, so it comes round again within one rotation
+	// (3 passes of 2 for 5 tombstones).
+	for range 3 {
+		if _, err := s.ReconcileOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left() != 0 {
+		t.Fatalf("%d schedules left a rotation after the failure cleared", left())
+	}
+}
+
+// Schedules whose sync keeps failing go to the back of the queue, so the
+// others are synced even when more than a pass's worth keep failing.
+func TestFailingSyncsDoNotStarveOthers(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	f := newFakeScheduler()
+	s := NewSyncer(e.pool, f, slog.New(slog.DiscardHandler), Config{BatchSize: 2})
+	f.failIDs = map[string]bool{}
+	var ids []string
+	for i := range 5 {
+		_, id := e.addJob(t, fmt.Sprintf("job-%d", i))
+		ids = append(ids, id)
+		if i < 2 { // the two oldest always fail
+			f.failIDs[id] = true
+		}
+	}
+	for range 3 {
+		if _, err := s.ReconcileOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, id := range ids {
+		_, ok := f.get(id)
+		if ok == (i < 2) {
+			t.Errorf("schedule %d applied = %v", i, ok)
+		}
 	}
 }
