@@ -563,7 +563,8 @@ describe("task inputs and outputs", () => {
   it("shows each attempt's stored inputs and the succeeded attempt's outputs, redacted", async () => {
     renderApp(backend({ versions: [version("digest", 2, ioSpec)], taskRuns: ioRuns() }), `/runs/${runID}/tasks/fetch`);
     const inputs = (await screen.findByRole("heading", { name: "Inputs" })).parentElement!;
-    const first = within(inputs).getByRole("group", { name: "Attempt #1" });
+    // The section renders before GetRun answers: wait for the attempt.
+    const first = await within(inputs).findByRole("group", { name: "Attempt #1" });
     expect(first).toHaveTextContent(`"topic": "weather"`);
     expect(first).toHaveTextContent(`"api_key": "••••"`);
     expect(within(inputs).getByRole("group", { name: "Attempt #2" })).toHaveTextContent(`"attempt_note": "retry"`);
