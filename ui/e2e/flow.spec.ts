@@ -58,10 +58,82 @@ test("sign in, see a job's graph, open a run and cancel it", async ({ page, requ
   await page.getByRole("link", { name: runID.slice(0, 8) }).click();
   await expect(page).toHaveURL(new RegExp(`/runs/${runID}$`));
   await expect(page.locator("h1 .badge")).toHaveText(/pending|running/);
-  await expect(page.getByText("Total cost").locator("..")).toContainText("not reported yet");
+  await expect(page.getByText("Total cost").locator("..")).toContainText("none recorded");
 
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(page.locator("h1 .badge")).toHaveText(/cancelling|cancelled/);
   await expect(page.getByRole("button", { name: "Cancel run" })).toBeHidden();
+});
+
+// The e2e namespace has no Python worker, so this flow uses an approval task
+// (the orchestrator runs it) and stores its log lines over the API as a worker
+// would.
+test("follow a waiting approval's logs live and approve it", async ({ page, request }, info) => {
+  test.skip(token === "", "AJS_E2E_TOKEN is not set: run through deploy/smoke.sh e2e");
+  const jobName = `e2e-review-${info.project.name}-${Date.now()}`;
+
+  await call(request, "ajs.v1.JobService/DeployJobVersion", {
+    jobName,
+    codeRef: "registry.example/e2e-review:1",
+    spec: {
+      specFormat: 1,
+      name: jobName,
+      tasks: [
+        { id: "review", kind: "TASK_KIND_APPROVAL", config: { message: "Publish the e2e digest?" } },
+        { id: "publish", kind: "TASK_KIND_TOOL", function: "digest:publish" },
+      ],
+      edges: [{ from: "review", to: "publish" }],
+    },
+  });
+  const started = await call<{ run: { id: string } }>(request, "ajs.v1.RunService/StartRun", {
+    jobName,
+    trigger: "RUN_TRIGGER_MANUAL",
+  });
+  const runID = started.run.id;
+
+  type GetRun = { approvals?: { taskId: string; status: string }[] };
+  await expect
+    .poll(async () => (await call<GetRun>(request, "ajs.v1.RunService/GetRun", { runId: runID })).approvals?.[0]?.status, {
+      timeout: 30_000,
+    })
+    .toBe("APPROVAL_STATUS_WAITING");
+
+  const appendLog = (seq: number, message: string) =>
+    call(request, "ajs.v1.WorkerService/AppendTaskLogs", {
+      runId: runID,
+      taskId: "review",
+      attempt: 1,
+      lines: [{ seq: String(seq), level: "LOG_LEVEL_INFO", message }],
+    });
+  await appendLog(0, "asked a reviewer");
+
+  try {
+    await page.goto("/");
+    await page.getByLabel("API token").fill(token);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByText("Namespace:")).toContainText("e2e");
+
+    await page.goto(`/runs/${runID}/tasks/review`);
+    await expect(page.locator("h1 .badge")).toHaveText("waiting for approval");
+    const logs = page.getByRole("log", { name: "Task logs" });
+    await expect(logs).toContainText("asked a reviewer");
+    // A line stored while the page is open shows up without a reload.
+    await appendLog(1, "sent a reminder");
+    await expect(logs).toContainText("sent a reminder");
+
+    const review = page.getByRole("group", { name: "Approval review" });
+    await expect(review).toContainText("Publish the e2e digest?");
+    await review.getByLabel("Comment").fill("ship it");
+    await review.getByRole("button", { name: "Approve" }).click();
+    await expect(review.locator(".badge")).toHaveText("approved");
+    await expect(review).toContainText("ship it");
+    await expect(review.getByRole("button", { name: "Approve" })).toBeHidden();
+
+    await page.goto(`/runs/${runID}`);
+    await expect(page.getByText("Trigger", { exact: true }).locator("..")).toContainText("manual");
+  } finally {
+    // publish waits for a Python worker that this namespace does not have.
+    await call(request, "ajs.v1.RunService/CancelRun", { runId: runID });
+  }
 });
