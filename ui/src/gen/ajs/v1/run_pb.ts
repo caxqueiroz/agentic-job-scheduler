@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/run.proto.
  */
 export const file_ajs_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEi8gIKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJIsIBCgdUYXNrUnVuEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoBRIlCgZzdGF0dXMYAyABKA4yFS5hanMudjEuVGFza1J1blN0YXR1cxIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYBiABKAkiXQoPU3RhcnRSdW5SZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSJwoGaW5wdXRzGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i1gEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJIkYKEExpc3RSdW5zUmVzcG9uc2USGQoEcnVucxgBIAMoCzILLmFqcy52MS5SdW4SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIh8KDUdldFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIk4KDkdldFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4SIgoJdGFza19ydW5zGAIgAygLMg8uYWpzLnYxLlRhc2tSdW4iIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBirhAQoNVGFza1J1blN0YXR1cxIfChtUQVNLX1JVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdUQVNLX1JVTl9TVEFUVVNfUEVORElORxABEhsKF1RBU0tfUlVOX1NUQVRVU19SVU5OSU5HEAISHQoZVEFTS19SVU5fU1RBVFVTX1NVQ0NFRURFRBADEhoKFlRBU0tfUlVOX1NUQVRVU19GQUlMRUQQBBIdChlUQVNLX1JVTl9TVEFUVVNfQ0FOQ0VMTEVEEAUSGwoXVEFTS19SVU5fU1RBVFVTX1NLSVBQRUQQBjKNAgoKUnVuU2VydmljZRI/CghTdGFydFJ1bhIXLmFqcy52MS5TdGFydFJ1blJlcXVlc3QaGC5hanMudjEuU3RhcnRSdW5SZXNwb25zZSIAEj8KCExpc3RSdW5zEhcuYWpzLnYxLkxpc3RSdW5zUmVxdWVzdBoYLmFqcy52MS5MaXN0UnVuc1Jlc3BvbnNlIgASOQoGR2V0UnVuEhUuYWpzLnYxLkdldFJ1blJlcXVlc3QaFi5hanMudjEuR2V0UnVuUmVzcG9uc2UiABJCCglDYW5jZWxSdW4SGC5hanMudjEuQ2FuY2VsUnVuUmVxdWVzdBoZLmFqcy52MS5DYW5jZWxSdW5SZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEilwMKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciLCAQoHVGFza1J1bhIPCgd0YXNrX2lkGAEgASgJEg8KB2F0dGVtcHQYAiABKAUSJQoGc3RhdHVzGAMgASgOMhUuYWpzLnYxLlRhc2tSdW5TdGF0dXMSLgoKc3RhcnRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYBSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAYgASgJIoIBCg9TdGFydFJ1blJlcXVlc3QSEAoIam9iX25hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBRInCgZpbnB1dHMYAyABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EiMKB3RyaWdnZXIYBCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i/AEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJEiQKCHRyaWdnZXJzGAcgAygOMhIuYWpzLnYxLlJ1blRyaWdnZXIiRgoQTGlzdFJ1bnNSZXNwb25zZRIZCgRydW5zGAEgAygLMgsuYWpzLnYxLlJ1bhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiHwoNR2V0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiTgoOR2V0UnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1bhIiCgl0YXNrX3J1bnMYAiADKAsyDy5hanMudjEuVGFza1J1biIiChBDYW5jZWxSdW5SZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCSItChFDYW5jZWxSdW5SZXNwb25zZRIYCgNydW4YASABKAsyCy5hanMudjEuUnVuKr0BCglSdW5TdGF0dXMSGgoWUlVOX1NUQVRVU19VTlNQRUNJRklFRBAAEhYKElJVTl9TVEFUVVNfUEVORElORxABEhYKElJVTl9TVEFUVVNfUlVOTklORxACEhkKFVJVTl9TVEFUVVNfQ0FOQ0VMTElORxADEhgKFFJVTl9TVEFUVVNfU1VDQ0VFREVEEAQSFQoRUlVOX1NUQVRVU19GQUlMRUQQBRIYChRSVU5fU1RBVFVTX0NBTkNFTExFRBAGKqABCgpSdW5UcmlnZ2VyEhsKF1JVTl9UUklHR0VSX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1RSSUdHRVJfTUFOVUFMEAESGAoUUlVOX1RSSUdHRVJfU0NIRURVTEUQAhIXChNSVU5fVFJJR0dFUl9XRUJIT09LEAMSFQoRUlVOX1RSSUdHRVJfQUdFTlQQBBITCg9SVU5fVFJJR0dFUl9BUEkQBSrhAQoNVGFza1J1blN0YXR1cxIfChtUQVNLX1JVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdUQVNLX1JVTl9TVEFUVVNfUEVORElORxABEhsKF1RBU0tfUlVOX1NUQVRVU19SVU5OSU5HEAISHQoZVEFTS19SVU5fU1RBVFVTX1NVQ0NFRURFRBADEhoKFlRBU0tfUlVOX1NUQVRVU19GQUlMRUQQBBIdChlUQVNLX1JVTl9TVEFUVVNfQ0FOQ0VMTEVEEAUSGwoXVEFTS19SVU5fU1RBVFVTX1NLSVBQRUQQBjKNAgoKUnVuU2VydmljZRI/CghTdGFydFJ1bhIXLmFqcy52MS5TdGFydFJ1blJlcXVlc3QaGC5hanMudjEuU3RhcnRSdW5SZXNwb25zZSIAEj8KCExpc3RSdW5zEhcuYWpzLnYxLkxpc3RSdW5zUmVxdWVzdBoYLmFqcy52MS5MaXN0UnVuc1Jlc3BvbnNlIgASOQoGR2V0UnVuEhUuYWpzLnYxLkdldFJ1blJlcXVlc3QaFi5hanMudjEuR2V0UnVuUmVzcG9uc2UiABJCCglDYW5jZWxSdW4SGC5hanMudjEuQ2FuY2VsUnVuUmVxdWVzdBoZLmFqcy52MS5DYW5jZWxSdW5SZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Run is one execution of a job version.
@@ -76,6 +76,11 @@ export type Run = Message<"ajs.v1.Run"> & {
    * @generated from field: string error = 11;
    */
   error: string;
+
+  /**
+   * @generated from field: ajs.v1.RunTrigger trigger = 12;
+   */
+  trigger: RunTrigger;
 };
 
 /**
@@ -149,6 +154,14 @@ export type StartRunRequest = Message<"ajs.v1.StartRunRequest"> & {
    * @generated from field: google.protobuf.Struct inputs = 3;
    */
   inputs?: JsonObject | undefined;
+
+  /**
+   * Who is starting the run, as the caller declares it: MANUAL, AGENT or
+   * API. Unset means API; SCHEDULE and WEBHOOK are refused.
+   *
+   * @generated from field: ajs.v1.RunTrigger trigger = 4;
+   */
+  trigger: RunTrigger;
 };
 
 /**
@@ -218,6 +231,13 @@ export type ListRunsRequest = Message<"ajs.v1.ListRunsRequest"> & {
    * @generated from field: string page_token = 6;
    */
   pageToken: string;
+
+  /**
+   * Only runs with one of these triggers.
+   *
+   * @generated from field: repeated ajs.v1.RunTrigger triggers = 7;
+   */
+  triggers: RunTrigger[];
 };
 
 /**
@@ -375,6 +395,59 @@ export const RunStatusSchema: GenEnum<RunStatus> = /*@__PURE__*/
   enumDesc(file_ajs_v1_run, 0);
 
 /**
+ * RunTrigger says what started a run.
+ *
+ * @generated from enum ajs.v1.RunTrigger
+ */
+export enum RunTrigger {
+  /**
+   * @generated from enum value: RUN_TRIGGER_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * A person, from the UI or the CLI.
+   *
+   * @generated from enum value: RUN_TRIGGER_MANUAL = 1;
+   */
+  MANUAL = 1,
+
+  /**
+   * The job's cron schedule. Set by the server only.
+   *
+   * @generated from enum value: RUN_TRIGGER_SCHEDULE = 2;
+   */
+  SCHEDULE = 2,
+
+  /**
+   * The job's webhook. Set by the server only.
+   *
+   * @generated from enum value: RUN_TRIGGER_WEBHOOK = 3;
+   */
+  WEBHOOK = 3,
+
+  /**
+   * An AI agent, through the MCP server.
+   *
+   * @generated from enum value: RUN_TRIGGER_AGENT = 4;
+   */
+  AGENT = 4,
+
+  /**
+   * A program calling the API.
+   *
+   * @generated from enum value: RUN_TRIGGER_API = 5;
+   */
+  API = 5,
+}
+
+/**
+ * Describes the enum ajs.v1.RunTrigger.
+ */
+export const RunTriggerSchema: GenEnum<RunTrigger> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 1);
+
+/**
  * TaskRunStatus is the status of one task attempt.
  *
  * @generated from enum ajs.v1.TaskRunStatus
@@ -420,7 +493,7 @@ export enum TaskRunStatus {
  * Describes the enum ajs.v1.TaskRunStatus.
  */
 export const TaskRunStatusSchema: GenEnum<TaskRunStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 1);
+  enumDesc(file_ajs_v1_run, 2);
 
 /**
  * RunService starts, lists, describes and cancels runs. Every call works in
