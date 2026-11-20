@@ -75,7 +75,7 @@ type DescribeJobOutput struct {
 	JobName       string         `json:"job_name"`
 	Version       int32          `json:"version" jsonschema:"the version described"`
 	LatestVersion int32          `json:"latest_version" jsonschema:"highest deployed version of the job"`
-	InputSchema   map[string]any `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match; absent when the job takes no declared inputs"`
+	InputSchema   any            `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match, exactly as deployed: an object, or the boolean schemas true (any input) or false (no input passes); absent when the job declares no input schema"`
 	Tasks         []TaskSummary  `json:"tasks" jsonschema:"the tasks of the job graph"`
 	Spec          map[string]any `json:"spec" jsonschema:"the full job spec: tasks, edges, settings and schedule"`
 	CodeRef       string         `json:"code_ref" jsonschema:"container image or package holding the job code"`
@@ -329,7 +329,9 @@ func (s *Server) describeJob(ctx context.Context, in DescribeJobInput) (Describe
 		JobName: v.GetJobName(), Version: v.GetVersion(), LatestVersion: job.Msg.GetJob().GetLatestVersion(),
 		Tasks: tasksOf(spec), Spec: spec, CodeRef: v.GetCodeRef(), SpecDigest: v.GetSpecDigest(), CreatedAt: ts(v.GetCreatedAt()),
 	}
-	if schema, ok := spec["input_schema"].(map[string]any); ok {
+	// Keep the schema value as deployed: {} and the boolean schemas true and
+	// false are valid schemas and must not be dropped.
+	if schema, ok := spec["input_schema"]; ok && schema != nil {
 		out.InputSchema = schema
 	}
 	return out, nil
@@ -435,16 +437,42 @@ func (s *Server) getTaskLogs(ctx context.Context, in GetTaskLogsInput) (GetTaskL
 }
 
 // approve and reject wait for the approval API (AJS-07). Until then they
-// cannot check scope approve, which the API will enforce.
-func (s *Server) approve(_ context.Context, _ ApproveInput) (DecisionOutput, error) {
+// check the token and scope approve with the API, so a caller gets the
+// refusal it will get once approvals exist, and only then not_available.
+func (s *Server) approve(ctx context.Context, _ ApproveInput) (DecisionOutput, error) {
+	if err := s.requireScope(ctx, ajsv1.Scope_SCOPE_APPROVE); err != nil {
+		return DecisionOutput{}, err
+	}
 	return DecisionOutput{}, notAvailable(ToolApprove, "approval steps (AJS-07)")
 }
 
-func (s *Server) reject(_ context.Context, in RejectInput) (DecisionOutput, error) {
+func (s *Server) reject(ctx context.Context, in RejectInput) (DecisionOutput, error) {
 	if strings.TrimSpace(in.Reason) == "" {
 		return DecisionOutput{}, invalidArgument("reason: must not be blank")
 	}
+	if err := s.requireScope(ctx, ajsv1.Scope_SCOPE_APPROVE); err != nil {
+		return DecisionOutput{}, err
+	}
 	return DecisionOutput{}, notAvailable(ToolReject, "approval steps (AJS-07)")
+}
+
+// requireScope asks the API who the caller is and checks that the token
+// holds scope want (admin holds every scope). An unknown or revoked token
+// gets unauthenticated.
+func (s *Server) requireScope(ctx context.Context, want ajsv1.Scope) error {
+	resp, err := s.tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	if err != nil {
+		return fromAPI("check token", err)
+	}
+	for _, sc := range resp.Msg.GetToken().GetScopes() {
+		if sc == want || sc == ajsv1.Scope_SCOPE_ADMIN {
+			return nil
+		}
+	}
+	return &ToolError{
+		Code:    CodePermissionDenied,
+		Message: fmt.Sprintf("token lacks scope %q", enumName(want.String(), "SCOPE_")),
+	}
 }
 
 func (s *Server) cancelRun(ctx context.Context, in RunIDInput) (RunOutput, error) {

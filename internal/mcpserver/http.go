@@ -32,25 +32,21 @@ func (s *Server) NewHTTPHandler() http.Handler {
 	})(h)
 }
 
-// verifyToken checks a bearer token with the API. The API decides: a token
-// it does not know is refused here, and the scopes it holds are checked by
-// the API on every call. A token valid but without scope read (say, only
-// run) is still a valid token.
+// verifyToken checks a bearer token with the API (TokenService.WhoAmI,
+// which accepts any valid token whatever its scopes). A token the API does
+// not know is refused here; the scopes it holds are checked by the API on
+// every call.
 func (s *Server) verifyToken(ctx context.Context, token string, _ *http.Request) (*sdkauth.TokenInfo, error) {
 	if _, err := auth.ParseBearer("Bearer " + token); err != nil {
 		return nil, sdkauth.ErrInvalidToken
 	}
-	_, err := s.health.Check(withToken(ctx, token), connect.NewRequest(&ajsv1.CheckRequest{}))
-	switch connect.CodeOf(err) {
-	case connect.CodeUnauthenticated:
+	_, err := s.tokens.WhoAmI(withToken(ctx, token), connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	if connect.CodeOf(err) == connect.CodeUnauthenticated {
 		return nil, sdkauth.ErrInvalidToken
-	case connect.CodePermissionDenied:
-		// Authenticated; lacks scope read only.
-	default:
-		if err != nil {
-			s.logger.WarnContext(ctx, "token check failed", "error", err)
-			return nil, fmt.Errorf("check token: %w", err)
-		}
+	}
+	if err != nil {
+		s.logger.WarnContext(ctx, "token check failed", "error", err)
+		return nil, fmt.Errorf("check token: %w", err)
 	}
 	sum := sha256.Sum256([]byte(token))
 	return &sdkauth.TokenInfo{

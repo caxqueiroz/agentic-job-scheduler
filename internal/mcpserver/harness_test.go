@@ -110,15 +110,25 @@ func (b bearer) WrapStreamingHandler(n connect.StreamingHandlerFunc) connect.Str
 // and two tasks, summarize after fetch.
 func (h *harness) deploy(adminToken, job string) {
 	h.t.Helper()
-	spec, err := structpb.NewStruct(map[string]any{
+	h.deploySchema(adminToken, job, map[string]any{
+		"type":       "object",
+		"properties": map[string]any{"topic": map[string]any{"type": "string"}},
+		"required":   []any{"topic"},
+	})
+}
+
+// deploySchema deploys job with the given input schema value; nil deploys
+// a spec without input_schema.
+func (h *harness) deploySchema(adminToken, job string, inputSchema any) {
+	h.t.Helper()
+	m := map[string]any{
 		"tasks": []any{map[string]any{"id": "fetch"}, map[string]any{"id": "summarize"}},
 		"edges": []any{map[string]any{"from": "fetch", "to": "summarize"}},
-		"input_schema": map[string]any{
-			"type":       "object",
-			"properties": map[string]any{"topic": map[string]any{"type": "string"}},
-			"required":   []any{"topic"},
-		},
-	})
+	}
+	if inputSchema != nil {
+		m["input_schema"] = inputSchema
+	}
+	spec, err := structpb.NewStruct(m)
 	if err != nil {
 		h.t.Fatal(err)
 	}

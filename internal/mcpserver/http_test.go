@@ -63,7 +63,7 @@ func TestHTTPRoundTrip(t *testing.T) {
 	h := newHarness(t)
 	h.deploy(h.token("team-a", auth.ScopeAdmin), "digest")
 	s := h.httpServer()
-	cs := httpSession(t, s, h.token("team-a", auth.ScopeRead, auth.ScopeRun))
+	cs := httpSession(t, s, h.token("team-a", auth.ScopeRead, auth.ScopeRun, auth.ScopeApprove))
 	ctx := context.Background()
 
 	if got := cs.InitializeResult().ServerInfo.Name; got != mcpserver.ServerName {

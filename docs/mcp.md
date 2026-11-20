@@ -63,8 +63,14 @@ bearer header.
 schemas and descriptions. They validate their input, and they answer with a
 `not_available` error until the API they need exists. `get_task_logs` first
 looks up the run, so a token without read, or a run in another namespace,
-gets the same answer it will get once logs exist. `approve` and `reject` do
-not check scope approve yet: the API will enforce it when approvals land.
+gets the same answer it will get once logs exist. `approve` and `reject`
+first check the token and scope approve with `TokenService.WhoAmI`, so an
+unknown or revoked token gets `unauthenticated` and a token without approve
+(or admin) gets `permission_denied`.
+
+`describe_job` returns `input_schema` exactly as deployed: an object
+(including `{}`), or the boolean schemas `true` and `false`. It is absent only
+when the job declares no input schema.
 
 Inputs are checked against each tool's JSON Schema before anything is sent
 to the API: IDs are UUIDs, page sizes are 1 to 500, statuses are one of

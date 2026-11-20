@@ -1,21 +1,25 @@
 package mcpserver_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/mcpserver"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
 
 // TestToolsAgainstAPI calls every tool against the real API with a test
-// token holding read and run.
+// token holding read, run and approve.
 func TestToolsAgainstAPI(t *testing.T) {
 	h := newHarness(t)
 	h.deploy(h.token("team-a", auth.ScopeAdmin), "digest")
-	cs := h.session(h.token("team-a", auth.ScopeRead, auth.ScopeRun))
+	cs := h.session(h.token("team-a", auth.ScopeRead, auth.ScopeRun, auth.ScopeApprove))
 
 	var jobs mcpserver.ListJobsOutput
 	mustOK(t, call(t, cs, mcpserver.ToolListJobs, map[string]any{"page_size": 10}, &jobs), "list_jobs")
@@ -25,7 +29,7 @@ func TestToolsAgainstAPI(t *testing.T) {
 
 	var desc mcpserver.DescribeJobOutput
 	mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": "digest"}, &desc), "describe_job")
-	if desc.Version != 1 || desc.InputSchema == nil || desc.InputSchema["required"] == nil {
+	if schema, _ := desc.InputSchema.(map[string]any); desc.Version != 1 || schema["required"] == nil {
 		t.Fatalf("describe_job input schema = %+v", desc)
 	}
 	if len(desc.Tasks) != 2 || desc.Tasks[1].TaskID != "summarize" || len(desc.Tasks[1].DependsOn) != 1 || desc.Tasks[1].DependsOn[0] != "fetch" {
@@ -153,6 +157,7 @@ func TestScopeRefusals(t *testing.T) {
 	reader := h.session(h.token("team-a", auth.ScopeRead))
 	runOnly := h.session(h.token("team-a", auth.ScopeRun))
 	other := h.session(h.token("team-b", auth.ScopeAdmin))
+	approver := h.session(h.token("team-a", auth.ScopeApprove))
 
 	for _, tc := range []struct {
 		name string
@@ -175,6 +180,13 @@ func TestScopeRefusals(t *testing.T) {
 		{"other namespace: logs", other, mcpserver.ToolGetTaskLogs, map[string]any{"run_id": runID, "task_id": "fetch"}, mcpserver.CodeNotFound},
 		{"other namespace: describe", other, mcpserver.ToolDescribeJob, map[string]any{"job_name": "digest"}, mcpserver.CodeNotFound},
 		{"other namespace: start", other, mcpserver.ToolStartRun, map[string]any{"job_name": "digest", "inputs": map[string]any{"topic": "a"}}, mcpserver.CodeNotFound},
+		{"read cannot approve", reader, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodePermissionDenied},
+		{"read cannot reject", reader, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
+		{"run cannot approve", runOnly, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodePermissionDenied},
+		{"run cannot reject", runOnly, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
+		{"approve scope: approve", approver, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
+		{"approve scope: reject", approver, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodeNotAvailable},
+		{"admin: approve", other, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode(t, call(t, tc.cs, tc.tool, tc.args, nil), tc.want, tc.tool)
@@ -191,12 +203,84 @@ func TestScopeRefusals(t *testing.T) {
 	}
 }
 
-// TestNoToken checks that a server without a token refuses every tool.
+// TestNoToken checks that a server without a valid token refuses every
+// tool, the deferred ones included.
 func TestNoToken(t *testing.T) {
 	h := newHarness(t)
-	cs := h.session("")
-	wantCode(t, call(t, cs, mcpserver.ToolListJobs, map[string]any{}, nil), mcpserver.CodeUnauthenticated, "list_jobs")
+	ctx := context.Background()
+	tok, secret, err := tokens.Bootstrap(ctx, h.pool, "team-a", "revoked", []auth.Scope{auth.ScopeAdmin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.q.RevokeToken(ctx, db.RevokeTokenParams{NamespaceID: tok.NamespaceID, ID: tok.ID}); err != nil {
+		t.Fatal(err)
+	}
+	const id = "0b7e7c1e-9a49-4f7e-8a4b-3f0c6f2a9d11"
+	calls := []struct {
+		tool string
+		args map[string]any
+	}{
+		{mcpserver.ToolListJobs, map[string]any{}},
+		{mcpserver.ToolGetTaskLogs, map[string]any{"run_id": id, "task_id": "fetch"}},
+		{mcpserver.ToolApprove, map[string]any{"run_id": id, "task_id": "review"}},
+		{mcpserver.ToolReject, map[string]any{"run_id": id, "task_id": "review", "reason": "no"}},
+	}
+	for name, token := range map[string]string{
+		"no token":      "",
+		"unknown token": "ajs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+		"revoked token": secret,
+	} {
+		cs := h.session(token)
+		for _, c := range calls {
+			wantCode(t, call(t, cs, c.tool, c.args, nil), mcpserver.CodeUnauthenticated, name+": "+c.tool)
+		}
+	}
+}
 
-	revoked := h.session("ajs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
-	wantCode(t, call(t, revoked, mcpserver.ToolListJobs, map[string]any{}, nil), mcpserver.CodeUnauthenticated, "unknown token")
+// TestDescribeJobInputSchemaValues checks that describe_job and the job
+// resource return every input schema value as deployed, including {} and
+// the boolean schemas.
+func TestDescribeJobInputSchemaValues(t *testing.T) {
+	h := newHarness(t)
+	admin := h.token("team-a", auth.ScopeAdmin)
+	cases := []struct {
+		job    string
+		schema any
+		want   string
+	}{
+		{"empty-object", map[string]any{}, `{}`},
+		{"bool-true", true, `true`},
+		{"bool-false", false, `false`},
+	}
+	for _, tc := range cases {
+		h.deploySchema(admin, tc.job, tc.schema)
+	}
+	h.deploySchema(admin, "no-schema", nil)
+	cs := h.session(h.token("team-a", auth.ScopeRead))
+	ctx := context.Background()
+	for _, tc := range cases {
+		t.Run(tc.job, func(t *testing.T) {
+			var out map[string]json.RawMessage
+			mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": tc.job}, &out), "describe_job")
+			if got := string(out["input_schema"]); got != tc.want {
+				t.Fatalf("describe_job input_schema = %q, want %s", got, tc.want)
+			}
+			res, err := cs.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ajs://jobs/" + tc.job})
+			if err != nil {
+				t.Fatalf("read resource: %v", err)
+			}
+			var doc map[string]json.RawMessage
+			if err := json.Unmarshal([]byte(res.Contents[0].Text), &doc); err != nil {
+				t.Fatal(err)
+			}
+			if got := string(doc["input_schema"]); got != tc.want {
+				t.Fatalf("resource input_schema = %q, want %s", got, tc.want)
+			}
+		})
+	}
+	var out map[string]json.RawMessage
+	mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": "no-schema"}, &out), "describe_job no-schema")
+	if _, ok := out["input_schema"]; ok {
+		t.Fatalf("job without an input schema: input_schema = %s", out["input_schema"])
+	}
 }

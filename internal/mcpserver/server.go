@@ -49,7 +49,7 @@ type Server struct {
 	mcp    *mcp.Server
 	jobs   ajsv1connect.JobServiceClient
 	runs   ajsv1connect.RunServiceClient
-	health ajsv1connect.HealthServiceClient
+	tokens ajsv1connect.TokenServiceClient
 	token  string
 	logger *slog.Logger
 }
@@ -71,7 +71,7 @@ func New(cfg Config) (*Server, error) {
 	s := &Server{
 		jobs:   ajsv1connect.NewJobServiceClient(hc, cfg.APIURL, opts),
 		runs:   ajsv1connect.NewRunServiceClient(hc, cfg.APIURL, opts),
-		health: ajsv1connect.NewHealthServiceClient(hc, cfg.APIURL, opts),
+		tokens: ajsv1connect.NewTokenServiceClient(hc, cfg.APIURL, opts),
 		token:  cfg.Token,
 		logger: logger,
 	}
