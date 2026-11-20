@@ -99,11 +99,29 @@ def test_total_problems() -> None:
             {"task_id": "c", "status": "succeeded"},
         ]
     )
-    good = ec.usage({**priced(15, 3), "cost_usd": "x", "cost_complete": True})
+    good = ec.usage({**priced(15, 3), "cost_usd": cost_usd(15, 3), "cost_complete": True})
     assert ec.total_problems(good, rows) == []
-    off = ec.usage({**priced(15, 4), "cost_complete": True})
+    off = ec.usage({**priced(15, 4), "cost_usd": cost_usd(15, 4), "cost_complete": True})
     assert "want the sum of the attempts" in ec.total_problems(off, rows)[0]
     assert ec.total_problems(None, rows) == ["no run total"]
+
+
+@pytest.mark.parametrize("usd", ["", "x", "0.0001", "0.000090001"])
+def test_total_problems_checks_the_usd_string(usd: str) -> None:
+    rows = ec.task_rows(
+        [{"task_id": "a", "status": "succeeded", "usage": {**priced(10, 2), "cost_complete": True}}]
+    )
+    total = ec.usage({**priced(10, 2), "cost_usd": usd, "cost_complete": True})
+    problems = ec.total_problems(total, rows)
+    assert len(problems) == 1 and "total cost_usd" in problems[0]
+
+
+@pytest.mark.parametrize(
+    ("usd", "pusd", "want"),
+    [("0.00009", 90_000_000, True), ("0.000090", 90_000_000, True), ("0.0009", 90_000_000, False)],
+)
+def test_usd_matches(usd: str, pusd: int, want: bool) -> None:
+    assert ec.usd_matches(usd, pusd) is want
 
 
 def test_task_rows_and_run_view_from_api_and_cli() -> None:
@@ -266,7 +284,13 @@ def research_run(total_extra: int = 0) -> ex.Run:
             "outputs": {"topic": "t", "sources_read": 3, "summary": "stub"},
         }
     )
-    total = ec.usage({**priced(102 + total_extra, 20), "cost_complete": True})
+    total = ec.usage(
+        {
+            **priced(102 + total_extra, 20),
+            "cost_usd": cost_usd(102 + total_extra, 20),
+            "cost_complete": True,
+        }
+    )
     return ex.Run(ec.run_view({"run_id": RUN, "status": "succeeded"}), ec.task_rows(rows), total)
 
 

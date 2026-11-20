@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any, TypeVar
 
 #: Prices of the examples' model in examples/prices.json, in pico-USD per
@@ -136,6 +136,14 @@ def run_view(raw: Mapping[str, Any]) -> RunView:
     )
 
 
+def usd_matches(cost_usd: str, cost_pusd: int) -> bool:
+    """Whether the decimal USD string is exactly ``cost_pusd`` pico-USD."""
+    try:
+        return bool(cost_usd) and Decimal(cost_usd) == Decimal(cost_pusd).scaleb(-12)
+    except InvalidOperation:
+        return False
+
+
 def expected_cost_pusd(u: Usage) -> int:
     return u.input_tokens * INPUT_PUSD_PER_TOKEN + u.output_tokens * OUTPUT_PUSD_PER_TOKEN
 
@@ -152,7 +160,7 @@ def usage_problems(u: Usage | None) -> list[str]:
     want = expected_cost_pusd(u)
     if u.cost_pusd != want:
         problems.append(f"cost_pusd {u.cost_pusd}, want {want}")
-    if not u.cost_usd or Decimal(u.cost_usd) != Decimal(u.cost_pusd).scaleb(-12):
+    if not usd_matches(u.cost_usd, u.cost_pusd):
         problems.append(f"cost_usd {u.cost_usd!r} is not cost_pusd {u.cost_pusd} in USD")
     return problems
 
@@ -175,6 +183,10 @@ def total_problems(total: Usage | None, rows: Iterable[Row]) -> list[str]:
         problems.append("total cost is zero")
     if not total.cost_complete:
         problems.append("total cost_complete is false")
+    if not usd_matches(total.cost_usd, total.cost_pusd):
+        problems.append(
+            f"total cost_usd {total.cost_usd!r} is not cost_pusd {total.cost_pusd} in USD"
+        )
     return problems
 
 
