@@ -33,9 +33,11 @@ jobs:
         with:
           version: v2.15.0
       - name: Test
-        # Database tests start Postgres in Docker; fail instead of skipping.
+        # Database tests start Postgres in Docker, and orchestrator tests a
+        # Temporal dev server (the pinned CLI); fail instead of skipping.
         env:
           AJS_REQUIRE_DOCKER: "1"
+          AJS_REQUIRE_TEMPORAL: "1"
         run: make test-go
 
   python:
