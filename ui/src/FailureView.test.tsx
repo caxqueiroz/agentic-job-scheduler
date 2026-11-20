@@ -118,6 +118,28 @@ describe("task logs and reuse", () => {
     expect(logs.closest("section")).toHaveAttribute("id", "logs");
   });
 
+  it("loads more than one page of log lines, through the last attempt", async () => {
+    const lines = Array.from({ length: 1203 }, (_, i) =>
+      create(TaskLogSchema, {
+        taskId: "summarize",
+        taskRowId: "summarize",
+        attempt: i < 600 ? 1 : 2,
+        line: { seq: BigInt(i), message: i === 1202 ? "final failure evidence" : `line ${i}` },
+      }),
+    );
+    renderApp(failedRunBackend({ logs: lines }), `/runs/${runID}/tasks/summarize`);
+    const logs = await screen.findByLabelText("Task logs");
+    expect(screen.getByText(/500 line\(s\), more stored\./)).toBeInTheDocument();
+    expect(logs).not.toHaveTextContent("final failure evidence");
+
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText(/1000 line\(s\), more stored\./)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText(/1203 line\(s\)\./)).toBeInTheDocument();
+    expect(screen.getByLabelText("Task logs")).toHaveTextContent("summarize#2 final failure evidence");
+    expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
+  });
+
   it("marks reused attempts", async () => {
     const reused = taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 0);
     reused.reusedFromRunId = "00000000-0000-4000-8000-0000000000aa";

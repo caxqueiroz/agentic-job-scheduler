@@ -280,7 +280,12 @@ export function transportFor(b: Backend) {
           },
           listTaskLogs(req, ctx) {
             authed(ctx.requestHeader);
-            return { logs: b.logs.filter((l) => l.taskId === req.taskId) };
+            // Pages like the API (at most 500 lines): the token is the offset.
+            const all = b.logs.filter((l) => l.taskId === req.taskId);
+            const from = Number(req.pageToken || "0");
+            const size = Math.min(req.pageSize > 0 ? req.pageSize : 50, 500);
+            const next = from + size < all.length ? String(from + size) : "";
+            return { logs: all.slice(from, from + size), nextPageToken: next };
           },
         });
       },
