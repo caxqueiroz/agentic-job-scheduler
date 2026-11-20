@@ -170,12 +170,19 @@ and cost are recorded for the attempt, also when the attempt then fails
 
 Costs are exact integers in pico-USD (1e-12 USD). A model without a price
 records its tokens but no cost, and the run's cost is marked incomplete.
-Structured output is checked with a small JSON Schema subset (`ajs.schema`).
+Structured output and tool arguments are checked with `ajs.schema`, which
+enforces the common JSON Schema keywords (`type`, `properties`, `required`,
+`enum`, `const`, `not`, `multipleOf`, `anyOf`/`oneOf`/`allOf`, length, range
+and size limits, …). A schema that uses anything else, such as `$ref`, is
+refused with `AgentConfigError` rather than half-checked: tool schemas when
+the tools file loads, output schemas before the model is called.
 
 **`tool` tasks.** An `@ajs.tool_task(tool="name", idempotency=...)` function
 returns the tool's arguments; the worker validates them against the tool's
 `input_schema` and calls the HTTP endpoint or MCP tool the deployment
-declares. Every call carries the task's idempotency key (the same on every
+declares (HTTP tools use `POST`, `PUT` or `PATCH` with a JSON body; MCP
+replies may stream, and the worker stops reading at the matching reply).
+Every call carries the task's idempotency key (the same on every
 attempt, distinct per fan-out item): an `Idempotency-Key` header for HTTP,
 `params._meta.idempotency_key` for MCP. Errors are `ToolError`,
 `ToolTimeout`, `RateLimited`, `InvalidToolArguments` or `UnknownTool`.

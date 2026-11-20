@@ -146,6 +146,27 @@ def test_complete_from_task_code_accumulates_calls() -> None:
     assert usage is not None and len(usage["calls"]) == 2 and usage["cost_complete"] is False
 
 
+def test_unsupported_output_schema_fails_before_any_call() -> None:
+    stub = llm.StubProvider()
+    llm.configure(llm.LLMConfig(stub, PRICES))
+    task = task_input("llm", output_schema={"$ref": "#/$defs/out"})
+    with running(task) as ctx:
+        with pytest.raises(AgentConfigError, match=r"\$ref") as e:
+            agent.finish(llm.Prompt(user="x"), task, ctx)
+        assert ctx.usage.to_dict() is None
+    assert stub.calls == [] and not e.value.retryable
+
+
+def test_usage_is_added_to_a_task_raised_error() -> None:
+    llm.configure(llm.LLMConfig(llm.StubProvider(), PRICES))
+    with running(task_input("llm")) as ctx:
+        assert agent.with_usage(("own detail",), ctx) is None  # nothing billed yet
+        llm.complete("one call")
+        details = agent.with_usage(("own detail", {"k": 1}), ctx)
+    assert details is not None and details[:2] == ("own detail", {"k": 1})
+    assert details[2][agent.USAGE_DETAILS_KEY]["input_tokens"] == 2
+
+
 def test_no_model_is_a_config_error() -> None:
     llm.configure(llm.LLMConfig(llm.StubProvider()))
     with running(task_input("llm", config={})), pytest.raises(AgentConfigError):

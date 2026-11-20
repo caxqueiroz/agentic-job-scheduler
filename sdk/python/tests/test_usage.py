@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from ajs.errors import AgentConfigError
-from ajs.schema import validate
+from ajs.schema import unsupported, validate
 from ajs.usage import Price, PriceTable, UsageLedger, parse_price
 
 
@@ -133,3 +133,46 @@ def test_validate_combinators() -> None:
     assert validate({"a": 1}, strings) == ["/a: type"]
     assert validate("abc", {"type": "string", "pattern": "^a"}) == []
     assert validate("x/y", {"properties": {"a/b": {"type": "string"}}}) == []
+
+
+@pytest.mark.parametrize(
+    ("schema", "good", "bad", "error"),
+    [
+        ({"not": {"type": "string"}}, 1, "x", "/: not"),
+        ({"multipleOf": 0.1}, 0.3, 0.35, "/: multipleOf"),
+        ({"multipleOf": 5}, 10, 12, "/: multipleOf"),
+        ({"type": "array", "uniqueItems": True}, [1, "1", True], [1, 1.0], "/: uniqueItems"),
+        ({"type": "object", "minProperties": 1}, {"a": 1}, {}, "/: minProperties"),
+        ({"type": "object", "maxProperties": 1}, {"a": 1}, {"a": 1, "b": 2}, "/: maxProperties"),
+        ({"properties": {"n": {"not": {"const": 0}}}}, {"n": 1}, {"n": 0}, "/n: not"),
+    ],
+)
+def test_more_keywords_are_enforced(
+    schema: dict[str, object], good: object, bad: object, error: str
+) -> None:
+    assert validate(good, schema) == []
+    assert validate(bad, schema) == [error]
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"$ref": "#/$defs/x", "$defs": {"x": {"type": "string"}}},
+        {"properties": {"a": {"$ref": "#/x"}}},
+        {"type": "object", "patternProperties": {"^a": {"type": "string"}}},
+        {"if": {"type": "string"}, "then": {"minLength": 2}},
+        {"type": "array", "prefixItems": [{"type": "string"}]},
+        {"anyOf": [{"type": "string"}, {"contains": {"type": "integer"}}]},
+        {"items": {"dependentRequired": {"a": ["b"]}}},
+    ],
+)
+def test_unsupported_keywords_are_refused_not_ignored(schema: dict[str, object]) -> None:
+    assert unsupported(schema)
+    with pytest.raises(AgentConfigError, match="unsupported keywords"):
+        validate("anything", schema)
+
+
+def test_annotations_are_accepted() -> None:
+    schema = {"$schema": "x", "title": "t", "description": "d", "format": "email", "default": "a"}
+    assert unsupported(schema) == [] and validate("a", schema) == []
+    assert unsupported({"properties": {"a": {"type": "integer"}}, "required": ["a"]}) == []

@@ -139,6 +139,28 @@ def test_failed_llm_attempt_reports_usage_and_logs_nothing_secret() -> None:
     assert_clean(err.message, repr(err.details), buf.getvalue(), shipped)
 
 
+def test_task_raised_application_error_keeps_its_fields_and_gains_usage() -> None:
+    def decide(topic: str) -> dict[str, str]:
+        llm.complete("billed before the error")
+        raise ApplicationError("stop here", "own detail", type="TaskDecided", non_retryable=True)
+
+    with pytest.raises(ApplicationError) as info:
+        run(decide, args={"topic": "x"})
+    err = info.value
+    assert err.message == "stop here" and err.type == "TaskDecided" and err.non_retryable
+    assert err.details[0] == "own detail"
+    assert err.details[-1][agent.USAGE_DETAILS_KEY]["input_tokens"] == 4
+
+
+def test_task_raised_application_error_without_usage_is_unchanged() -> None:
+    def fail() -> None:
+        raise ApplicationError("stop", "d", type="Final", non_retryable=True)
+
+    with pytest.raises(ApplicationError) as info:
+        run(fail, kind="python", output_schema=None)
+    assert tuple(info.value.details) == ("d",)
+
+
 def test_timed_out_llm_attempt_heartbeats_its_usage() -> None:
     def slow(topic: str) -> ajs.Prompt:
         llm.complete("first call")

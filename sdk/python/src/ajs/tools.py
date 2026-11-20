@@ -53,9 +53,12 @@ from .errors import (
     ToolTimeout,
     UnknownTool,
 )
-from .schema import validate
+from .schema import check_supported, validate
 
 DEFAULT_TIMEOUT: Final = 30.0
+#: Methods an http tool may use. Arguments are always sent as a JSON body,
+#: so methods without a body (GET, DELETE) are refused when tools load.
+HTTP_METHODS: Final = ("POST", "PUT", "PATCH")
 DEFAULT_IDEMPOTENCY_HEADER: Final = "Idempotency-Key"
 MCP_PROTOCOL_VERSION: Final = "2025-06-18"
 #: JSON-RPC error codes treated as rate limits.
@@ -96,6 +99,12 @@ def _tool_from(name: str, entry: object) -> Tool:
     headers = c.get("headers_from_env", {})
     if not isinstance(schema, Mapping) or not isinstance(headers, Mapping):
         raise AgentConfigError("tools", "input_schema and headers_from_env must be JSON objects")
+    check_supported(schema, f"tool {name} input_schema")
+    method = str(c.get("method", "POST")).upper()
+    if kind == "mcp":
+        method = "POST"  # the MCP transport always posts
+    elif method not in HTTP_METHODS:
+        raise AgentConfigError("tools", "an http tool method must be POST, PUT or PATCH")
     timeout = c.get("timeout", DEFAULT_TIMEOUT)
     if isinstance(timeout, bool) or not isinstance(timeout, int | float) or timeout <= 0:
         raise AgentConfigError("tools", "a tool timeout must be a positive number of seconds")
@@ -108,7 +117,7 @@ def _tool_from(name: str, entry: object) -> Tool:
         kind=kind,
         url=url,
         input_schema=dict(schema),
-        method=str(c.get("method", "POST")).upper(),
+        method=method,
         headers_from_env={str(k): str(v) for k, v in headers.items()},
         timeout=float(timeout),
         idempotency_header=str(c.get("idempotency_header", DEFAULT_IDEMPOTENCY_HEADER)),
@@ -204,6 +213,7 @@ def _call_http(tool: Tool, args: Mapping[str, Any], key: str) -> dict[str, Any]:
         source=tool.name,
         error=error,
         timeout_error=timeout,
+        method=tool.method,
     )
     if not resp.body.strip():
         return {}
@@ -246,9 +256,19 @@ class _MCPSession:
         if not notify:
             rid = _next_id()
             msg["id"] = rid
+        def is_reply(event: Any) -> bool:
+            # Streams may carry server requests and notifications first.
+            return isinstance(event, Mapping) and event.get("id") == rid and "method" not in event
+
         resp = _http.post_json(
-            self.tool.url, msg, headers=headers, timeout=self.tool.timeout, source=self.tool.name,
-            error=self.error, timeout_error=self.timeout_error,
+            self.tool.url,
+            msg,
+            headers=headers,
+            timeout=self.tool.timeout,
+            source=self.tool.name,
+            error=self.error,
+            timeout_error=self.timeout_error,
+            accept_event=None if notify else is_reply,
         )
         sid = _http.request_id(resp.headers, "mcp-session-id")
         if sid:
@@ -270,18 +290,15 @@ class _MCPSession:
         return reply.get("result")
 
     def _reply(self, resp: _http.Response, rid: int | None) -> Mapping[str, Any]:
-        ctype = {k.lower(): v for k, v in resp.headers.items()}.get("content-type", "")
+        # An event stream was already read up to the matching reply by
+        # _http.post_json; an empty body means it ended without one.
+        if not resp.body.strip():
+            raise ToolError(self.tool.name, "no JSON-RPC reply", status=resp.status)
         try:
-            text = resp.body.decode("utf-8")
-            if "text/event-stream" in ctype:
-                for line in text.splitlines():
-                    if line.startswith("data:"):
-                        msg = json.loads(line[5:].strip())
-                        if isinstance(msg, Mapping) and msg.get("id") == rid:
-                            return msg
-                return {}
-            msg = json.loads(text)
+            msg = json.loads(resp.body.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
+            msg = None
+        if isinstance(msg, Mapping) and msg.get("id") != rid:
             msg = None
         if not isinstance(msg, Mapping):
             raise ToolError(

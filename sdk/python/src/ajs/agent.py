@@ -16,7 +16,7 @@ This module does not depend on Temporal; ``ajs.worker`` wires it in:
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -98,6 +98,19 @@ def failure(exc: BaseException, ctx: runtime.TaskContext | None) -> Failure:
         details=(detail,) if detail else (),
         safe=False,
     )
+
+
+def with_usage(details: Sequence[Any], ctx: runtime.TaskContext) -> tuple[Any, ...] | None:
+    """Details of a task's own ``ApplicationError`` with the attempt's usage
+    appended as one more detail, or None when there is no usage to add.
+
+    The task's details keep their order and values; the orchestrator looks
+    for usage in every detail.
+    """
+    usage = ctx.usage.to_dict()
+    if usage is None:
+        return None
+    return (*details, {USAGE_DETAILS_KEY: usage})
 
 
 def heartbeat_details(ctx: runtime.TaskContext) -> tuple[dict[str, Any], ...]:

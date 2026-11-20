@@ -71,15 +71,22 @@ def post_json(
     error: ErrorFactory,
     timeout_error: ErrorFactory | None = None,
     request_id_headers: tuple[str, ...] = ("x-request-id", "request-id"),
+    method: str = "POST",
+    accept_event: Callable[[Any], bool] | None = None,
 ) -> Response:
-    """POST ``body`` as JSON and return the 2xx response.
+    """Send ``body`` as JSON with ``method`` and return the 2xx response.
+
+    When the response is a server-sent event stream and ``accept_event`` is
+    given, events are read as they arrive and the first one whose JSON data
+    ``accept_event`` accepts becomes the response body; the stream is closed
+    then, so a server that keeps it open does not cause a timeout.
 
     429 raises :class:`RateLimited`; other statuses, timeouts and transport
     errors raise what ``error`` (or ``timeout_error``) builds. 5xx, 408 and
     transport errors are retryable; other 4xx are not.
     """
     data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    req = urllib.request.Request(url, data=data, method="POST")
+    req = urllib.request.Request(url, data=data, method=method)
     req.add_header("Content-Type", "application/json")
     for k, v in headers.items():
         req.add_header(k, v)
@@ -88,8 +95,16 @@ def post_json(
     try:
         # The URL comes from the deployment's configuration.
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            raw = r.read(MAX_RESPONSE_BYTES + 1)
-            resp = Response(r.status, dict(r.headers.items()), raw)
+            hdrs = dict(r.headers.items())
+            ctype = {k.lower(): v for k, v in hdrs.items()}.get("content-type", "")
+            if accept_event is not None and "text/event-stream" in ctype:
+                event = _read_event(r, accept_event)
+                hdrs = {k: v for k, v in hdrs.items() if k.lower() != "content-type"}
+                hdrs["Content-Type"] = "application/json"
+                resp = Response(r.status, hdrs, event)
+            else:
+                raw = r.read(MAX_RESPONSE_BYTES + 1)
+                resp = Response(r.status, hdrs, raw)
     except urllib.error.HTTPError as e:
         status, hdrs = e.code, dict(e.headers.items()) if e.headers else {}
         e.close()
@@ -109,6 +124,41 @@ def post_json(
     if len(resp.body) > MAX_RESPONSE_BYTES:
         raise error("response too large", resp.status, False)
     return resp
+
+
+def _read_event(stream: Any, accept: Callable[[Any], bool]) -> bytes:
+    """Read server-sent events until one's JSON data is accepted; return
+    that JSON. Returns b"" when the stream ends first, and stops after
+    MAX_RESPONSE_BYTES."""
+    data: list[str] = []
+    total = 0
+    while total <= MAX_RESPONSE_BYTES:
+        line = stream.readline(MAX_RESPONSE_BYTES + 1)
+        if not line:
+            break
+        total += len(line)
+        text = line.decode("utf-8", errors="replace").rstrip("\r\n")
+        if text.startswith("data:"):
+            data.append(text[5:].lstrip(" "))
+            continue
+        if text or not data:
+            continue  # other fields (event:, id:), or a blank line between events
+        payload = "\n".join(data)
+        data = []
+        try:
+            msg = json.loads(payload)
+        except ValueError:
+            continue
+        if accept(msg):
+            return payload.encode("utf-8")
+    if data:  # a last event without the blank line that ends it
+        payload = "\n".join(data)
+        try:
+            if accept(json.loads(payload)):
+                return payload.encode("utf-8")
+        except ValueError:
+            pass
+    return b""
 
 
 def _status_error(

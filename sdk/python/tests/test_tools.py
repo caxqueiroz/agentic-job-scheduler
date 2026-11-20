@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -64,6 +65,29 @@ def test_http_tool_call() -> None:
     assert seen.path == "/publish" and seen.body == {"draft": "synthetic"}
     assert seen.headers["authorization"] == SECRET_MARKER
     assert seen.headers["idempotency-key"] == "00000000-0000-4000-8000-000000000002:draft"
+
+
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "put"])
+def test_http_tool_uses_its_declared_method(method: str) -> None:
+    with FakeServer(Reply(body={"ok": True})) as srv:
+        tools.configure(http_tool(srv.url, method=method))
+        task = tool_task()
+        with running(task) as ctx:
+            agent.finish({"draft": "x"}, task, ctx)
+    assert srv.seen[0].method == method.upper()
+    assert srv.seen[0].body == {"draft": "x"}
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE", "HEAD"])
+def test_http_methods_without_a_body_are_refused(method: str) -> None:
+    with pytest.raises(AgentConfigError, match="method"):
+        http_tool("http://127.0.0.1:9", method=method)
+
+
+def test_unsupported_input_schema_is_refused_when_tools_load() -> None:
+    entry = {"http": {"url": "http://127.0.0.1:9"}, "input_schema": {"$ref": "#/x"}}
+    with pytest.raises(AgentConfigError, match="unsupported keywords"):
+        tools.Tools.from_mapping({"t": entry})
 
 
 def test_idempotency_key_is_stable_across_attempts_and_distinct_per_item() -> None:
@@ -167,7 +191,9 @@ def test_tools_file_and_config_errors() -> None:
     assert srv.seen == []
 
 
-def mcp_server(result: object = None, error: object = None, sse: bool = False) -> FakeServer:
+def mcp_server(
+    result: object = None, error: object = None, sse: bool = False, hold: float = 0.0
+) -> FakeServer:
     def handle(seen: Seen) -> Reply:
         msg = seen.body
         if msg.get("method") == "notifications/initialized":
@@ -184,8 +210,15 @@ def mcp_server(result: object = None, error: object = None, sse: bool = False) -
         else:
             reply["result"] = result
         if sse:
-            stream = f"event: message\ndata: {json.dumps(reply)}\n\n"
-            return Reply(body=stream, headers={"Content-Type": "text/event-stream"})
+            # A notification first, then the reply; with hold the stream
+            # stays open afterwards, as streamable-HTTP servers may do.
+            note = {"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}
+            stream = (
+                f"event: message\ndata: {json.dumps(note)}\n\n"
+                f"event: message\ndata: {json.dumps(reply)}\n\n"
+            )
+            sse_headers = {"Content-Type": "text/event-stream"}
+            return Reply(body=stream, headers=sse_headers, hold=hold)
         return Reply(body=reply)
 
     return FakeServer(handler=handle)
@@ -221,6 +254,33 @@ def test_mcp_sse_and_text_content() -> None:
         with running(task) as ctx:
             out = agent.finish({"draft": "x"}, task, ctx)
     assert out == {"content": [{"type": "text", "text": "done"}]}
+
+
+def test_mcp_stream_left_open_after_the_reply_succeeds_at_once() -> None:
+    # The tool's timeout is 2s; the server keeps the stream open for 10s.
+    result = {"structuredContent": {"id": 9}}
+    with mcp_server(result, sse=True, hold=10.0) as srv:
+        tools.configure(mcp_tools(srv.url))
+        task = tool_task()
+        started = time.monotonic()
+        with running(task) as ctx:
+            out = agent.finish({"draft": "x"}, task, ctx)
+        elapsed = time.monotonic() - started
+    assert out == {"id": 9}
+    assert elapsed < 1.5, elapsed
+
+
+def test_mcp_stream_ending_without_a_reply_is_a_tool_error() -> None:
+    def handle(seen: Seen) -> Reply:
+        note = {"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}
+        stream = f"data: {json.dumps(note)}\n\n"
+        return Reply(body=stream, headers={"Content-Type": "text/event-stream"})
+
+    with FakeServer(handler=handle) as srv:
+        tools.configure(mcp_tools(srv.url))
+        task = tool_task()
+        with running(task) as ctx, pytest.raises(ToolError, match="no JSON-RPC reply"):
+            agent.finish({"draft": "x"}, task, ctx)
 
 
 TOOL_FAILED = {"isError": True, "content": [{"type": "text", "text": BODY_MARKER}]}

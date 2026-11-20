@@ -21,6 +21,9 @@ class Reply:
     body: Any = None  # dict/list -> JSON, str/bytes -> as is
     headers: Mapping[str, str] = field(default_factory=dict)
     delay: float = 0.0
+    #: Keep the connection open this long after the body (no Content-Length),
+    #: like a server-sent event stream that stays open.
+    hold: float = 0.0
 
 
 @dataclass
@@ -28,6 +31,7 @@ class Seen:
     path: str
     headers: dict[str, str]
     body: Any
+    method: str = "POST"
 
 
 class FakeServer:
@@ -49,7 +53,8 @@ class FakeServer:
                     body = json.loads(raw) if raw else None
                 except ValueError:
                     body = raw
-                seen = Seen(self.path, {k.lower(): v for k, v in self.headers.items()}, body)
+                headers = {k.lower(): v for k, v in self.headers.items()}
+                seen = Seen(self.path, headers, body, self.command)
                 with outer._lock:
                     outer.seen.append(seen)
                     i = len(outer.seen) - 1
@@ -72,11 +77,18 @@ class FakeServer:
                         self.send_header(k, v)
                     if "content-type" not in {k.lower() for k in reply.headers}:
                         self.send_header("Content-Type", "application/json")
-                    self.send_header("Content-Length", str(len(data)))
+                    if not reply.hold:
+                        self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
                     self.wfile.write(data)
+                    self.wfile.flush()
+                    if reply.hold:
+                        time.sleep(reply.hold)
                 except (BrokenPipeError, ConnectionResetError):
                     pass
+
+            do_PUT = do_POST
+            do_PATCH = do_POST
 
             def log_message(self, *_args: object) -> None:
                 return None

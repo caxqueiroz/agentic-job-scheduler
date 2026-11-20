@@ -36,7 +36,7 @@ from typing import Any, Final, Protocol
 
 from . import _http, runtime
 from .errors import AgentConfigError, InvalidModelOutput, ModelRefusal, ProviderError, SafeError
-from .schema import validate
+from .schema import check_supported, validate
 from .usage import PriceTable
 
 DEFAULT_MAX_TOKENS: Final = 1024
@@ -408,6 +408,9 @@ def complete(
     name = model or prompt.model or ctx.input.config.get("model")
     if not isinstance(name, str) or not name:
         raise AgentConfigError("llm", "no model: set model= on the task or the prompt")
+    if schema is not None:
+        # Before the call: a schema we cannot enforce must not cost tokens.
+        check_supported(schema, "llm output schema")
     request = LLMRequest(
         model=name, messages=prompt.to_messages(), system=prompt.system,
         max_tokens=prompt.max_tokens, json_schema=schema,

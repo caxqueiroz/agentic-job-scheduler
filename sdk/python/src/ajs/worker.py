@@ -237,8 +237,19 @@ async def run_task(
         raise ApplicationError(
             str(exc), *f.details, type=exc.error_type, non_retryable=True
         ) from None
-    except ApplicationError:
-        raise
+    except ApplicationError as exc:
+        # The task's own error: keep its message, type, retryability and
+        # details, and add the usage of any model calls made before it.
+        details = agent.with_usage(exc.details, ctx)
+        if details is None:
+            raise
+        raise ApplicationError(
+            exc.message,
+            *details,
+            type=exc.type,
+            non_retryable=exc.non_retryable,
+            next_retry_delay=exc.next_retry_delay,
+        ) from exc
     except SafeError as exc:
         # Provider and tool failures: a safe message, no traceback, and no
         # cause chain that could carry a response body.
