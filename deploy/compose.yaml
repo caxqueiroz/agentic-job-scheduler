@@ -1,0 +1,121 @@
+# Local development stack. Start with `make dev`, stop with `make down`.
+# Every port is published on 127.0.0.1 only. Credentials here are local
+# development defaults, not secrets.
+name: ajs
+
+x-go-service: &go-service
+  restart: unless-stopped
+  environment: &go-env
+    LOG_LEVEL: info
+    DATABASE_URL: postgres://ajs:ajs@postgres:5432/ajs?sslmode=disable
+    TEMPORAL_ADDRESS: temporal:7233
+  depends_on:
+    postgres:
+      condition: service_healthy
+    temporal:
+      condition: service_started
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ajs
+      POSTGRES_PASSWORD: ajs
+      POSTGRES_DB: ajs
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ajs -d ajs"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  temporal:
+    image: temporalio/auto-setup:1.28.0
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: ajs
+      POSTGRES_PWD: ajs
+      POSTGRES_SEEDS: postgres
+    ports:
+      - "127.0.0.1:7233:7233"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  temporal-ui:
+    image: temporalio/ui:2.36.0
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_CORS_ORIGINS: http://127.0.0.1:3000
+    ports:
+      - "127.0.0.1:8233:8080"
+    depends_on:
+      temporal:
+        condition: service_started
+
+  api:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/go.Dockerfile
+      args:
+        BIN: api
+    environment:
+      <<: *go-env
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  orchestrator:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/go.Dockerfile
+      args:
+        BIN: orchestrator
+    environment:
+      <<: *go-env
+      PORT: "8081"
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  mcp:
+    <<: *go-service
+    build:
+      context: ..
+      dockerfile: deploy/go.Dockerfile
+      args:
+        BIN: mcp
+    environment:
+      <<: *go-env
+      PORT: "8082"
+    ports:
+      - "127.0.0.1:8082:8082"
+
+  python-worker:
+    build:
+      context: ../sdk/python
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: info
+      TEMPORAL_ADDRESS: temporal:7233
+      AJS_TASK_QUEUE: ajs-default
+    depends_on:
+      temporal:
+        condition: service_started
+
+  ui:
+    build:
+      context: ../ui
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  postgres-data:

@@ -1,0 +1,7 @@
+.git
+.caxboard
+bin
+ui/node_modules
+ui/dist
+sdk/python/.venv
+**/__pycache__
