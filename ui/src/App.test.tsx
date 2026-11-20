@@ -245,8 +245,8 @@ describe("task page", () => {
     expect(rows).toHaveLength(2);
     expect(within(rows[0]).getByText("5.0s")).toBeInTheDocument();
     const section = (title: string) => screen.getByRole("heading", { name: title }).parentElement!;
-    expect(section("Inputs")).toHaveTextContent("This task takes no inputs.");
-    expect(section("Outputs")).toHaveTextContent("Not available yet: task fetch has not succeeded.");
+    expect(within(section("Inputs")).getByRole("group", { name: "Attempt #2" })).toHaveTextContent("No inputs recorded.");
+    expect(section("Outputs")).toHaveTextContent("No attempt has succeeded yet.");
     expect(await within(section("Logs")).findByText("No log lines yet.")).toBeInTheDocument();
     expect(screen.getByText("Cost", { selector: "dt" }).nextSibling).toHaveTextContent("none recorded");
   });
@@ -546,41 +546,61 @@ const ioSpec: JsonObject = {
 };
 
 describe("task inputs and outputs", () => {
+  // Inputs as the API returns them: recorded per attempt. The API redacts
+  // them already; the page redacts secret-looking keys again.
   const ioRuns = () => [
-    Object.assign(taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), {
+    Object.assign(taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 2, "boom"), {
+      inputs: { topic: "weather", api_key: "should-not-show" },
+    }),
+    Object.assign(taskRun("fetch", 2, TaskRunStatus.SUCCEEDED, 3, 5), {
+      inputs: { topic: "weather", attempt_note: "retry" },
       outputs: { docs: ["d0", "d1"], session_token: "should-not-show-either" },
     }),
-    Object.assign(taskRun("summarize[1]", 1, TaskRunStatus.SUCCEEDED, 5, 7), { outputs: { summary: "short" } }),
+    Object.assign(taskRun("summarize[0]", 1, TaskRunStatus.SUCCEEDED, 5, 7), { inputs: { doc: "d0" }, outputs: { summary: "s0" } }),
+    Object.assign(taskRun("summarize[1]", 1, TaskRunStatus.RUNNING, 5), { inputs: { doc: "d1" } }),
   ];
 
-  it("shows a task's resolved inputs and outputs with secrets redacted", async () => {
+  it("shows each attempt's stored inputs and the succeeded attempt's outputs, redacted", async () => {
     renderApp(backend({ versions: [version("digest", 2, ioSpec)], taskRuns: ioRuns() }), `/runs/${runID}/tasks/fetch`);
     const inputs = (await screen.findByRole("heading", { name: "Inputs" })).parentElement!;
-    expect(await within(inputs).findByText(/"topic": "weather"/)).toBeInTheDocument();
-    expect(inputs).toHaveTextContent(`"api_key": "••••"`);
+    const first = within(inputs).getByRole("group", { name: "Attempt #1" });
+    expect(first).toHaveTextContent(`"topic": "weather"`);
+    expect(first).toHaveTextContent(`"api_key": "••••"`);
+    expect(within(inputs).getByRole("group", { name: "Attempt #2" })).toHaveTextContent(`"attempt_note": "retry"`);
+
     const outputs = screen.getByRole("heading", { name: "Outputs" }).parentElement!;
-    expect(outputs).toHaveTextContent(`"session_token": "••••"`);
-    expect(outputs).toHaveTextContent(`"d1"`);
+    expect(within(outputs).queryByRole("group", { name: "Attempt #1" })).not.toBeInTheDocument();
+    const out = within(outputs).getByRole("group", { name: "Attempt #2" });
+    expect(out).toHaveTextContent(`"session_token": "••••"`);
+    expect(out).toHaveTextContent(`"d1"`);
     expect(screen.queryByText(/should-not-show/)).not.toBeInTheDocument();
   });
 
-  it("shows a fan-out instance's item and outputs", async () => {
+  it("shows one fan-out instance's inputs", async () => {
     renderApp(
       backend({ versions: [version("digest", 2, ioSpec)], taskRuns: ioRuns() }),
       `/runs/${runID}/tasks/${encodeURIComponent("summarize[1]")}`,
     );
     const inputs = (await screen.findByRole("heading", { name: "Inputs" })).parentElement!;
-    expect(await within(inputs).findByText(/"doc": "d1"/)).toBeInTheDocument();
+    expect(await within(inputs).findByRole("group", { name: "summarize[1] #1" })).toHaveTextContent(`"doc": "d1"`);
+    expect(within(inputs).queryByRole("group", { name: "summarize[0] #1" })).not.toBeInTheDocument();
     const outputs = screen.getByRole("heading", { name: "Outputs" }).parentElement!;
-    expect(outputs).toHaveTextContent(`"summary": "short"`);
+    expect(outputs).toHaveTextContent("No attempt has succeeded yet.");
   });
 
-  it("says what is not known yet on a running fan-out", async () => {
+  it("shows every instance's inputs on the whole fan-out", async () => {
     renderApp(backend({ versions: [version("digest", 2, ioSpec)], taskRuns: ioRuns() }), `/runs/${runID}/tasks/summarize`);
     const inputs = (await screen.findByRole("heading", { name: "Inputs" })).parentElement!;
-    expect(await within(inputs).findByText(/the fan-out item, different for each instance/)).toBeInTheDocument();
+    expect(await within(inputs).findByRole("group", { name: "summarize[0] #1" })).toHaveTextContent(`"doc": "d0"`);
+    expect(within(inputs).getByRole("group", { name: "summarize[1] #1" })).toHaveTextContent(`"doc": "d1"`);
     const outputs = screen.getByRole("heading", { name: "Outputs" }).parentElement!;
-    expect(outputs).toHaveTextContent("Not available yet: fan-out summarize has not finished.");
+    expect(within(outputs).getByRole("group", { name: "summarize[0] #1" })).toHaveTextContent(`"summary": "s0"`);
+  });
+
+  it("says when an attempt recorded no inputs", async () => {
+    renderApp(backend({ taskRuns: [taskRun("fetch", 1, TaskRunStatus.RUNNING, 0)] }), `/runs/${runID}/tasks/fetch`);
+    const inputs = (await screen.findByRole("heading", { name: "Inputs" })).parentElement!;
+    expect(await within(inputs).findByRole("group", { name: "Attempt #1" })).toHaveTextContent("No inputs recorded.");
   });
 });
 

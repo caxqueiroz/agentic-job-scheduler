@@ -17,11 +17,11 @@ Run and task pages refresh every 2 seconds until the run finishes; run lists
 refresh every 5 seconds. Task logs follow new lines on the same interval and
 read once more when the run finishes. Polling pauses while the tab is hidden.
 
-A task's inputs are not stored by the API: the page works them out from the
-job spec the way the orchestrator does (run inputs, literals, upstream
-outputs, the fan-out item). An upstream fan-out's outputs are shown only once
-it has finished. Costs are summed over every attempt, failed ones included,
-and marked partial when a call had no configured price.
+A task page shows the inputs each attempt was started with, as the API
+stored them (already redacted; the page redacts secret-looking keys again),
+and the outputs of each succeeded attempt. Costs are summed over every
+attempt, failed ones included, and marked partial when a call had no
+configured price.
 
 ## Sign-in
 

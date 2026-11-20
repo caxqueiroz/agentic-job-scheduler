@@ -6,7 +6,7 @@ import { Approvals } from "../Approvals";
 import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
 import { durationBetween, formatCost, formatDuration, formatTime, formatTokens, none, sumUsage } from "../format";
 import { Scope } from "../gen/ajs/v1/token_pb";
-import { ownOutputs, resolveTaskInputs, type Outputs, type RunData, type TaskInputs } from "../inputs";
+import { TaskRunStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
 import { redactText } from "../redact";
 import { useClients, useSession } from "../useSession";
 import { graphOf, kindLabel, parseSpec } from "../spec";
@@ -71,10 +71,6 @@ export function TaskPage() {
   const [label, tone] = summaryLabel(summary, wholeFanOut, completion);
   const recorded = summary?.instances.length ?? 0;
 
-  const data: RunData | null =
-    spec && run ? { spec, inputs: run.inputs ?? {}, taskRuns: res.data?.taskRuns ?? [], status: run.status } : null;
-  const inputs = data ? resolveTaskInputs(data, taskId, only) : null;
-  const outputs = data ? ownOutputs(data, taskId, only) : null;
   const usage = sumUsage(attempts.map((a) => a.usage));
   const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
   const approvals = (res.data?.approvals ?? []).filter((a) => a.taskId === taskId);
@@ -197,11 +193,21 @@ export function TaskPage() {
 
       <div className="grid">
         <Section title="Inputs">
-          <p className="muted">Resolved from the job spec, the run inputs and upstream outputs.</p>
-          <InputsView inputs={inputs} loading={version.loading} />
+          <AttemptValues
+            attempts={attempts}
+            fanOut={fanOut}
+            valueOf={(a) => a.inputs}
+            empty={(a) => (a.status === TaskRunStatus.SKIPPED ? "Skipped, so it had no inputs." : "No inputs recorded.")}
+          />
         </Section>
         <Section title="Outputs">
-          <OutputsView outputs={outputs} loading={version.loading} />
+          <AttemptValues
+            attempts={attempts.filter((a) => a.status === TaskRunStatus.SUCCEEDED)}
+            fanOut={fanOut}
+            valueOf={(a) => a.outputs}
+            empty={() => "No outputs."}
+            none="No attempt has succeeded yet."
+          />
         </Section>
       </div>
       <Section title="Logs" id="logs">
@@ -220,41 +226,33 @@ export function TaskPage() {
   );
 }
 
-function InputsView({ inputs, loading }: { inputs: TaskInputs | null; loading: boolean }) {
-  if (!inputs) {
-    return <p className="muted">{loading ? "Loading…" : "Unavailable: the task is not in the job spec."}</p>;
-  }
-  const empty = Object.keys(inputs.args).length === 0 && inputs.unavailable.length === 0 && inputs.perItem.length === 0;
-  if (empty) {
-    return <p className="muted">This task takes no inputs.</p>;
+type AttemptValuesProps = {
+  attempts: readonly TaskRun[];
+  fanOut: boolean;
+  valueOf: (a: TaskRun) => TaskRun["inputs"];
+  empty: (a: TaskRun) => string;
+  none?: string;
+};
+
+// AttemptValues shows a JSON object recorded for each attempt (its inputs or
+// outputs) with secret-looking keys redacted. The API stores and returns
+// inputs redacted already; JsonView redacts again on the way to the page.
+function AttemptValues({ attempts, fanOut, valueOf, empty, none = "No attempt has started yet." }: AttemptValuesProps) {
+  if (attempts.length === 0) {
+    return <p className="muted">{none}</p>;
   }
   return (
     <>
-      {Object.keys(inputs.args).length > 0 && <JsonView value={inputs.args} />}
-      {(inputs.unavailable.length > 0 || inputs.perItem.length > 0) && (
-        <ul className="pending-inputs">
-          {inputs.perItem.map((name) => (
-            <li key={name}>
-              <span className="mono">{name}</span>: the fan-out item, different for each instance
-            </li>
-          ))}
-          {inputs.unavailable.map(([name, why]) => (
-            <li key={name}>
-              <span className="mono">{name}</span>: not available yet ({why})
-            </li>
-          ))}
-        </ul>
-      )}
+      {attempts.map((a) => {
+        const v = valueOf(a);
+        const name = `${fanOut ? a.taskId : "Attempt"} #${a.attempt}`;
+        return (
+          <div key={`${a.taskId}#${a.attempt}`} className="attempt-value" role="group" aria-label={name}>
+            <h3 className="mono">{name}</h3>
+            {v && Object.keys(v).length > 0 ? <JsonView value={v} /> : <p className="muted">{empty(a)}</p>}
+          </div>
+        );
+      })}
     </>
   );
-}
-
-function OutputsView({ outputs, loading }: { outputs: Outputs | null; loading: boolean }) {
-  if (!outputs) {
-    return <p className="muted">{loading ? "Loading…" : "Unavailable: the task is not in the job spec."}</p>;
-  }
-  if ("unavailable" in outputs) {
-    return <p className="muted">Not available yet: {outputs.unavailable}.</p>;
-  }
-  return <JsonView value={outputs.value} />;
 }
