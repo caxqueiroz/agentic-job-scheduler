@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "ajs/v1/token.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// AuthService describes the caller.
+service AuthService {
+  // WhoAmI returns the namespace and scopes of the caller's token. The UI
+  // calls it to sign in. Requires scope read.
+  rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {}
+}
+
+message WhoAmIRequest {}
+
+message WhoAmIResponse {
+  // Name of the namespace the token belongs to.
+  string namespace = 1;
+  // Scopes the token carries. ADMIN implies every other scope.
+  repeated Scope scopes = 2;
+  // ID of the token (never the secret).
+  string token_id = 3;
+}
