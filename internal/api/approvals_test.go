@@ -131,6 +131,11 @@ func TestGetRunUsageAndApprovals(t *testing.T) {
 		}
 	}
 	h.approvalRow(run.GetId(), "review", runs.ApprovalWaiting)
+	h.approvalRow(run.GetId(), "publish", runs.ApprovalWaiting)
+	if _, err := h.pool.Exec(ctx, `UPDATE approvals SET status = 'approved', decided_by_name = 'synthetic approver',
+			decided_at = now(), request_id = 'req-synthetic-1' WHERE run_id = $1 AND task_id = 'publish'`, run.GetId()); err != nil {
+		t.Fatal(err)
+	}
 
 	resp, err := c.runs.GetRun(ctx, connect.NewRequest(&ajsv1.GetRunRequest{RunId: run.GetId()}))
 	if err != nil {
@@ -149,7 +154,17 @@ func TestGetRunUsageAndApprovals(t *testing.T) {
 		t.Fatalf("task without usage %v", tasks[2])
 	}
 	a := resp.Msg.GetApprovals()
-	if len(a) != 1 || a[0].GetStatus() != ajsv1.ApprovalStatus_APPROVAL_STATUS_WAITING || a[0].GetMessage() != "Publish?" {
+	byTask := map[string]*ajsv1.Approval{}
+	for _, ap := range a {
+		byTask[ap.GetTaskId()] = ap
+	}
+	if w := byTask["review"]; len(a) != 2 || w.GetStatus() != ajsv1.ApprovalStatus_APPROVAL_STATUS_WAITING ||
+		w.GetMessage() != "Publish?" || w.GetRequestId() != "" {
 		t.Fatalf("approvals %v", a)
+	}
+	// A decided approval carries the request id of the decision applied.
+	if d := byTask["publish"]; d.GetStatus() != ajsv1.ApprovalStatus_APPROVAL_STATUS_APPROVED ||
+		d.GetRequestId() != "req-synthetic-1" || d.GetDecidedBy() != "synthetic approver" {
+		t.Fatalf("decided approval %v", d)
 	}
 }

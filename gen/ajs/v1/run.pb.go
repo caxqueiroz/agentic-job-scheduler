@@ -480,8 +480,11 @@ type Approval struct {
 	DecidedByTokenId string                 `protobuf:"bytes,8,opt,name=decided_by_token_id,json=decidedByTokenId,proto3" json:"decided_by_token_id,omitempty"`
 	DecidedAt        *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=decided_at,json=decidedAt,proto3" json:"decided_at,omitempty"`
 	Comment          string                 `protobuf:"bytes,10,opt,name=comment,proto3" json:"comment,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The request_id (from ApproveResponse or RejectResponse) of the decision
+	// that was applied. Empty while waiting, for a timeout or a cancellation.
+	RequestId     string `protobuf:"bytes,11,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Approval) Reset() {
@@ -580,6 +583,13 @@ func (x *Approval) GetDecidedAt() *timestamppb.Timestamp {
 func (x *Approval) GetComment() string {
 	if x != nil {
 		return x.Comment
+	}
+	return ""
+}
+
+func (x *Approval) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
 	}
 	return ""
 }
@@ -2422,7 +2432,7 @@ var File_ajs_v1_run_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_run_proto_rawDesc = "" +
 	"\n" +
-	"\x10ajs/v1/run.proto\x12\x06ajs.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa9\x03\n" +
+	"\x10ajs/v1/run.proto\x12\x06ajs.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc8\x03\n" +
 	"\bApproval\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12.\n" +
 	"\x06status\x18\x02 \x01(\x0e2\x16.ajs.v1.ApprovalStatusR\x06status\x12\x18\n" +
@@ -2438,7 +2448,9 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"decided_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tdecidedAt\x12\x18\n" +
 	"\acomment\x18\n" +
-	" \x01(\tR\acomment\"Z\n" +
+	" \x01(\tR\acomment\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\v \x01(\tR\trequestId\"Z\n" +
 	"\x0eApproveRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x17\n" +
 	"\atask_id\x18\x02 \x01(\tR\x06taskId\x12\x18\n" +

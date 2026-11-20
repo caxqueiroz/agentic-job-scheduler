@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"fmt"
-	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -35,20 +33,22 @@ var ToolNames = []string{
 	ToolGetTaskLogs, ToolApprove, ToolReject, ToolCancelRun, ToolExplainFailure,
 }
 
-// DeferredTools are registered with their final schemas but answer
-// not_available until the API they need exists.
-var DeferredTools = []string{ToolGetTaskLogs, ToolApprove, ToolReject}
-
 // Limits shared by schemas and handlers.
 const (
-	maxPageSize    = 500
-	maxJobNameLen  = 200
-	maxTaskIDLen   = 200
-	maxCommentLen  = 2000
-	maxLogLines    = 1000
-	maxPageToken   = 1024
-	uuidPattern    = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
-	jobNamePattern = `^\S(.*\S)?$`
+	maxPageSize   = 500
+	maxJobNameLen = 200
+	// maxTaskIDLen leaves room for a fan-out suffix such as "[12]".
+	maxTaskIDLen    = 220
+	maxCommentLen   = 2000
+	maxCommentBytes = 4096 // the API's limit on an approval comment
+	maxLogLines     = 500  // the API's largest page of log lines
+	defaultLogLines = 200
+	maxPageToken    = 1024
+	// maxLogPageToken is larger: a log cursor wraps the API's cursor, which
+	// holds the task id.
+	maxLogPageToken = 4096
+	uuidPattern     = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
+	jobNamePattern  = `^\S(.*\S)?$`
 )
 
 // ---- inputs and outputs ---------------------------------------------------
@@ -109,8 +109,9 @@ type RunIDInput struct {
 
 // GetRunOutput is the output of get_run.
 type GetRunOutput struct {
-	Run      Run       `json:"run"`
-	TaskRuns []TaskRun `json:"task_runs" jsonschema:"every task attempt so far, in order"`
+	Run       Run        `json:"run"`
+	TaskRuns  []TaskRun  `json:"task_runs" jsonschema:"every task attempt so far, in order"`
+	Approvals []Approval `json:"approvals" jsonschema:"the run's approval steps, in the order they were requested; approve and reject act on those with status waiting"`
 }
 
 // ListRunsInput is the input of list_runs.
@@ -133,13 +134,14 @@ type ListRunsOutput struct {
 type GetTaskLogsInput struct {
 	RunID     string `json:"run_id" jsonschema:"run ID (UUID)"`
 	TaskID    string `json:"task_id" jsonschema:"task ID as shown in get_run task_runs, e.g. fetch or fetch[2]"`
-	Attempt   int32  `json:"attempt,omitempty" jsonschema:"attempt number, from 1; omit for the latest attempt"`
-	Limit     int32  `json:"limit,omitempty" jsonschema:"most log lines to return, 1 to 1000; default 200"`
-	PageToken string `json:"page_token,omitempty" jsonschema:"next_page_token from the previous get_task_logs call"`
+	Attempt   int32  `json:"attempt,omitempty" jsonschema:"attempt number, from 1; omit for the latest attempt. With page_token, omit it or pass the attempt of the first page"`
+	Limit     int32  `json:"limit,omitempty" jsonschema:"most log lines to return, 1 to 500; default 200"`
+	PageToken string `json:"page_token,omitempty" jsonschema:"next_page_token from the previous get_task_logs call with the same run_id and task_id; it keeps the attempt of the first page"`
 }
 
 // LogLine is one task log line.
 type LogLine struct {
+	Seq     int64  `json:"seq" jsonschema:"position of the line within the attempt, from 0"`
 	Time    string `json:"time" jsonschema:"RFC 3339 time"`
 	Level   string `json:"level" jsonschema:"debug, info, warning or error"`
 	Message string `json:"message"`
@@ -149,9 +151,9 @@ type LogLine struct {
 type GetTaskLogsOutput struct {
 	RunID         string    `json:"run_id"`
 	TaskID        string    `json:"task_id"`
-	Attempt       int32     `json:"attempt"`
+	Attempt       int32     `json:"attempt" jsonschema:"the attempt the lines belong to"`
 	Lines         []LogLine `json:"lines" jsonschema:"oldest first"`
-	NextPageToken string    `json:"next_page_token,omitempty"`
+	NextPageToken string    `json:"next_page_token,omitempty" jsonschema:"pass as page_token to get the next lines of the same attempt; absent on the last page"`
 }
 
 // ApproveInput is the input of approve.
@@ -170,10 +172,11 @@ type RejectInput struct {
 
 // DecisionOutput is the output of approve and reject.
 type DecisionOutput struct {
-	RunID     string `json:"run_id"`
-	TaskID    string `json:"task_id"`
-	Decision  string `json:"decision" jsonschema:"approved or rejected"`
-	DecidedAt string `json:"decided_at" jsonschema:"RFC 3339 time"`
+	RunID       string `json:"run_id"`
+	TaskID      string `json:"task_id"`
+	Decision    string `json:"decision" jsonschema:"approve or reject: the decision submitted"`
+	RequestID   string `json:"request_id" jsonschema:"identifies this decision in the run's history"`
+	SubmittedAt string `json:"submitted_at" jsonschema:"when the decision was submitted (RFC 3339)"`
 }
 
 // ExplainFailureOutput is the output of explain_failure, shared with the
@@ -240,23 +243,27 @@ func (s *Server) addTools() error {
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolGetTaskLogs, Title: "Get task logs", Annotations: readOnly,
-				Description: "Get the log lines of one task attempt of a run, oldest first. Use get_run to find task IDs and attempts. " +
-					"Needs scope read. Not available yet in this version of the scheduler: it answers not_available.",
+				Description: "Get the log lines of one task attempt of a run, oldest first. Use get_run to find task IDs " +
+					"(fan-out items look like fetch[2]) and attempts; without attempt you get the latest one. Results are paged: " +
+					"when next_page_token is present, call again with the same run_id and task_id and it as page_token; " +
+					"the token keeps the attempt of the first page, even if a new attempt starts meanwhile. Needs scope read.",
 			}, s.getTaskLogs, uuidRule("run_id"), taskIDRule("task_id"), minRule("attempt", 1),
-				rangeRule("limit", 1, maxLogLines), maxLenRule("page_token", maxPageToken))
+				rangeRule("limit", 1, maxLogLines), maxLenRule("page_token", maxLogPageToken))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolApprove, Title: "Approve a waiting step", Annotations: decisionAnn,
-				Description: "Approve an approval task that a run is waiting on, so the run continues. The decision is final. " +
-					"Needs scope approve (in this version also read). Not available yet in this version of the scheduler: it answers not_available.",
+				Description: "Approve an approval task that a run is waiting on (see approvals in get_run), so the run continues. " +
+					"The decision is recorded with the name of your API token. The run applies the first decision it gets, " +
+					"so confirm the outcome with get_run. A step that is not waiting fails with failed_precondition. Needs scope approve.",
 			}, s.approve, uuidRule("run_id"), taskIDRule("task_id"), maxLenRule("comment", maxCommentLen))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolReject, Title: "Reject a waiting step", Annotations: decisionAnn,
-				Description: "Reject an approval task that a run is waiting on, with a reason. The decision is final and the approval task fails. " +
-					"Needs scope approve (in this version also read). Not available yet in this version of the scheduler: it answers not_available.",
+				Description: "Reject an approval task that a run is waiting on (see approvals in get_run), with a reason; the approval task fails. " +
+					"The decision is recorded with the name of your API token. The run applies the first decision it gets, " +
+					"so confirm the outcome with get_run. A step that is not waiting fails with failed_precondition. Needs scope approve.",
 			}, s.reject, uuidRule("run_id"), taskIDRule("task_id"), lenRule("reason", 1, maxCommentLen))
 		},
 		func() error {
@@ -371,7 +378,10 @@ func (s *Server) getRun(ctx context.Context, in RunIDInput) (GetRunOutput, error
 	if err != nil {
 		return GetRunOutput{}, fromAPI("get run", err)
 	}
-	return GetRunOutput{Run: runFromProto(resp.Msg.GetRun()), TaskRuns: taskRunsFromProto(resp.Msg.GetTaskRuns())}, nil
+	return GetRunOutput{
+		Run: runFromProto(resp.Msg.GetRun()), TaskRuns: taskRunsFromProto(resp.Msg.GetTaskRuns()),
+		Approvals: approvalsFromProto(resp.Msg.GetApprovals()),
+	}, nil
 }
 
 func (s *Server) listRuns(ctx context.Context, in ListRunsInput) (ListRunsOutput, error) {
@@ -410,63 +420,6 @@ func parseTime(field, v string) (*timestamppb.Timestamp, error) {
 		return nil, invalidArgument("%s: want an RFC 3339 time such as 2026-01-02T15:04:05Z, got %q", field, v)
 	}
 	return timestamppb.New(t), nil
-}
-
-// getTaskLogs waits for the task log API (AJS-05). The run is looked up
-// first, so an unknown run or a token without scope read still gets the
-// answer it will get once logs exist.
-func (s *Server) getTaskLogs(ctx context.Context, in GetTaskLogsInput) (GetTaskLogsOutput, error) {
-	if _, err := s.runs.GetRun(ctx, connect.NewRequest(&ajsv1.GetRunRequest{RunId: in.RunID})); err != nil {
-		return GetTaskLogsOutput{}, fromAPI("get run", err)
-	}
-	return GetTaskLogsOutput{}, notAvailable(ToolGetTaskLogs, "task log store (AJS-05)")
-}
-
-// approve and reject wait for the approval API (AJS-07). Until then they
-// check the token and scope approve with the API, so a caller gets the
-// refusal it will get once approvals exist, and only then not_available.
-func (s *Server) approve(ctx context.Context, _ ApproveInput) (DecisionOutput, error) {
-	if err := s.requireScope(ctx, ajsv1.Scope_SCOPE_APPROVE); err != nil {
-		return DecisionOutput{}, err
-	}
-	return DecisionOutput{}, notAvailable(ToolApprove, "approval steps (AJS-07)")
-}
-
-func (s *Server) reject(ctx context.Context, in RejectInput) (DecisionOutput, error) {
-	if strings.TrimSpace(in.Reason) == "" {
-		return DecisionOutput{}, invalidArgument("reason: must not be blank")
-	}
-	if err := s.requireScope(ctx, ajsv1.Scope_SCOPE_APPROVE); err != nil {
-		return DecisionOutput{}, err
-	}
-	return DecisionOutput{}, notAvailable(ToolReject, "approval steps (AJS-07)")
-}
-
-// requireScope asks the API who the caller is (AuthService.WhoAmI) and
-// checks that the token holds scope want (admin holds every scope). An
-// unknown or revoked token gets unauthenticated. WhoAmI itself needs scope
-// read, so a token without read is refused too: its scopes cannot be read.
-func (s *Server) requireScope(ctx context.Context, want ajsv1.Scope) error {
-	resp, err := s.auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
-	if connect.CodeOf(err) == connect.CodePermissionDenied {
-		return &ToolError{
-			Code: CodePermissionDenied,
-			Message: fmt.Sprintf("token lacks scope %q: until approvals are in the API, this tool also needs scope read to check the token's scopes",
-				"read"),
-		}
-	}
-	if err != nil {
-		return fromAPI("check token", err)
-	}
-	for _, sc := range resp.Msg.GetScopes() {
-		if sc == want || sc == ajsv1.Scope_SCOPE_ADMIN {
-			return nil
-		}
-	}
-	return &ToolError{
-		Code:    CodePermissionDenied,
-		Message: fmt.Sprintf("token lacks scope %q", enumName(want.String(), "SCOPE_")),
-	}
 }
 
 func (s *Server) cancelRun(ctx context.Context, in RunIDInput) (RunOutput, error) {

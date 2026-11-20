@@ -87,15 +87,6 @@ func invalidArgument(format string, args ...any) error {
 	return &ToolError{Code: CodeInvalidArgument, Message: fmt.Sprintf(format, args...)}
 }
 
-// notAvailable reports a tool whose API is not in this version of the
-// scheduler.
-func notAvailable(tool, needs string) error {
-	return &ToolError{
-		Code:    CodeNotAvailable,
-		Message: fmt.Sprintf("%s is not available yet: the scheduler API has no %s. The input was valid; do not retry until the server is upgraded", tool, needs),
-	}
-}
-
 // fromAPI turns an API error into a tool error. The API's messages are
 // written for clients and never hold secrets, so they are passed on.
 func fromAPI(what string, err error) error {

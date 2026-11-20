@@ -51,23 +51,40 @@ bearer header.
 | `list_jobs` | Jobs in the namespace with their latest version, paged | read |
 | `describe_job` | One job version: tasks and dependencies, full spec, and `input_schema` | read |
 | `start_run` | Start a run with inputs checked against the input schema. Not idempotent: each call starts a run | run |
-| `get_run` | A run with its status, inputs, error and every task attempt | read |
+| `get_run` | A run with its status, inputs, error, every task attempt and its approval steps (status, who decided, when, comment) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
 | `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
-| `get_task_logs` | Log lines of one task attempt. **Not available yet** (needs AJS-05) | read |
-| `approve` | Approve a waiting approval step. **Not available yet** (needs AJS-07) | approve (for now also read) |
-| `reject` | Reject a waiting approval step with a reason. **Not available yet** (needs AJS-07) | approve (for now also read) |
+| `get_task_logs` | Log lines of one task attempt, oldest first, paged | read |
+| `approve` | Approve a waiting approval step, with an optional comment | approve |
+| `reject` | Reject a waiting approval step with a reason | approve |
 
-`get_task_logs`, `approve` and `reject` already have their final input
-schemas and descriptions. They validate their input, and they answer with a
-`not_available` error until the API they need exists. `get_task_logs` first
-looks up the run, so a token without read, or a run in another namespace,
-gets the same answer it will get once logs exist. `approve` and `reject`
-first check the token and its scopes with `AuthService.WhoAmI`, so an
-unknown or revoked token gets `unauthenticated` and a token without approve
-(or admin) gets `permission_denied`. `WhoAmI` needs scope read, so until the
-approval API exists these two tools also need read.
+### Task logs
+
+`get_task_logs` takes a `task_id` as `get_run` shows it: `fetch`, or
+`fetch[2]` for item 2 of a fan-out task. Without `attempt` it reads the
+latest attempt recorded for that task. A task with no attempts gets
+`not_found`. `limit` is 1 to 500 lines (default 200). Each line has `seq`,
+`time`, `level` (`debug`, `info`, `warning` or `error`) and `message`.
+
+When `next_page_token` is present, call again with the same `run_id` and
+`task_id` and the token as `page_token`. The token keeps the attempt the
+first page used. If a retry starts between calls, the next pages still come
+from that attempt, so no lines are skipped. Passing a different `attempt`
+together with a token gets `invalid_argument`.
+
+### Approvals
+
+`approve` and `reject` act on an approval step whose status in `get_run` is
+`waiting`. A step that is decided, timed out or cancelled, or a finished
+run, gets `failed_precondition`. An unknown step gets `not_found`. The
+reject `reason` is recorded as the decision's comment. Comments and reasons
+are at most 2000 characters and 4096 bytes.
+
+The API records the name and ID of the caller's API token as the decider.
+The tools return a `request_id` once the decision is submitted. The run's
+workflow applies the first decision it receives, so read the outcome,
+`decided_by` and `decided_at` from `get_run`.
 
 Over HTTP, the server checks each bearer token with `AuthService.WhoAmI`. A
 valid token without read (e.g. only run) is still accepted; the API then
@@ -90,10 +107,10 @@ a stable code, then `: ` and a message:
 | Code | Meaning |
 |------|---------|
 | `invalid_argument` | The input fails the schema or the job's input schema |
-| `not_found` | No such job or run in the token's namespace |
+| `not_found` | No such job, run, task or approval step in the token's namespace |
 | `permission_denied` | The token lacks the scope the tool needs |
 | `unauthenticated` | No token, or an unknown or revoked one |
-| `failed_precondition` | The request conflicts with the current state |
+| `failed_precondition` | The request conflicts with the current state, e.g. an approval step that is not waiting |
 | `unavailable` | The API cannot be reached; retry later |
 | `not_available` | The tool exists but this version of the scheduler cannot do it yet; do not retry |
 | `internal` | Unexpected server error |
