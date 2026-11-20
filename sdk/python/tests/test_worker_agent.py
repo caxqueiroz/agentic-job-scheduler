@@ -17,8 +17,8 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from agentkit import BODY_MARKER, PROMPT_MARKER, assert_clean
-from fakehttp import FakeServer, Reply
+from agentkit import BODY_MARKER, PROMPT_MARKER, SECRET_MARKER, assert_clean
+from fakehttp import FakeServer, RawServer, Reply
 from temporalio.exceptions import ApplicationError
 from temporalio.testing import ActivityEnvironment
 
@@ -197,3 +197,26 @@ def test_tool_rate_limit_is_retryable_with_its_delay() -> None:
     assert info.value.type == "RateLimited" and not info.value.non_retryable
     assert info.value.details[0]["retry_after_s"] == 7
     assert_clean(info.value.message)
+
+
+def test_malformed_tool_response_logs_nothing_secret() -> None:
+    # The worker logs and indexes failures; a raw status line must not get through.
+    raw = f"HTTP/1.1 SYNTH {SECRET_MARKER}\r\n\r\n".encode()
+    buf = io.StringIO()
+    stream = logging.StreamHandler(buf)
+    root = logging.getLogger()
+    old = root.level
+    root.addHandler(stream)
+    root.setLevel(logging.DEBUG)
+    try:
+        with RawServer(raw) as srv:
+            tools.configure(tools.Tools.from_mapping({"blog.publish": {"http": {"url": srv.url}}}))
+            with pytest.raises(ApplicationError) as info:
+                run(lambda: {}, kind="tool", config={"tool": "blog.publish"}, output_schema=None)
+    finally:
+        root.removeHandler(stream)
+        root.setLevel(old)
+    err = info.value
+    assert err.type == "ToolError" and not err.non_retryable and err.__cause__ is None
+    assert "Traceback" not in buf.getvalue()
+    assert_clean(err.message, repr(err.details), buf.getvalue())

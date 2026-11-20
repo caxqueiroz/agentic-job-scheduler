@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import email.utils
+import http.client
 import json
 import time
 import urllib.error
@@ -118,6 +119,12 @@ def post_json(
         )
     except OSError:
         failure = error("connection failed", None, True)
+    except http.client.HTTPException:
+        # A malformed status line or a cut-off body; these exceptions carry
+        # raw response text, so only a fixed description goes on.
+        failure = error("invalid HTTP response", None, True)
+    except UnicodeError:
+        failure = error("invalid HTTP response", None, True)
     if failure is not None:
         raise failure
     assert resp is not None

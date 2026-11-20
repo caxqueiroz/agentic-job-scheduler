@@ -24,7 +24,6 @@ property names the schema declares; an object key that comes from the data
 
 from __future__ import annotations
 
-import json
 import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
@@ -111,21 +110,10 @@ def _pointer(path: Sequence[str | int]) -> str:
     return "".join("/" + str(p).replace("~", "~0").replace("/", "~1") for p in path)
 
 
-def _canonical(value: object) -> str:
-    """A key for JSON equality: 1 and 1.0 are equal, true and 1 are not."""
-
-    def norm(v: object) -> object:
-        if isinstance(v, bool) or v is None or isinstance(v, str):
-            return v
-        if isinstance(v, int | float):
-            return float(v)
-        if isinstance(v, Mapping):
-            return {str(k): norm(x) for k, x in v.items()}
-        if isinstance(v, list | tuple):
-            return [norm(x) for x in v]
-        return repr(v)
-
-    return json.dumps(norm(value), sort_keys=True)
+def _has_duplicates(items: Sequence[Any]) -> bool:
+    """Whether two items are equal under JSON equality. Pairwise with
+    _equal, so integers compare exactly (no float conversion) at any size."""
+    return any(_equal(items[i], items[j]) for i in range(len(items)) for j in range(i))
 
 
 def _equal(a: object, b: object) -> bool:
@@ -265,10 +253,8 @@ def _check_array(
         errors.append(f"{where}: minItems")
     if isinstance(schema.get("maxItems"), int) and len(value) > schema["maxItems"]:
         errors.append(f"{where}: maxItems")
-    if schema.get("uniqueItems") is True:
-        seen = [_canonical(v) for v in value]
-        if len(set(seen)) != len(seen):
-            errors.append(f"{where}: uniqueItems")
+    if schema.get("uniqueItems") is True and _has_duplicates(value):
+        errors.append(f"{where}: uniqueItems")
     items = schema.get("items")
     if isinstance(items, Mapping | bool):
         for i, item in enumerate(value):

@@ -202,6 +202,29 @@ def test_enum_and_const_use_json_equality_at_every_depth(
     assert (validate(value, schema) == []) is ok
 
 
+BIG = 2**53  # the first integer a float cannot follow exactly
+
+
+@pytest.mark.parametrize(
+    ("items", "unique"),
+    [
+        ([BIG, BIG + 1], True),
+        ([BIG + 1, BIG + 1], False),
+        ([10**400, 10**400 + 1], True),
+        ([10**400, 10**400], False),
+        ([{"n": BIG}, {"n": BIG + 1}], True),
+        ([[BIG, {"a": [BIG + 1]}], [BIG, {"a": [BIG + 1]}]], False),
+        ([[BIG, {"a": [BIG + 1]}], [BIG, {"a": [BIG]}]], True),
+        ([1, 1.0], False),
+        ([1, True], True),
+        ([{"a": 1, "b": 2}, {"b": 2, "a": 1}], False),
+    ],
+)
+def test_unique_items_compare_exactly(items: list[object], unique: bool) -> None:
+    schema = {"type": "array", "uniqueItems": True}
+    assert (validate(items, schema) == []) is unique
+
+
 SECRET_KEY = "SYNTH-SECRET-KEY-5b1e"
 
 

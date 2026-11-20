@@ -19,7 +19,7 @@ from agentkit import (
     running,
     task_input,
 )
-from fakehttp import FakeServer, Reply
+from fakehttp import FakeServer, RawServer, Reply
 
 from ajs import agent, llm
 from ajs.errors import (
@@ -272,6 +272,33 @@ def test_provider_errors_are_classified_and_safe(
     assert f.non_retryable is (not retryable)
     if error is RateLimited:
         assert f.error_type == "RateLimited" and f.details[0]["retry_after_s"] == 12
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
+PROTOCOL_ERRORS = [
+    # A status line http.client rejects; BadStatusLine keeps the raw line.
+    f"HTTP/1.1 SYNTH {SECRET_MARKER}\r\n\r\n".encode(),
+    f"{BODY_MARKER} {SECRET_MARKER}\r\n\r\n".encode(),
+    # A body shorter than its Content-Length: IncompleteRead keeps the part read.
+    (
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n"
+        f'{{"text": "{SECRET_MARKER}"'
+    ).encode(),
+]
+
+
+@pytest.mark.parametrize("raw", PROTOCOL_ERRORS)
+def test_http_protocol_errors_are_safe(raw: bytes) -> None:
+    with RawServer(raw) as srv:
+        provider = llm.AnthropicProvider(api_key_env=KEY_ENV, base_url=srv.url, timeout=5)
+        llm.configure(llm.LLMConfig(provider, PRICES))
+        task = task_input("llm", output_schema=SCHEMA)
+        with captured_logs() as logs, running(task) as ctx:
+            with pytest.raises(ProviderError) as e:
+                agent.finish(llm.Prompt(user=PROMPT_MARKER), task, ctx)
+            f = agent.failure(e.value, ctx)
+    assert e.value.retryable and f.safe
     assert_safe_exception(e.value)
     assert_clean(f.message, f.details, logs.getvalue())
 
