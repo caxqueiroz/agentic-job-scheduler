@@ -10,5 +10,5 @@ import (
 )
 
 func main() {
-	os.Exit(app.Main(app.Service{Name: "api", DefaultPort: "8080", Register: api.Register}))
+	os.Exit(app.Main(app.Service{Name: "api", DefaultPort: "8080", Setup: api.Setup}))
 }
