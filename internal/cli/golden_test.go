@@ -23,7 +23,7 @@ var (
 	goldenT0  = time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
 	goldenRun = &ajsv1.Run{
 		Id: "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e", JobName: "digest", JobVersion: 3,
-		Status:     ajsv1.RunStatus_RUN_STATUS_FAILED,
+		Status: ajsv1.RunStatus_RUN_STATUS_FAILED, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_SCHEDULE,
 		Inputs:     mustStruct(map[string]any{"topic": "synthetic topic"}),
 		WorkflowId: "run-0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e",
 		CreatedAt:  at(0), StartedAt: at(time.Second), FinishedAt: at(95 * time.Second),

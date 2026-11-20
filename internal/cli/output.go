@@ -19,6 +19,7 @@ type runView struct {
 	JobName           string         `json:"job_name"`
 	JobVersion        int32          `json:"job_version"`
 	Status            string         `json:"status"`
+	Trigger           string         `json:"trigger,omitempty"`
 	Inputs            map[string]any `json:"inputs,omitempty"`
 	WorkflowID        string         `json:"workflow_id,omitempty"`
 	CreatedAt         string         `json:"created_at,omitempty"`
@@ -74,6 +75,9 @@ func runFromProto(r *ajsv1.Run) runView {
 		CreatedAt:  explain.Timestamp(r.GetCreatedAt()), StartedAt: explain.Timestamp(r.GetStartedAt()),
 		FinishedAt: explain.Timestamp(r.GetFinishedAt()), CancelRequestedAt: explain.Timestamp(r.GetCancelRequestedAt()),
 		Error: r.GetError(),
+	}
+	if t := r.GetTrigger(); t != ajsv1.RunTrigger_RUN_TRIGGER_UNSPECIFIED {
+		out.Trigger = explain.EnumName(t.String(), "RUN_TRIGGER_")
 	}
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
@@ -166,6 +170,9 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintf(tw, "Run:\t%s\n", r.RunID)
 	_, _ = fmt.Fprintf(tw, "Job:\t%s (version %d)\n", r.JobName, r.JobVersion)
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", r.Status)
+	if r.Trigger != "" {
+		_, _ = fmt.Fprintf(tw, "Trigger:\t%s\n", r.Trigger)
+	}
 	_, _ = fmt.Fprintf(tw, "Created:\t%s\n", humanTime(r.CreatedAt))
 	_, _ = fmt.Fprintf(tw, "Started:\t%s\n", humanTime(r.StartedAt))
 	_, _ = fmt.Fprintf(tw, "Finished:\t%s\n", humanTime(r.FinishedAt))

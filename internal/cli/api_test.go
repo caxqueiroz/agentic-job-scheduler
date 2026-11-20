@@ -177,6 +177,9 @@ func linearSpec(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	m["input_schema"] = m["inputSchema"]
+	// A scheduled job's schema must accept empty inputs; these tests start
+	// runs by hand, so the schedule goes.
+	delete(m, "schedule")
 	out, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)
@@ -249,7 +252,7 @@ func TestCommandsAgainstAPI(t *testing.T) {
 	code, stdout, stderr = runCLI(t, env, "run", "linear", "--input", validInput, "--json")
 	mustCode(t, "run", code, 0, stdout, stderr)
 	started := decode[runView](t, "run", stdout)
-	if started.JobName != "linear" || started.JobVersion != 2 || started.Inputs["url"] != "https://example.test/page" {
+	if started.JobName != "linear" || started.JobVersion != 2 || started.Trigger != "manual" || started.Inputs["url"] != "https://example.test/page" {
 		t.Fatalf("run = %+v", started)
 	}
 	code, stdout, stderr = runCLI(t, env, "run", "linear", "--version", "1", "--input", `{"url": 3}`)

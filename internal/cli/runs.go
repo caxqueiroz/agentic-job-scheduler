@@ -92,7 +92,7 @@ func runCmd(ctx context.Context, c *cmdEnv, args []string) int {
 		return c.fail(err)
 	}
 	resp, err := cl.runs.StartRun(ctx, connect.NewRequest(&ajsv1.StartRunRequest{
-		JobName: pos[0], Version: int32(*ver), Inputs: inputs,
+		JobName: pos[0], Version: int32(*ver), Inputs: inputs, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_MANUAL,
 	}))
 	if err != nil {
 		return c.fail(err)

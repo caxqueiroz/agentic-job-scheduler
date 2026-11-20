@@ -4,6 +4,7 @@
     "job_name": "digest",
     "job_version": 3,
     "status": "failed",
+    "trigger": "schedule",
     "inputs": {
       "topic": "synthetic topic"
     },
