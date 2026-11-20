@@ -1,3 +1,84 @@
 # Agentic Job Scheduler
 
-A job scheduler for agentic AI work: jobs written in Python, run durably on Temporal, followed in a web UI, and usable by agents over MCP. See SPEC.md.
+A job scheduler for agentic AI work. You write jobs in Python. They run
+durably on Temporal. A Go service exposes a Connect-RPC API, a web UI lets
+people follow runs and understand failures, and an MCP server lets agents
+start and inspect jobs.
+
+Read [`SPEC.md`](SPEC.md) for what we build and in what order, and
+[`AGENTS.md`](AGENTS.md) for the rules every change follows.
+
+## Layout
+
+| Path | What |
+|------|------|
+| `cmd/api` | Connect-RPC API service |
+| `cmd/orchestrator` | Temporal worker for the `RunJob` workflow (stub) |
+| `cmd/mcp` | MCP server for agents (stub) |
+| `cmd/ajs` | `ajs` command line (stub) |
+| `internal/` | Go packages shared by the binaries |
+| `proto/ajs/v1` | API definitions (`buf.yaml`, `buf.gen.yaml` at the root) |
+| `gen/` | Generated code. Do not edit it; run `make generate` |
+| `sql/migrations`, `sql/queries` | goose migrations and sqlc queries |
+| `sdk/python` | `ajs` Python package (uv, pytest) |
+| `ui/` | Web UI (Vite, React, TypeScript) |
+| `deploy/` | Dockerfiles and the local `compose.yaml` |
+| `tools/` | Pinned Go tools: buf, protoc-gen-go, protoc-gen-connect-go, sqlc, goose |
+
+## Prerequisites
+
+- Go (the version in `go.mod`)
+- Docker with Compose v2
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.12+ for the SDK)
+- Node.js 22 and npm
+- [golangci-lint](https://golangci-lint.run) v2
+
+buf, the protoc plugins, sqlc and goose don't need a separate install. They
+run from `tools/go.mod` with `go tool`, and every buf plugin is local; no
+remote plugins are used.
+
+## Run it locally
+
+```bash
+make dev     # build and start the stack in the background
+make logs    # follow the logs
+make down    # stop it; the database volume is kept
+             # (docker compose -f deploy/compose.yaml down -v removes it)
+```
+
+When it is up (all ports are bound to 127.0.0.1):
+
+| Service | URL |
+|---------|-----|
+| UI | http://127.0.0.1:3000 |
+| API | http://127.0.0.1:8080 (`/healthz`, `ajs.v1.HealthService/Check`) |
+| Orchestrator | http://127.0.0.1:8081/healthz |
+| MCP server | http://127.0.0.1:8082/healthz |
+| Temporal UI | http://127.0.0.1:8233 |
+| Temporal frontend (gRPC) | 127.0.0.1:7233 |
+| Postgres | 127.0.0.1:5432 (user/password/db `ajs`, local only) |
+
+Check the API:
+
+```bash
+curl -H 'Content-Type: application/json' -d '{}' \
+  http://127.0.0.1:8080/ajs.v1.HealthService/Check
+```
+
+## Develop
+
+```bash
+make generate         # buf generate + sqlc generate (sqlc skips until queries exist)
+make check-generated  # fail if gen/ differs from what is committed, including new files
+make test             # Go tests (with -race) and Python tests
+make lint             # golangci-lint + buf lint, ruff + mypy, eslint
+make build            # Go binaries into bin/
+DATABASE_URL=postgres://ajs:ajs@127.0.0.1:5432/ajs?sslmode=disable make migrate-up
+```
+
+The UI dev server: `cd ui && npm install && npm run dev`.
+The Python SDK: `cd sdk/python && uv sync && uv run pytest`.
+
+CI (`.github/workflows/ci.yml`) runs on every pull request. It runs
+generation and lint and tests for Go, Python and the UI, plus a smoke test
+that starts the compose stack and checks every service answers.
