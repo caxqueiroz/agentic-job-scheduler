@@ -74,6 +74,26 @@ func TestGoldenOutput(t *testing.T) {
 	for _, l := range goldenLogs {
 		logs = append(logs, logFromProto(l))
 	}
+	const (
+		decRun = "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e"
+		ours   = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+		theirs = "0190a1b2-c3d4-7e5f-8a9b-ffffffffffff"
+	)
+	decided := func(status ajsv1.ApprovalStatus, requestID, comment string) *ajsv1.Approval {
+		return &ajsv1.Approval{
+			TaskId: "review", Status: status, Message: "Publish the synthetic digest?", RequestedAt: at(time.Second),
+			OnTimeout: "reject", DecidedBy: "release bot", DecidedByTokenId: "7d3c1b2a-0e9f-4a8b-9c7d-6e5f4a3b2c1d",
+			DecidedAt: at(2 * time.Minute), Comment: comment, RequestId: requestID,
+		}
+	}
+	approved := decisionFromProto(decRun, "review", "approve", ours,
+		decided(ajsv1.ApprovalStatus_APPROVAL_STATUS_APPROVED, ours, "numbers checked"))
+	rejected := decisionFromProto(decRun, "review", "reject", ours,
+		decided(ajsv1.ApprovalStatus_APPROVAL_STATUS_REJECTED, ours, "totals look wrong"))
+	lost := decisionFromProto(decRun, "review", "approve", ours,
+		decided(ajsv1.ApprovalStatus_APPROVAL_STATUS_REJECTED, theirs, "totals look wrong"))
+	submitted := decisionFromProto(decRun, "review", "approve", ours, nil)
+	submitted.Note = "reading the outcome needs scope read"
 
 	tests := []struct {
 		name  string
@@ -89,6 +109,10 @@ func TestGoldenOutput(t *testing.T) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"approve", func(b *bytes.Buffer) { writeDecision(b, approved) }, approved},
+		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
+		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},
+		{"approve_submitted", func(b *bytes.Buffer) { writeDecision(b, submitted) }, submitted},
 		{"logs", func(b *bytes.Buffer) {
 			for _, l := range logs {
 				writeLog(b, l)

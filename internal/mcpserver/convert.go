@@ -35,10 +35,24 @@ type Run struct {
 type TaskRun struct {
 	TaskID     string `json:"task_id" jsonschema:"task ID; fan-out instances look like task[index]"`
 	Attempt    int32  `json:"attempt" jsonschema:"attempt number, from 1"`
-	Status     string `json:"status" jsonschema:"pending, running, succeeded, failed, cancelled or skipped"`
+	Status     string `json:"status" jsonschema:"pending, running, waiting (an approval task), succeeded, failed, cancelled or skipped"`
 	StartedAt  string `json:"started_at,omitempty" jsonschema:"RFC 3339 time"`
 	FinishedAt string `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
 	Error      string `json:"error,omitempty" jsonschema:"error of this attempt, if it failed"`
+}
+
+// Approval is the approval step of an approval task.
+type Approval struct {
+	TaskID           string `json:"task_id" jsonschema:"the approval task; pass it to approve or reject"`
+	Status           string `json:"status" jsonschema:"waiting, approved, rejected, timed_out or cancelled"`
+	Message          string `json:"message,omitempty" jsonschema:"what the job asks the approver"`
+	RequestedAt      string `json:"requested_at,omitempty" jsonschema:"RFC 3339 time"`
+	ExpiresAt        string `json:"expires_at,omitempty" jsonschema:"when the approval times out (RFC 3339); absent without a timeout"`
+	OnTimeout        string `json:"on_timeout,omitempty" jsonschema:"approve or reject: the outcome on timeout"`
+	DecidedBy        string `json:"decided_by,omitempty" jsonschema:"name of the API token that decided; absent for a timeout or cancellation"`
+	DecidedByTokenID string `json:"decided_by_token_id,omitempty" jsonschema:"ID of the API token that decided"`
+	DecidedAt        string `json:"decided_at,omitempty" jsonschema:"RFC 3339 time"`
+	Comment          string `json:"comment,omitempty" jsonschema:"comment or reason recorded with the decision"`
 }
 
 // runStatuses maps tool status names to the API enum, in display order.
@@ -109,6 +123,19 @@ func taskRunFromProto(t *ajsv1.TaskRun) TaskRun {
 		Status:    enumName(t.GetStatus().String(), "TASK_RUN_STATUS_"),
 		StartedAt: ts(t.GetStartedAt()), FinishedAt: ts(t.GetFinishedAt()), Error: t.GetError(),
 	}
+}
+
+func approvalsFromProto(in []*ajsv1.Approval) []Approval {
+	out := make([]Approval, 0, len(in))
+	for _, a := range in {
+		out = append(out, Approval{
+			TaskID: a.GetTaskId(), Status: enumName(a.GetStatus().String(), "APPROVAL_STATUS_"),
+			Message: a.GetMessage(), RequestedAt: ts(a.GetRequestedAt()), ExpiresAt: ts(a.GetExpiresAt()),
+			OnTimeout: a.GetOnTimeout(), DecidedBy: a.GetDecidedBy(), DecidedByTokenID: a.GetDecidedByTokenId(),
+			DecidedAt: ts(a.GetDecidedAt()), Comment: a.GetComment(),
+		})
+	}
+	return out
 }
 
 func taskRunsFromProto(in []*ajsv1.TaskRun) []TaskRun {

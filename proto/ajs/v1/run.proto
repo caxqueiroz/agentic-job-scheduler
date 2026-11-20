@@ -59,6 +59,9 @@ message Approval {
   string decided_by_token_id = 8;
   google.protobuf.Timestamp decided_at = 9;
   string comment = 10;
+  // The request_id (from ApproveResponse or RejectResponse) of the decision
+  // that was applied. Empty while waiting, for a timeout or a cancellation.
+  string request_id = 11;
 }
 
 message ApproveRequest {

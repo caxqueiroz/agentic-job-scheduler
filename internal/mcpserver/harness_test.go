@@ -3,9 +3,11 @@ package mcpserver_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +37,7 @@ func TestMain(m *testing.M) { testdb.Main(m) }
 type fakeLauncher struct {
 	mu        sync.Mutex
 	workflows map[string]bool
+	signals   []runs.ApprovalSignal
 }
 
 func (f *fakeLauncher) Start(_ context.Context, p runs.StartParams) (runs.StartResult, error) {
@@ -55,14 +58,30 @@ func (f *fakeLauncher) Describe(_ context.Context, id string) (runs.WorkflowInfo
 
 func (f *fakeLauncher) Cancel(context.Context, string) error { return nil }
 
-func (f *fakeLauncher) Signal(context.Context, string, runs.ApprovalSignal) error { return nil }
+func (f *fakeLauncher) Signal(_ context.Context, id string, sig runs.ApprovalSignal) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.workflows[id] {
+		return runs.ErrNotFound
+	}
+	f.signals = append(f.signals, sig)
+	return nil
+}
+
+// sent returns the approval signals sent so far.
+func (f *fakeLauncher) sent() []runs.ApprovalSignal {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.signals)
+}
 
 // harness is the real API on Postgres, behind an httptest server.
 type harness struct {
-	t    *testing.T
-	api  *httptest.Server
-	pool *pgxpool.Pool
-	q    *db.Queries
+	t        *testing.T
+	api      *httptest.Server
+	pool     *pgxpool.Pool
+	q        *db.Queries
+	launcher *fakeLauncher
 }
 
 func newHarness(t *testing.T) *harness {
@@ -73,14 +92,15 @@ func newHarness(t *testing.T) *harness {
 	}
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	svc := runs.NewService(db.New(pool), &fakeLauncher{workflows: map[string]bool{}}, logger, runs.Config{})
+	launcher := &fakeLauncher{workflows: map[string]bool{}}
+	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	mux := http.NewServeMux()
 	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &harness{t: t, api: srv, pool: pool, q: db.New(pool)}
+	return &harness{t: t, api: srv, pool: pool, q: db.New(pool), launcher: launcher}
 }
 
 // token mints a test token in namespace ns.
@@ -167,6 +187,67 @@ func (h *harness) failRun(ns, runID string) {
 		Error: pgtype.Text{String: "task fetch failed", Valid: true},
 	}); err != nil {
 		h.t.Fatal(err)
+	}
+}
+
+// namespaceID returns the ID of namespace ns.
+func (h *harness) namespaceID(ns string) uuid.UUID {
+	h.t.Helper()
+	n, err := h.q.EnsureNamespace(context.Background(), ns)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return n.ID
+}
+
+// approval records an approval step of a run as the orchestrator would.
+// A decided step gets decider and comment.
+func (h *harness) approval(ns, runID, taskID, status, decider, comment string) {
+	h.t.Helper()
+	p := db.UpsertApprovalParams{
+		NamespaceID: h.namespaceID(ns), RunID: uuid.MustParse(runID), TaskID: taskID,
+		Message: "Publish the synthetic digest?", Status: status, OnTimeout: "reject", RequestedAt: time.Now(),
+	}
+	if status != "waiting" {
+		tokenID := uuid.New()
+		p.DecidedByTokenID = &tokenID
+		p.DecidedByName = pgtype.Text{String: decider, Valid: true}
+		p.DecidedAt = pgtype.Timestamptz{Time: time.Now(), Valid: true}
+		p.Comment = pgtype.Text{String: comment, Valid: comment != ""}
+	}
+	if err := h.q.UpsertApproval(context.Background(), p); err != nil {
+		h.t.Fatalf("upsert approval: %v", err)
+	}
+}
+
+// taskRun records a running attempt of a task row ("fetch" or "fetch[1]").
+func (h *harness) taskRun(ns, runID, taskRowID string, attempt int32) {
+	h.t.Helper()
+	if err := h.q.UpsertTaskRun(context.Background(), db.UpsertTaskRunParams{
+		NamespaceID: h.namespaceID(ns), RunID: uuid.MustParse(runID), TaskID: taskRowID, Attempt: attempt,
+		Status: "running", StartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
+	}); err != nil {
+		h.t.Fatalf("upsert task run: %v", err)
+	}
+}
+
+// appendLogs stores n log lines "<prefix> <i>" of one task attempt through
+// the worker API, as a worker with a run-scope token does.
+func (h *harness) appendLogs(token, runID, taskID string, item *int32, attempt int32, prefix string, n int) {
+	h.t.Helper()
+	lines := make([]*ajsv1.LogLine, 0, n)
+	for i := range n {
+		level := ajsv1.LogLevel_LOG_LEVEL_INFO
+		if i == 1 {
+			level = ajsv1.LogLevel_LOG_LEVEL_WARN
+		}
+		lines = append(lines, &ajsv1.LogLine{Seq: int64(i), Level: level, Message: fmt.Sprintf("%s %d", prefix, i)})
+	}
+	c := ajsv1connect.NewWorkerServiceClient(h.api.Client(), h.api.URL, connect.WithInterceptors(bearer(token)))
+	if _, err := c.AppendTaskLogs(context.Background(), connect.NewRequest(&ajsv1.AppendTaskLogsRequest{
+		RunId: runID, TaskId: taskID, ItemIndex: item, Attempt: attempt, Lines: lines,
+	})); err != nil {
+		h.t.Fatalf("append logs: %v", err)
 	}
 }
 

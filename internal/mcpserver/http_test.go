@@ -91,7 +91,7 @@ func TestHTTPRoundTrip(t *testing.T) {
 	if !slices.Equal(names, want) {
 		t.Fatalf("tools = %v, want %v", names, want)
 	}
-	for _, name := range mcpserver.DeferredTools {
+	for _, name := range []string{mcpserver.ToolGetTaskLogs, mcpserver.ToolApprove, mcpserver.ToolReject} {
 		i := slices.IndexFunc(tools.Tools, func(tool *mcp.Tool) bool { return tool.Name == name })
 		schema, _ := json.Marshal(tools.Tools[i].InputSchema)
 		for _, field := range []string{`"run_id"`, `"task_id"`, `"required"`} {
@@ -99,14 +99,37 @@ func TestHTTPRoundTrip(t *testing.T) {
 				t.Errorf("%s: schema %s lacks %s", name, schema, field)
 			}
 		}
-		if !strings.Contains(tools.Tools[i].Description, "not_available") {
-			t.Errorf("%s: description does not say it is not available yet", name)
+		if strings.Contains(strings.ToLower(tools.Tools[i].Description), "not available") {
+			t.Errorf("%s: description still says the tool is not available", name)
 		}
 	}
 
 	var started mcpserver.RunOutput
 	mustOK(t, call(t, cs, mcpserver.ToolStartRun, map[string]any{"job_name": "digest", "inputs": map[string]any{"topic": "x"}}, &started), "start_run")
-	wantCode(t, call(t, cs, mcpserver.ToolApprove, map[string]any{"run_id": started.Run.RunID, "task_id": "review"}, nil), mcpserver.CodeNotAvailable, "approve")
+	runID := started.Run.RunID
+
+	// get_task_logs, approve and reject end to end over HTTP.
+	h.taskRun("team-a", runID, "fetch", 1)
+	h.appendLogs(h.token("team-a", auth.ScopeRun), runID, "fetch", nil, 1, "fetching", 3)
+	var logs mcpserver.GetTaskLogsOutput
+	mustOK(t, call(t, cs, mcpserver.ToolGetTaskLogs, map[string]any{"run_id": runID, "task_id": "fetch"}, &logs), "get_task_logs")
+	if logs.Attempt != 1 || len(logs.Lines) != 3 || logs.Lines[2].Message != "fetching 2" || logs.NextPageToken != "" {
+		t.Fatalf("get_task_logs = %+v", logs)
+	}
+	h.approval("team-a", runID, "review", "waiting", "", "")
+	h.approval("team-a", runID, "publish", "waiting", "", "")
+	var dec mcpserver.DecisionOutput
+	mustOK(t, call(t, cs, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review", "comment": "ok"}, &dec), "approve")
+	if dec.Decision != "approve" || dec.RequestID == "" || dec.TaskID != "review" {
+		t.Fatalf("approve = %+v", dec)
+	}
+	mustOK(t, call(t, cs, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "publish", "reason": "not yet"}, &dec), "reject")
+	if dec.Decision != "reject" || dec.RequestID == "" || dec.TaskID != "publish" {
+		t.Fatalf("reject = %+v", dec)
+	}
+	if sent := h.launcher.sent(); len(sent) != 2 || sent[0].Decision != "approve" || sent[1].Decision != "reject" || sent[1].Comment != "not yet" {
+		t.Fatalf("signals = %+v", sent)
+	}
 
 	// Resources.
 	list, err := cs.ListResources(ctx, nil)

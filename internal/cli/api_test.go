@@ -15,10 +15,13 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
@@ -32,6 +35,7 @@ import (
 type fakeLauncher struct {
 	mu        sync.Mutex
 	workflows map[string]bool
+	onSignal  func(ctx context.Context, workflowID string, sig runs.ApprovalSignal) error
 }
 
 func (f *fakeLauncher) Start(_ context.Context, p runs.StartParams) (runs.StartResult, error) {
@@ -52,14 +56,32 @@ func (f *fakeLauncher) Describe(_ context.Context, id string) (runs.WorkflowInfo
 
 func (f *fakeLauncher) Cancel(context.Context, string) error { return nil }
 
-func (f *fakeLauncher) Signal(context.Context, string, runs.ApprovalSignal) error { return nil }
+// Signal hands an approval decision to onSignal; with none set, the
+// decision is ignored, as by a workflow that has not applied it yet.
+func (f *fakeLauncher) Signal(ctx context.Context, workflowID string, sig runs.ApprovalSignal) error {
+	f.mu.Lock()
+	h := f.onSignal
+	f.mu.Unlock()
+	if h == nil {
+		return nil
+	}
+	return h(ctx, workflowID, sig)
+}
+
+// setOnSignal replaces the approval signal handler.
+func (f *fakeLauncher) setOnSignal(h func(context.Context, string, runs.ApprovalSignal) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onSignal = h
+}
 
 // testAPI is the real API on Postgres, behind an httptest server.
 type testAPI struct {
-	t    *testing.T
-	srv  *httptest.Server
-	pool *pgxpool.Pool
-	q    *db.Queries
+	t        *testing.T
+	srv      *httptest.Server
+	pool     *pgxpool.Pool
+	q        *db.Queries
+	launcher *fakeLauncher
 }
 
 func newTestAPI(t *testing.T) *testAPI {
@@ -70,14 +92,43 @@ func newTestAPI(t *testing.T) *testAPI {
 	}
 	t.Cleanup(pool.Close)
 	logger := slog.New(slog.DiscardHandler)
-	svc := runs.NewService(db.New(pool), &fakeLauncher{workflows: map[string]bool{}}, logger, runs.Config{})
+	launcher := &fakeLauncher{workflows: map[string]bool{}}
+	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	mux := http.NewServeMux()
 	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	return &testAPI{t: t, srv: srv, pool: pool, q: db.New(pool)}
+	a := &testAPI{t: t, srv: srv, pool: pool, q: db.New(pool), launcher: launcher}
+	launcher.onSignal = func(ctx context.Context, workflowID string, sig runs.ApprovalSignal) error {
+		return a.applyDecision(ctx, strings.TrimPrefix(workflowID, "run-"), sig)
+	}
+	return a
+}
+
+// applyDecision records sig as the run's workflow does: the first decision
+// for a waiting approval wins.
+func (a *testAPI) applyDecision(ctx context.Context, runID string, sig runs.ApprovalSignal) error {
+	status := runs.ApprovalApproved
+	if sig.Decision == runs.DecisionReject {
+		status = runs.ApprovalRejected
+	}
+	_, err := a.pool.Exec(ctx, `UPDATE approvals SET status = $3, decided_by_name = $4, decided_by_token_id = $5::uuid,
+			decided_at = $6, comment = $7, request_id = $8
+		WHERE run_id = $1 AND task_id = $2 AND status = 'waiting'`,
+		runID, sig.TaskID, status, sig.DecidedBy.Name, sig.DecidedBy.TokenID, sig.SubmittedAt, sig.Comment, sig.RequestID)
+	return err
+}
+
+// waitingApproval records a waiting approval step of run, as the
+// orchestrator does when the run reaches the approval task.
+func (a *testAPI) waitingApproval(runID, taskID string) {
+	a.t.Helper()
+	if _, err := a.pool.Exec(context.Background(), `INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, requested_at)
+		SELECT namespace_id, id, $2, 'Publish the synthetic digest?', 'waiting', 'reject', now() FROM runs WHERE id = $1`, runID, taskID); err != nil {
+		a.t.Fatal(err)
+	}
 }
 
 func (a *testAPI) token(ns string, scopes ...auth.Scope) string {
@@ -433,47 +484,348 @@ func TestLogsFollow(t *testing.T) {
 }
 
 // TestApproveReject covers both refusals of approve and reject: a token
-// without scope approve, and, with the scope, approvals not being available
-// until AJS-07.
+// and decisions against the real API: applied decisions print who decided,
+// a decision that loses (even to the same token) says who won, the
+// polling branches report a submitted decision, and refusals keep their
+// codes. Each case runs once for people and once with --json, each on a
+// fresh run waiting on approval task "review".
 func TestApproveReject(t *testing.T) {
 	a := newTestAPI(t)
-	runID := uuid.NewString()
-	tokensByCase := map[string]string{
-		"admin":        a.token("team-a", auth.ScopeAdmin),
+	admin := a.token("team-a", auth.ScopeAdmin)
+	adminEnv := a.env(map[string]string{"AJS_TOKEN": admin})
+	var sdkArgs []string
+	adminEnv.Exec = sdkExec(linearSpec(t), &sdkArgs)
+	code, stdout, stderr := runCLI(t, adminEnv, "deploy", "linear", "--code-ref", "registry.example/jobs:1")
+	mustCode(t, "deploy", code, 0, stdout, stderr)
+	newRun := func(t *testing.T) string {
+		t.Helper()
+		code, stdout, stderr := runCLI(t, adminEnv, "run", "linear", "--input", validInput, "--json")
+		mustCode(t, "run", code, 0, stdout, stderr)
+		id := decode[runView](t, "run", stdout).RunID
+		a.waitingApproval(id, "review")
+		return id
+	}
+	tokens := map[string]string{
+		"admin":        admin,
 		"approve+read": a.token("team-a", auth.ScopeApprove, auth.ScopeRead),
 		"read":         a.token("team-a", auth.ScopeRead),
 		"approve only": a.token("team-a", auth.ScopeApprove),
 	}
+	applyNow := a.launcher.onSignal
+	// held keeps the last signal a test did not apply yet.
+	var held runs.ApprovalSignal
+	holdSignal := func(_ context.Context, _ string, sig runs.ApprovalSignal) error {
+		held = sig
+		return nil
+	}
+	var sleeps int
+
 	tests := []struct {
-		token        string
-		cmd          []string
-		wantCode     int
-		wantErr      string
-		wantJSONCode string
+		name  string
+		token string
+		args  func(runID string) []string
+		// setup runs before the command, on the fresh run.
+		setup    func(t *testing.T, runID string, env *Env)
+		wantCode int
+		// human: substrings of stdout+stderr without --json.
+		human []string
+		// view checks the --json view on stdout; nil wants no view.
+		view func(t *testing.T, v decisionView)
+		// errCode is the --json error code on stderr; "" wants no error.
+		errCode string
 	}{
-		{"admin", []string{"approve", runID, "review"}, exitFail, "approve is not available yet (AJS-07)", "not_available"},
-		{"admin", []string{"reject", runID, "review", "--reason", "numbers look wrong"}, exitFail, "reject is not available yet (AJS-07)", "not_available"},
-		{"approve+read", []string{"approve", runID, "review", "--comment", "ok"}, exitFail, "approve is not available yet (AJS-07)", "not_available"},
-		{"approve+read", []string{"reject", runID, "review", "--reason", "no"}, exitFail, "reject is not available yet (AJS-07)", "not_available"},
-		{"read", []string{"approve", runID, "review"}, exitAuth, `token lacks scope "approve"`, "permission_denied"},
-		{"read", []string{"reject", runID, "review", "--reason", "no"}, exitAuth, `token lacks scope "approve"`, "permission_denied"},
-		{"approve only", []string{"approve", runID, "review"}, exitAuth, `token lacks scope "read"`, "permission_denied"},
-		{"approve only", []string{"reject", runID, "review", "--reason", "no"}, exitAuth, `token lacks scope "read"`, "permission_denied"},
+		{
+			name: "approve with comment", token: "admin",
+			args:  func(r string) []string { return []string{"approve", r, "review", "--comment", "looks right"} },
+			human: []string{"Approved task review of run", "Decided by: test (token ", "Comment:    looks right", "Request:    "},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "approved" || !v.Applied || v.Decision != "approve" || v.DecidedBy != "test" ||
+					v.DecidedByTokenID == "" || v.DecidedAt == "" || v.Comment != "looks right" || v.RequestID == "" || v.AppliedRequestID != "" {
+					t.Fatalf("view %+v", v)
+				}
+			},
+		},
+		{
+			name: "approve with approve and read", token: "approve+read",
+			args:  func(r string) []string { return []string{"approve", r, "review"} },
+			human: []string{"Approved task review of run", "Decided by: test (token "},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "approved" || !v.Applied || v.Comment != "" {
+					t.Fatalf("view %+v", v)
+				}
+			},
+		},
+		{
+			name: "reject with reason", token: "approve+read",
+			args:  func(r string) []string { return []string{"reject", r, "review", "--reason", "numbers look wrong"} },
+			human: []string{"Rejected task review of run", "Decided by: test (token ", "Comment:    numbers look wrong"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "rejected" || !v.Applied || v.Decision != "reject" || v.Comment != "numbers look wrong" {
+					t.Fatalf("view %+v", v)
+				}
+			},
+		},
+		{
+			// The same token submits a competing reject that the run
+			// applies first: only the request id tells them apart.
+			name: "lost to a competing decision of the same token", token: "admin",
+			args: func(r string) []string { return []string{"approve", r, "review"} },
+			setup: func(_ *testing.T, _ string, _ *Env) {
+				a.launcher.setOnSignal(func(ctx context.Context, wf string, sig runs.ApprovalSignal) error {
+					other := sig
+					other.RequestID, other.Decision, other.Comment = "req-competing", runs.DecisionReject, "competing"
+					if err := applyNow(ctx, wf, other); err != nil {
+						return err
+					}
+					return applyNow(ctx, wf, sig)
+				})
+			},
+			wantCode: exitFail,
+			human: []string{"was not decided by this approve: already rejected by test", "(request req-competing)",
+				"approve was not applied: already rejected by test"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "rejected" || v.Applied || v.DecidedBy != "test" || v.AppliedRequestID != "req-competing" ||
+					v.RequestID == "req-competing" || v.Comment != "competing" {
+					t.Fatalf("view %+v", v)
+				}
+			},
+			errCode: "decision_lost",
+		},
+		{
+			name: "applied after a delay", token: "admin",
+			args: func(r string) []string { return []string{"reject", r, "review", "--reason", "late"} },
+			setup: func(t *testing.T, runID string, env *Env) {
+				a.launcher.setOnSignal(holdSignal)
+				env.Sleep = func(ctx context.Context, d time.Duration) error {
+					sleeps++
+					if d != approvalPoll {
+						t.Errorf("poll interval %v", d)
+					}
+					if sleeps == 2 {
+						return a.applyDecision(ctx, runID, held)
+					}
+					return nil
+				}
+			},
+			human: []string{"Rejected task review of run", "Comment:    late"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "rejected" || !v.Applied || sleeps != 2 {
+					t.Fatalf("view %+v after %d sleeps", v, sleeps)
+				}
+			},
+		},
+		{
+			name: "not applied before the wait ends", token: "admin",
+			args: func(r string) []string { return []string{"approve", r, "review"} },
+			setup: func(_ *testing.T, _ string, env *Env) {
+				a.launcher.setOnSignal(holdSignal)
+				env.Sleep = func(context.Context, time.Duration) error { sleeps++; return nil }
+			},
+			human: []string{"Submitted approve for task review of run", "the run has not applied it yet", "run the same command again later"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "submitted" || v.Applied || v.RequestID == "" || v.DecidedBy != "" ||
+					sleeps != int(approvalWait/approvalPoll) {
+					t.Fatalf("view %+v after %d sleeps", v, sleeps)
+				}
+			},
+		},
+		{
+			name: "stopped while waiting", token: "admin",
+			args: func(r string) []string { return []string{"approve", r, "review"} },
+			setup: func(_ *testing.T, _ string, env *Env) {
+				a.launcher.setOnSignal(holdSignal)
+				env.Sleep = func(context.Context, time.Duration) error { return context.Canceled }
+			},
+			human: []string{"Submitted approve for task review of run", "Outcome not known: stopped waiting"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "submitted" || v.RequestID == "" || !strings.Contains(v.Note, "stopped waiting") {
+					t.Fatalf("view %+v", v)
+				}
+			},
+		},
+		{
+			name: "approve without read", token: "approve only",
+			args:  func(r string) []string { return []string{"approve", r, "review"} },
+			human: []string{"Submitted approve for task review of run", "reading the outcome needs scope read"},
+			view: func(t *testing.T, v decisionView) {
+				if v.Status != "submitted" || v.RequestID == "" || v.Note != "reading the outcome needs scope read" {
+					t.Fatalf("view %+v", v)
+				}
+			},
+		},
+		{
+			name: "already decided names who decided", token: "approve+read",
+			args: func(r string) []string { return []string{"reject", r, "review", "--reason", "too late"} },
+			setup: func(t *testing.T, runID string, _ *Env) {
+				code, stdout, stderr := runCLI(t, adminEnv, "approve", runID, "review")
+				mustCode(t, "first approve", code, 0, stdout, stderr)
+			},
+			wantCode: exitFail,
+			human:    []string{"is not waiting for a decision: already approved by test at "},
+			errCode:  "failed_precondition",
+		},
+		{
+			name: "unknown task", token: "admin",
+			args:     func(r string) []string { return []string{"approve", r, "publish"} },
+			wantCode: exitFail, human: []string{"approval task"}, errCode: "not_found",
+		},
+		{
+			name: "unknown run", token: "admin",
+			args:     func(string) []string { return []string{"approve", uuid.NewString(), "review"} },
+			wantCode: exitFail, human: []string{"run"}, errCode: "not_found",
+		},
+		{
+			name: "approve needs scope approve", token: "read",
+			args:     func(r string) []string { return []string{"approve", r, "review"} },
+			wantCode: exitAuth, human: []string{`token lacks scope "approve"`}, errCode: "permission_denied",
+		},
+		{
+			name: "reject needs scope approve", token: "read",
+			args:     func(r string) []string { return []string{"reject", r, "review", "--reason", "no"} },
+			wantCode: exitAuth, human: []string{`token lacks scope "approve"`}, errCode: "permission_denied",
+		},
 	}
 	for _, tt := range tests {
-		t.Run(fmt.Sprintf("%s %s", tt.token, tt.cmd[0]), func(t *testing.T) {
-			env := a.env(map[string]string{"AJS_TOKEN": tokensByCase[tt.token]})
-			code, stdout, stderr := runCLI(t, env, tt.cmd...)
-			mustCode(t, tt.cmd[0], code, tt.wantCode, stdout, stderr)
-			if stdout != "" || !strings.Contains(stderr, tt.wantErr) {
-				t.Fatalf("stdout %q, stderr %q; want error %q", stdout, stderr, tt.wantErr)
+		for _, asJSON := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s json=%v", tt.name, asJSON), func(t *testing.T) {
+				t.Cleanup(func() { a.launcher.setOnSignal(applyNow) })
+				sleeps, held = 0, runs.ApprovalSignal{}
+				runID := newRun(t)
+				env := a.env(map[string]string{"AJS_TOKEN": tokens[tt.token]})
+				if tt.setup != nil {
+					tt.setup(t, runID, &env)
+				}
+				args := tt.args(runID)
+				if asJSON {
+					args = append(args, "--json")
+				}
+				code, stdout, stderr := runCLI(t, env, args...)
+				mustCode(t, args[0], code, tt.wantCode, stdout, stderr)
+				if !asJSON {
+					for _, want := range tt.human {
+						if !strings.Contains(stdout+stderr, want) {
+							t.Fatalf("output lacks %q:\nstdout %q\nstderr %q", want, stdout, stderr)
+						}
+					}
+					if (tt.view == nil) != (stdout == "") {
+						t.Fatalf("stdout %q", stdout)
+					}
+					return
+				}
+				if tt.view != nil {
+					v := decode[decisionView](t, "decision", stdout)
+					if v.RunID != runID || v.TaskID != "review" {
+						t.Fatalf("view %+v", v)
+					}
+					tt.view(t, v)
+				} else if stdout != "" {
+					t.Fatalf("stdout %q", stdout)
+				}
+				if tt.errCode == "" {
+					if stderr != "" {
+						t.Fatalf("stderr %q", stderr)
+					}
+					return
+				}
+				if got := decode[map[string]map[string]string](t, "error", stderr)["error"]["code"]; got != tt.errCode {
+					t.Fatalf("json error code = %q, want %q", got, tt.errCode)
+				}
+			})
+		}
+	}
+}
+
+// fakeRunService accepts decisions but cannot read runs.
+type fakeRunService struct {
+	ajsv1connect.UnimplementedRunServiceHandler
+}
+
+func (fakeRunService) Approve(context.Context, *connect.Request[ajsv1.ApproveRequest]) (*connect.Response[ajsv1.ApproveResponse], error) {
+	return connect.NewResponse(&ajsv1.ApproveResponse{RequestId: "req-synthetic-7"}), nil
+}
+
+func (fakeRunService) GetRun(context.Context, *connect.Request[ajsv1.GetRunRequest]) (*connect.Response[ajsv1.GetRunResponse], error) {
+	return nil, connect.NewError(connect.CodeUnavailable, errors.New("index is down"))
+}
+
+// stallingRunService accepts decisions, then never answers GetRun until
+// the caller gives up.
+type stallingRunService struct {
+	ajsv1connect.UnimplementedRunServiceHandler
+}
+
+func (stallingRunService) Reject(context.Context, *connect.Request[ajsv1.RejectRequest]) (*connect.Response[ajsv1.RejectResponse], error) {
+	return connect.NewResponse(&ajsv1.RejectResponse{RequestId: "req-synthetic-8"}), nil
+}
+
+func (stallingRunService) GetRun(ctx context.Context, _ *connect.Request[ajsv1.GetRunRequest]) (*connect.Response[ajsv1.GetRunResponse], error) {
+	<-ctx.Done()
+	return nil, connect.NewError(connect.CodeCanceled, ctx.Err())
+}
+
+// TestApproveWaitBoundsStalledReads checks that approvalWait bounds the
+// whole wait: a GetRun that never answers ends in submitted, not a hang.
+func TestApproveWaitBoundsStalledReads(t *testing.T) {
+	old := approvalWait
+	approvalWait = 100 * time.Millisecond
+	t.Cleanup(func() { approvalWait = old })
+	mux := http.NewServeMux()
+	mux.Handle(ajsv1connect.NewRunServiceHandler(stallingRunService{}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	env := testEnv(t, map[string]string{"AJS_API_URL": srv.URL, "AJS_TOKEN": "synthetic-token"})
+	env.HTTP = srv.Client()
+	runID := uuid.NewString()
+
+	for _, asJSON := range []bool{false, true} {
+		args := []string{"reject", runID, "review", "--reason", "synthetic"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		start := time.Now()
+		code, stdout, stderr := runCLI(t, env, args...)
+		if took := time.Since(start); took > 10*time.Second {
+			t.Fatalf("json=%v: took %v", asJSON, took)
+		}
+		mustCode(t, "reject", code, exitOK, stdout, stderr)
+		if stderr != "" {
+			t.Fatalf("json=%v: stderr %q", asJSON, stderr)
+		}
+		if !asJSON {
+			if !strings.Contains(stdout, "Submitted reject for task review of run "+runID+" (request req-synthetic-8).") ||
+				!strings.Contains(stdout, "the run has not applied it yet") {
+				t.Fatalf("stdout %q", stdout)
 			}
-			code, _, stderr = runCLI(t, env, append(tt.cmd, "--json")...)
-			mustCode(t, tt.cmd[0]+" --json", code, tt.wantCode, "", stderr)
-			if got := decode[map[string]map[string]string](t, "error", stderr)["error"]["code"]; got != tt.wantJSONCode {
-				t.Fatalf("json error code = %q, want %q", got, tt.wantJSONCode)
-			}
-		})
+			continue
+		}
+		v := decode[decisionView](t, "decision", stdout)
+		if v.Status != "submitted" || v.RequestID != "req-synthetic-8" || !strings.Contains(v.Note, "has not applied it yet") {
+			t.Fatalf("view %+v", v)
+		}
+	}
+}
+
+// TestApproveOutcomeUnreadable checks that a failure to read the outcome
+// still says the decision was submitted, with its request id.
+func TestApproveOutcomeUnreadable(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle(ajsv1connect.NewRunServiceHandler(fakeRunService{}))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	env := testEnv(t, map[string]string{"AJS_API_URL": srv.URL, "AJS_TOKEN": "synthetic-token"})
+	env.HTTP = srv.Client()
+	runID := uuid.NewString()
+
+	code, stdout, stderr := runCLI(t, env, "approve", runID, "review")
+	mustCode(t, "approve", code, exitFail, stdout, stderr)
+	if stdout != "" || !strings.Contains(stderr, "approve was submitted (request req-synthetic-7), but reading the outcome failed") ||
+		!strings.Contains(stderr, "index is down") {
+		t.Fatalf("stdout %q, stderr %q", stdout, stderr)
+	}
+	code, stdout, stderr = runCLI(t, env, "approve", runID, "review", "--json")
+	mustCode(t, "approve --json", code, exitFail, stdout, stderr)
+	if got := decode[map[string]map[string]string](t, "error", stderr)["error"]["code"]; got != "unavailable" {
+		t.Fatalf("json error code = %q", got)
 	}
 }
 
