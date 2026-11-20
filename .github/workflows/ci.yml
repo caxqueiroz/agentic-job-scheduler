@@ -49,9 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
-      - name: Install
-        run: |
-          if [ -f uv.lock ]; then uv sync --locked; else uv sync; fi
+      - name: Install (from uv.lock)
+        run: uv sync --frozen
       - name: Lint
         run: |
           uv run ruff check .
@@ -78,7 +77,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - name: Install
+      - name: Install (from package-lock.json)
         run: npm ci
       - name: Generate code (buf with local protoc-gen-es)
         run: npm run generate
@@ -91,6 +90,32 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  security:
+    # Fails the PR on a known vulnerability in our dependencies. The tools send
+    # package names and versions (not code) to their advisory services.
+    name: Dependency vulnerabilities (govulncheck, npm audit, pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - name: Go (govulncheck, pinned in tools/go.mod)
+        run: make vuln-go
+      - name: UI (npm audit --omit=dev --audit-level=high)
+        if: success() || failure()
+        run: make vuln-ui
+      - name: Python SDK (pip-audit on uv.lock runtime dependencies)
+        if: success() || failure()
+        run: make vuln-python
 
   stack:
     name: Local stack (compose smoke test)
