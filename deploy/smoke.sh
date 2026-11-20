@@ -74,8 +74,8 @@ check() {
 # `npm ci` and `npm run e2e:install` in ui/ first.
 e2e() {
   local api ui token
-  wait_for "$(url_for api 8080 /healthz)"
-  wait_for "$(url_for ui 80 /)"
+  wait_for api 8080 /healthz
+  wait_for ui 80 /
   api="$(url_for api 8080 "")"
   ui="$(url_for ui 80 "")"
   token="$("${compose[@]}" run --rm -T ajs token create --bootstrap \
