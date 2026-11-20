@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/run.proto.
  */
 export const file_ajs_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEi8gIKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJIsIBCgdUYXNrUnVuEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoBRIlCgZzdGF0dXMYAyABKA4yFS5hanMudjEuVGFza1J1blN0YXR1cxIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYBiABKAkiXQoPU3RhcnRSdW5SZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSJwoGaW5wdXRzGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i1gEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJIkYKEExpc3RSdW5zUmVzcG9uc2USGQoEcnVucxgBIAMoCzILLmFqcy52MS5SdW4SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIh8KDUdldFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIk4KDkdldFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4SIgoJdGFza19ydW5zGAIgAygLMg8uYWpzLnYxLlRhc2tSdW4iIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biq9AQoJUnVuU3RhdHVzEhoKFlJVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIWChJSVU5fU1RBVFVTX1BFTkRJTkcQARIWChJSVU5fU1RBVFVTX1JVTk5JTkcQAhIZChVSVU5fU1RBVFVTX0NBTkNFTExJTkcQAxIYChRSVU5fU1RBVFVTX1NVQ0NFRURFRBAEEhUKEVJVTl9TVEFUVVNfRkFJTEVEEAUSGAoUUlVOX1NUQVRVU19DQU5DRUxMRUQQBirhAQoNVGFza1J1blN0YXR1cxIfChtUQVNLX1JVTl9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdUQVNLX1JVTl9TVEFUVVNfUEVORElORxABEhsKF1RBU0tfUlVOX1NUQVRVU19SVU5OSU5HEAISHQoZVEFTS19SVU5fU1RBVFVTX1NVQ0NFRURFRBADEhoKFlRBU0tfUlVOX1NUQVRVU19GQUlMRUQQBBIdChlUQVNLX1JVTl9TVEFUVVNfQ0FOQ0VMTEVEEAUSGwoXVEFTS19SVU5fU1RBVFVTX1NLSVBQRUQQBjKNAgoKUnVuU2VydmljZRI/CghTdGFydFJ1bhIXLmFqcy52MS5TdGFydFJ1blJlcXVlc3QaGC5hanMudjEuU3RhcnRSdW5SZXNwb25zZSIAEj8KCExpc3RSdW5zEhcuYWpzLnYxLkxpc3RSdW5zUmVxdWVzdBoYLmFqcy52MS5MaXN0UnVuc1Jlc3BvbnNlIgASOQoGR2V0UnVuEhUuYWpzLnYxLkdldFJ1blJlcXVlc3QaFi5hanMudjEuR2V0UnVuUmVzcG9uc2UiABJCCglDYW5jZWxSdW4SGC5hanMudjEuQ2FuY2VsUnVuUmVxdWVzdBoZLmFqcy52MS5DYW5jZWxSdW5SZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEi8gIKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJIuwBCgdUYXNrUnVuEg8KB3Rhc2tfaWQYASABKAkSDwoHYXR0ZW1wdBgCIAEoBRIlCgZzdGF0dXMYAyABKA4yFS5hanMudjEuVGFza1J1blN0YXR1cxIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYBiABKAkSKAoHb3V0cHV0cxgHIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QiXQoPU3RhcnRSdW5SZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSJwoGaW5wdXRzGAMgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i1gEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJIkYKEExpc3RSdW5zUmVzcG9uc2USGQoEcnVucxgBIAMoCzILLmFqcy52MS5SdW4SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIh8KDUdldFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIk4KDkdldFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4SIgoJdGFza19ydW5zGAIgAygLMg8uYWpzLnYxLlRhc2tSdW4iIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biJyCgdMb2dMaW5lEgsKA3NlcRgBIAEoAxIoCgR0aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIfCgVsZXZlbBgDIAEoDjIQLmFqcy52MS5Mb2dMZXZlbBIPCgdtZXNzYWdlGAQgASgJIocBCgdUYXNrTG9nEg8KB3Rhc2tfaWQYASABKAkSFwoKaXRlbV9pbmRleBgCIAEoBUgAiAEBEg8KB2F0dGVtcHQYAyABKAUSEwoLdGFza19yb3dfaWQYBCABKAkSHQoEbGluZRgFIAEoCzIPLmFqcy52MS5Mb2dMaW5lQg0KC19pdGVtX2luZGV4IpYBChNMaXN0VGFza0xvZ3NSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIPCgdhdHRlbXB0GAQgASgFEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg0KC19pdGVtX2luZGV4Ik4KFExpc3RUYXNrTG9nc1Jlc3BvbnNlEh0KBGxvZ3MYASADKAsyDy5hanMudjEuVGFza0xvZxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqvQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19QRU5ESU5HEAESFgoSUlVOX1NUQVRVU19SVU5OSU5HEAISGQoVUlVOX1NUQVRVU19DQU5DRUxMSU5HEAMSGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQBBIVChFSVU5fU1RBVFVTX0ZBSUxFRBAFEhgKFFJVTl9TVEFUVVNfQ0FOQ0VMTEVEEAYq4QEKDVRhc2tSdW5TdGF0dXMSHwobVEFTS19SVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGwoXVEFTS19SVU5fU1RBVFVTX1BFTkRJTkcQARIbChdUQVNLX1JVTl9TVEFUVVNfUlVOTklORxACEh0KGVRBU0tfUlVOX1NUQVRVU19TVUNDRUVERUQQAxIaChZUQVNLX1JVTl9TVEFUVVNfRkFJTEVEEAQSHQoZVEFTS19SVU5fU1RBVFVTX0NBTkNFTExFRBAFEhsKF1RBU0tfUlVOX1NUQVRVU19TS0lQUEVEEAYqdwoITG9nTGV2ZWwSGQoVTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASEwoPTE9HX0xFVkVMX0RFQlVHEAESEgoOTE9HX0xFVkVMX0lORk8QAhISCg5MT0dfTEVWRUxfV0FSThADEhMKD0xPR19MRVZFTF9FUlJPUhAEMtoCCgpSdW5TZXJ2aWNlEj8KCFN0YXJ0UnVuEhcuYWpzLnYxLlN0YXJ0UnVuUmVxdWVzdBoYLmFqcy52MS5TdGFydFJ1blJlc3BvbnNlIgASPwoITGlzdFJ1bnMSFy5hanMudjEuTGlzdFJ1bnNSZXF1ZXN0GhguYWpzLnYxLkxpc3RSdW5zUmVzcG9uc2UiABI5CgZHZXRSdW4SFS5hanMudjEuR2V0UnVuUmVxdWVzdBoWLmFqcy52MS5HZXRSdW5SZXNwb25zZSIAEkIKCUNhbmNlbFJ1bhIYLmFqcy52MS5DYW5jZWxSdW5SZXF1ZXN0GhkuYWpzLnYxLkNhbmNlbFJ1blJlc3BvbnNlIgASSwoMTGlzdFRhc2tMb2dzEhsuYWpzLnYxLkxpc3RUYXNrTG9nc1JlcXVlc3QaHC5hanMudjEuTGlzdFRhc2tMb2dzUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Run is one execution of a job version.
@@ -120,6 +120,13 @@ export type TaskRun = Message<"ajs.v1.TaskRun"> & {
    * @generated from field: string error = 6;
    */
   error: string;
+
+  /**
+   * The outputs of a succeeded attempt.
+   *
+   * @generated from field: google.protobuf.Struct outputs = 7;
+   */
+  outputs?: JsonObject | undefined;
 };
 
 /**
@@ -323,6 +330,162 @@ export const CancelRunResponseSchema: GenMessage<CancelRunResponse> = /*@__PURE_
   messageDesc(file_ajs_v1_run, 9);
 
 /**
+ * LogLine is one log line of a task attempt.
+ *
+ * @generated from message ajs.v1.LogLine
+ */
+export type LogLine = Message<"ajs.v1.LogLine"> & {
+  /**
+   * Position within the attempt, from 0. Unique per attempt.
+   *
+   * @generated from field: int64 seq = 1;
+   */
+  seq: bigint;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp time = 2;
+   */
+  time?: Timestamp | undefined;
+
+  /**
+   * Unspecified is stored as info.
+   *
+   * @generated from field: ajs.v1.LogLevel level = 3;
+   */
+  level: LogLevel;
+
+  /**
+   * @generated from field: string message = 4;
+   */
+  message: string;
+};
+
+/**
+ * Describes the message ajs.v1.LogLine.
+ * Use `create(LogLineSchema)` to create a new message.
+ */
+export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 10);
+
+/**
+ * TaskLog is a stored log line with the task attempt it belongs to.
+ *
+ * @generated from message ajs.v1.TaskLog
+ */
+export type TaskLog = Message<"ajs.v1.TaskLog"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The fan-out item, unset for a task that does not fan out.
+   *
+   * @generated from field: optional int32 item_index = 2;
+   */
+  itemIndex?: number | undefined;
+
+  /**
+   * @generated from field: int32 attempt = 3;
+   */
+  attempt: number;
+
+  /**
+   * The task as the run index names it: "<task_id>[<item_index>]" for a
+   * fan-out item, else the task id.
+   *
+   * @generated from field: string task_row_id = 4;
+   */
+  taskRowId: string;
+
+  /**
+   * @generated from field: ajs.v1.LogLine line = 5;
+   */
+  line?: LogLine | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.TaskLog.
+ * Use `create(TaskLogSchema)` to create a new message.
+ */
+export const TaskLogSchema: GenMessage<TaskLog> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 11);
+
+/**
+ * @generated from message ajs.v1.ListTaskLogsRequest
+ */
+export type ListTaskLogsRequest = Message<"ajs.v1.ListTaskLogsRequest"> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * Only lines of this task.
+   *
+   * @generated from field: string task_id = 2;
+   */
+  taskId: string;
+
+  /**
+   * Only lines of this fan-out item.
+   *
+   * @generated from field: optional int32 item_index = 3;
+   */
+  itemIndex?: number | undefined;
+
+  /**
+   * Only lines of this attempt; 0 means every attempt.
+   *
+   * @generated from field: int32 attempt = 4;
+   */
+  attempt: number;
+
+  /**
+   * Default 50, at most 500.
+   *
+   * @generated from field: int32 page_size = 5;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 6;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListTaskLogsRequest.
+ * Use `create(ListTaskLogsRequestSchema)` to create a new message.
+ */
+export const ListTaskLogsRequestSchema: GenMessage<ListTaskLogsRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 12);
+
+/**
+ * @generated from message ajs.v1.ListTaskLogsResponse
+ */
+export type ListTaskLogsResponse = Message<"ajs.v1.ListTaskLogsResponse"> & {
+  /**
+   * @generated from field: repeated ajs.v1.TaskLog logs = 1;
+   */
+  logs: TaskLog[];
+
+  /**
+   * Empty when there are no more results.
+   *
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListTaskLogsResponse.
+ * Use `create(ListTaskLogsResponseSchema)` to create a new message.
+ */
+export const ListTaskLogsResponseSchema: GenMessage<ListTaskLogsResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 13);
+
+/**
  * RunStatus is the status of a run in the index.
  *
  * @generated from enum ajs.v1.RunStatus
@@ -423,6 +586,44 @@ export const TaskRunStatusSchema: GenEnum<TaskRunStatus> = /*@__PURE__*/
   enumDesc(file_ajs_v1_run, 1);
 
 /**
+ * LogLevel is the severity of a log line.
+ *
+ * @generated from enum ajs.v1.LogLevel
+ */
+export enum LogLevel {
+  /**
+   * @generated from enum value: LOG_LEVEL_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: LOG_LEVEL_DEBUG = 1;
+   */
+  DEBUG = 1,
+
+  /**
+   * @generated from enum value: LOG_LEVEL_INFO = 2;
+   */
+  INFO = 2,
+
+  /**
+   * @generated from enum value: LOG_LEVEL_WARN = 3;
+   */
+  WARN = 3,
+
+  /**
+   * @generated from enum value: LOG_LEVEL_ERROR = 4;
+   */
+  ERROR = 4,
+}
+
+/**
+ * Describes the enum ajs.v1.LogLevel.
+ */
+export const LogLevelSchema: GenEnum<LogLevel> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 2);
+
+/**
  * RunService starts, lists, describes and cancels runs. Every call works in
  * the namespace of the caller's token.
  *
@@ -469,6 +670,17 @@ export const RunService: GenService<{
     methodKind: "unary";
     input: typeof CancelRunRequestSchema;
     output: typeof CancelRunResponseSchema;
+  },
+  /**
+   * ListTaskLogs returns the log lines of a run's tasks in (task, item,
+   * attempt, seq) order. Requires scope read.
+   *
+   * @generated from rpc ajs.v1.RunService.ListTaskLogs
+   */
+  listTaskLogs: {
+    methodKind: "unary";
+    input: typeof ListTaskLogsRequestSchema;
+    output: typeof ListTaskLogsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_run, 0);
