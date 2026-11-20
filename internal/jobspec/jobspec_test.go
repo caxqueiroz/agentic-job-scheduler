@@ -250,6 +250,35 @@ func TestExplicitDefaultsHashLikeOmittedDefaults(t *testing.T) {
 	}
 }
 
+// TestNumberSpellingsKeepTheVersion checks that numbers written the other
+// ways protojson accepts (quoted, with a fraction or an exponent) give the
+// version recorded by the Python SDK. sdk/python/tests/test_fixtures.py
+// checks the same spellings.
+func TestNumberSpellingsKeepTheVersion(t *testing.T) {
+	tests := []struct {
+		file, old, replacement string
+	}{
+		{"linear.json", `"maximumAttempts": 4`, `"maximumAttempts": "4"`},
+		{"linear.json", `"maximumAttempts": 4`, `"maximumAttempts": 4.0`},
+		{"linear.json", `"maximumAttempts": 4`, `"maximumAttempts": "4e0"`},
+		{"linear.json", `"specFormat": 1`, `"specFormat": "1"`},
+		{"linear.json", `"backoffCoefficient": 2.0`, `"backoffCoefficient": "2"`},
+		{"linear.json", `"backoffCoefficient": 2.0`, `"backoffCoefficient": "2e0"`},
+		{"fan_out_in.json", `"maxParallel": 4`, `"maxParallel": "4"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.file+" "+tt.replacement, func(t *testing.T) {
+			data := string(readFixture(t, tt.file))
+			if !strings.Contains(data, tt.old) {
+				t.Fatalf("%s does not contain %s", tt.file, tt.old)
+			}
+			if _, err := DecodeVerified([]byte(strings.Replace(data, tt.old, tt.replacement, 1))); err != nil {
+				t.Errorf("DecodeVerified: %v", err)
+			}
+		})
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	tests := []struct {
 		name string

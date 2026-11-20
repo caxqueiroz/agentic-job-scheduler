@@ -16,14 +16,16 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Final
 
 from ajs.errors import SpecError
 from ajs.jcs import JSONValue
 
 # Field kinds.
-SCALAR: Final = "scalar"
+SCALAR: Final = "scalar"  # string fields
+UINT32: Final = "uint32"
+DOUBLE: Final = "double"
 ENUM: Final = "enum"
 DURATION: Final = "duration"
 STRUCT: Final = "struct"
@@ -60,7 +62,7 @@ ENUMS: Final[Mapping[str, tuple[str, ...]]] = {
 #: Mirrors proto/ajs/v1/jobspec.proto.
 MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
     "JobSpec": {
-        "spec_format": (SCALAR, ""),
+        "spec_format": (UINT32, ""),
         "name": (SCALAR, ""),
         "description": (SCALAR, ""),
         "input_schema": (STRUCT, ""),
@@ -94,12 +96,12 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
     "FanOut": {
         "items": (MESSAGE, "InputBinding"),
         "item_input": (SCALAR, ""),
-        "max_parallel": (SCALAR, ""),
+        "max_parallel": (UINT32, ""),
     },
     "RetryPolicy": {
-        "maximum_attempts": (SCALAR, ""),
+        "maximum_attempts": (UINT32, ""),
         "initial_interval": (DURATION, ""),
-        "backoff_coefficient": (SCALAR, ""),
+        "backoff_coefficient": (DOUBLE, ""),
         "maximum_interval": (DURATION, ""),
         "non_retryable_errors": (REPEATED, ""),
     },
@@ -159,6 +161,49 @@ def _is_default(value: JSONValue) -> bool:
     return value == "" or value is None
 
 
+def _uint32(value: JSONValue) -> JSONValue:
+    """Return an integer field's value as protojson reads it.
+
+    protojson accepts a JSON number or a quoted number, including forms such
+    as "4.0" or "4e0" when the value is a whole number.
+    """
+    if isinstance(value, bool):
+        return value
+    text = value.strip() if isinstance(value, str) else value
+    if isinstance(text, str):
+        try:
+            number = Decimal(text)
+        except InvalidOperation:
+            return value
+    elif isinstance(text, int | float) and math.isfinite(text):
+        number = Decimal(text)
+    else:
+        return value
+    if number.is_finite() and number == number.to_integral_value():
+        return int(number)
+    return value
+
+
+def _double(value: JSONValue) -> JSONValue:
+    """Return a floating-point field's value as protojson reads it.
+
+    protojson accepts a JSON number or a quoted number ("2.5", "1e3"). The
+    quoted forms "NaN" and "Infinity" stay strings, so hashing refuses them.
+    """
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            number = float(value)
+        except ValueError:
+            return value
+        if math.isfinite(number):
+            return number
+    return value
+
+
 def _enum(value: JSONValue, enum: str) -> JSONValue | None:
     names = ENUMS[enum]
     if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < len(names):
@@ -177,6 +222,12 @@ def _field(value: JSONValue, kind: str, element: str) -> tuple[bool, JSONValue]:
         return False, None
     if kind == SCALAR:
         return not _is_default(value), value
+    if kind == UINT32:
+        number = _uint32(value)
+        return not _is_default(number), number
+    if kind == DOUBLE:
+        number = _double(value)
+        return not _is_default(number), number
     if kind == ENUM:
         name = _enum(value, element)
         return name is not None, name

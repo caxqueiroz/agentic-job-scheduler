@@ -80,6 +80,44 @@ def test_spellings_of_the_same_spec_share_a_version(changes: dict[str, Any], sam
     assert (ajs.compute_version(_variant(**changes)) == linear["version"]) is same
 
 
+@pytest.mark.parametrize(
+    ("name", "old", "new"),
+    [
+        ("linear.json", '"maximumAttempts": 4', '"maximumAttempts": "4"'),
+        ("linear.json", '"maximumAttempts": 4', '"maximumAttempts": 4.0'),
+        ("linear.json", '"maximumAttempts": 4', '"maximumAttempts": "4e0"'),
+        ("linear.json", '"specFormat": 1', '"specFormat": "1"'),
+        ("linear.json", '"backoffCoefficient": 2.0', '"backoffCoefficient": "2"'),
+        ("linear.json", '"backoffCoefficient": 2.0', '"backoffCoefficient": "2e0"'),
+        ("fan_out_in.json", '"maxParallel": 4', '"maxParallel": "4"'),
+    ],
+)
+def test_number_spellings_keep_the_version(name: str, old: str, new: str) -> None:
+    # The Go test TestNumberSpellingsKeepTheVersion checks the same spellings.
+    text = (gen_fixtures.FIXTURES / name).read_text(encoding="utf-8")
+    assert old in text
+    spec = json.loads(text.replace(old, new, 1))
+    assert ajs.compute_version(spec) == spec["version"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ('"maximumAttempts": 4', '"maximumAttempts": "5"'),
+        ('"maximumAttempts": 4', '"maximumAttempts": "4.5"'),
+        ('"backoffCoefficient": 2.0', '"backoffCoefficient": "NaN"'),
+    ],
+)
+def test_other_numbers_change_or_break_the_version(old: str, new: str) -> None:
+    text = (gen_fixtures.FIXTURES / "linear.json").read_text(encoding="utf-8")
+    spec = json.loads(text.replace(old, new, 1))
+    try:
+        version = ajs.compute_version(spec)
+    except ajs.SpecError:
+        return
+    assert version != spec["version"]
+
+
 def test_normalize_uses_json_names_and_drops_defaults() -> None:
     spec = {
         "spec_format": 1,
