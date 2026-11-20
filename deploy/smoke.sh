@@ -70,10 +70,29 @@ check() {
   echo "ok python-worker running"
 }
 
+# e2e runs the UI's Playwright flow against a started stack. It needs
+# `npm ci` and `npm run e2e:install` in ui/ first.
+e2e() {
+  local api ui token
+  wait_for api 8080 /healthz
+  wait_for ui 80 /
+  api="$(url_for api 8080 "")"
+  ui="$(url_for ui 80 "")"
+  token="$("${compose[@]}" run --rm -T ajs token create --bootstrap \
+    --namespace e2e --name e2e --scopes admin | awk '/^token:/ {print $2}')"
+  if [ -z "$token" ]; then
+    echo "ajs token create --bootstrap printed no token" >&2
+    return 1
+  fi
+  AJS_E2E_API_URL="$api" AJS_E2E_UI_URL="$ui" AJS_E2E_TOKEN="$token" \
+    npm --prefix "$here/../ui" run e2e
+}
+
 case "${1:-}" in
   up) "${compose[@]}" up -d --build ;;
   check) check ;;
+  e2e) e2e ;;
   logs) "${compose[@]}" logs --no-color ;;
   down) "${compose[@]}" down -v ;;
-  *) echo "usage: $0 up|check|logs|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|check|e2e|logs|down" >&2; exit 2 ;;
 esac

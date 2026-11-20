@@ -20,11 +20,10 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun` |
 | `approve` | none yet (approval steps come with the agent task kinds) |
-| `admin` | `JobService.DeployJobVersion`, `TokenService.CreateToken/ListTokens/RevokeToken`, and every other scope |
-| any valid token | `TokenService.WhoAmI` (the caller's own token: namespace and scopes) |
+| `admin` | `JobService.DeployJobVersion`, `TokenService.*`, and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -54,6 +53,9 @@ AJS_TOKEN=ajs_... ajs token create --api http://127.0.0.1:8080 \
 ```
 
 ## Services
+
+**AuthService.** `WhoAmI` returns the namespace, scopes and ID of the
+caller's token. The UI calls it to sign in and to show the namespace.
 
 **JobService.** `DeployJobVersion` stores a job spec (JSON, from the Python
 SDK) and a code reference (a container image or package version) as a new,

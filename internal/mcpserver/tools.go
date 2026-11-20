@@ -267,14 +267,14 @@ func (s *Server) addTools() error {
 			return add(s, &mcp.Tool{
 				Name: ToolApprove, Title: "Approve a waiting step", Annotations: decisionAnn,
 				Description: "Approve an approval task that a run is waiting on, so the run continues. The decision is final. " +
-					"Needs scope approve. Not available yet in this version of the scheduler: it answers not_available.",
+					"Needs scope approve (in this version also read). Not available yet in this version of the scheduler: it answers not_available.",
 			}, s.approve, uuidRule("run_id"), taskIDRule("task_id"), maxLenRule("comment", maxCommentLen))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolReject, Title: "Reject a waiting step", Annotations: decisionAnn,
 				Description: "Reject an approval task that a run is waiting on, with a reason. The decision is final and the approval task fails. " +
-					"Needs scope approve. Not available yet in this version of the scheduler: it answers not_available.",
+					"Needs scope approve (in this version also read). Not available yet in this version of the scheduler: it answers not_available.",
 			}, s.reject, uuidRule("run_id"), taskIDRule("task_id"), lenRule("reason", 1, maxCommentLen))
 		},
 		func() error {
@@ -456,15 +456,23 @@ func (s *Server) reject(ctx context.Context, in RejectInput) (DecisionOutput, er
 	return DecisionOutput{}, notAvailable(ToolReject, "approval steps (AJS-07)")
 }
 
-// requireScope asks the API who the caller is and checks that the token
-// holds scope want (admin holds every scope). An unknown or revoked token
-// gets unauthenticated.
+// requireScope asks the API who the caller is (AuthService.WhoAmI) and
+// checks that the token holds scope want (admin holds every scope). An
+// unknown or revoked token gets unauthenticated. WhoAmI itself needs scope
+// read, so a token without read is refused too: its scopes cannot be read.
 func (s *Server) requireScope(ctx context.Context, want ajsv1.Scope) error {
-	resp, err := s.tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	resp, err := s.auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		return &ToolError{
+			Code: CodePermissionDenied,
+			Message: fmt.Sprintf("token lacks scope %q: until approvals are in the API, this tool also needs scope read to check the token's scopes",
+				"read"),
+		}
+	}
 	if err != nil {
 		return fromAPI("check token", err)
 	}
-	for _, sc := range resp.Msg.GetToken().GetScopes() {
+	for _, sc := range resp.Msg.GetScopes() {
 		if sc == want || sc == ajsv1.Scope_SCOPE_ADMIN {
 			return nil
 		}

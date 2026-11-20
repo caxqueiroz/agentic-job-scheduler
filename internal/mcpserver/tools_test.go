@@ -157,7 +157,10 @@ func TestScopeRefusals(t *testing.T) {
 	reader := h.session(h.token("team-a", auth.ScopeRead))
 	runOnly := h.session(h.token("team-a", auth.ScopeRun))
 	other := h.session(h.token("team-b", auth.ScopeAdmin))
-	approver := h.session(h.token("team-a", auth.ScopeApprove))
+	approver := h.session(h.token("team-a", auth.ScopeRead, auth.ScopeApprove))
+	// Until approvals are in the API, approve and reject read the token's
+	// scopes with AuthService.WhoAmI, which needs read.
+	approveOnly := h.session(h.token("team-a", auth.ScopeApprove))
 
 	for _, tc := range []struct {
 		name string
@@ -187,6 +190,8 @@ func TestScopeRefusals(t *testing.T) {
 		{"approve scope: approve", approver, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
 		{"approve scope: reject", approver, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodeNotAvailable},
 		{"admin: approve", other, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodeNotAvailable},
+		{"approve without read: approve", approveOnly, mcpserver.ToolApprove, map[string]any{"run_id": runID, "task_id": "review"}, mcpserver.CodePermissionDenied},
+		{"approve without read: reject", approveOnly, mcpserver.ToolReject, map[string]any{"run_id": runID, "task_id": "review", "reason": "no"}, mcpserver.CodePermissionDenied},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode(t, call(t, tc.cs, tc.tool, tc.args, nil), tc.want, tc.tool)

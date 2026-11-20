@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"connectrpc.com/connect"
+	"github.com/google/uuid"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
@@ -14,35 +15,48 @@ import (
 func TestWhoAmI(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	for _, tc := range []struct {
-		name   string
-		scopes []auth.Scope
-		want   []ajsv1.Scope
+
+	tests := []struct {
+		name       string
+		namespace  string
+		scopes     []auth.Scope
+		wantScopes []ajsv1.Scope
 	}{
-		{"read", []auth.Scope{auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ}},
-		{"approve only", []auth.Scope{auth.ScopeApprove}, []ajsv1.Scope{ajsv1.Scope_SCOPE_APPROVE}},
-		{"run only", []auth.Scope{auth.ScopeRun}, []ajsv1.Scope{ajsv1.Scope_SCOPE_RUN}},
-	} {
+		{"read token", "team-a", []auth.Scope{auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ}},
+		{"read and run", "team-b", []auth.Scope{auth.ScopeRun, auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ, ajsv1.Scope_SCOPE_RUN}},
+		{"read and approve", "team-b", []auth.Scope{auth.ScopeApprove, auth.ScopeRead}, []ajsv1.Scope{ajsv1.Scope_SCOPE_READ, ajsv1.Scope_SCOPE_APPROVE}},
+		{"admin", "team-c", []auth.Scope{auth.ScopeAdmin}, []ajsv1.Scope{ajsv1.Scope_SCOPE_ADMIN}},
+	}
+	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			c := h.clients(h.token("team-a", tc.scopes...))
-			resp, err := c.tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+			c := h.clients(h.token(tc.namespace, tc.scopes...))
+			resp, err := c.auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
 			if err != nil {
 				t.Fatalf("WhoAmI: %v", err)
 			}
-			if resp.Msg.GetNamespace() != "team-a" || !slices.Equal(resp.Msg.GetToken().GetScopes(), tc.want) {
-				t.Fatalf("WhoAmI = %v", resp.Msg)
+			if got := resp.Msg.GetNamespace(); got != tc.namespace {
+				t.Errorf("namespace = %q, want %q", got, tc.namespace)
+			}
+			got := slices.Clone(resp.Msg.GetScopes())
+			slices.Sort(got)
+			if !slices.Equal(got, tc.wantScopes) {
+				t.Errorf("scopes = %v, want %v", got, tc.wantScopes)
+			}
+			if _, err := uuid.Parse(resp.Msg.GetTokenId()); err != nil {
+				t.Errorf("token_id %q is not a UUID: %v", resp.Msg.GetTokenId(), err)
 			}
 		})
 	}
-	for _, token := range []string{"", "ajs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"} {
-		_, err := h.clients(token).tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
-		wantCode(t, err, connect.CodeUnauthenticated)
-	}
-}
 
-// ScopeAuthenticated is never a token scope.
-func TestScopeAuthenticatedIsNotMintable(t *testing.T) {
-	if _, err := auth.ParseScope(string(auth.ScopeAuthenticated)); err == nil {
-		t.Fatal("ParseScope accepted the authenticated pseudo-scope")
+	// WhoAmI needs scope read: a valid token without it is refused with
+	// permission_denied (the MCP server relies on this to tell a valid token
+	// from an unknown one), and an unknown token is unauthenticated.
+	for _, sc := range []auth.Scope{auth.ScopeRun, auth.ScopeApprove} {
+		_, err := h.clients(h.token("team-a", sc)).auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		wantCode(t, err, connect.CodePermissionDenied)
+	}
+	for _, token := range []string{"", "ajs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"} {
+		_, err := h.clients(token).auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		wantCode(t, err, connect.CodeUnauthenticated)
 	}
 }

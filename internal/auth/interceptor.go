@@ -64,7 +64,7 @@ func (i *Interceptor) Authorize(ctx context.Context, procedure, authorization st
 		i.logger.ErrorContext(ctx, "token lookup failed", "procedure", procedure, "error", err)
 		return ctx, connect.NewError(connect.CodeUnavailable, errors.New("authentication is unavailable"))
 	}
-	if scope != ScopeAuthenticated && !p.Has(scope) {
+	if !p.Has(scope) {
 		return ctx, connect.NewError(connect.CodePermissionDenied, fmt.Errorf("token lacks scope %q", scope))
 	}
 	if err := i.store.TouchToken(ctx, p); err != nil {

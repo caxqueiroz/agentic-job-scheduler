@@ -32,17 +32,20 @@ func (s *Server) NewHTTPHandler() http.Handler {
 	})(h)
 }
 
-// verifyToken checks a bearer token with the API (TokenService.WhoAmI,
-// which accepts any valid token whatever its scopes). A token the API does
-// not know is refused here; the scopes it holds are checked by the API on
-// every call.
+// verifyToken checks a bearer token with the API (AuthService.WhoAmI). A
+// token the API does not know is refused here. WhoAmI needs scope read, so
+// permission_denied means a valid token without read (say, only run): it is
+// accepted, and the scopes it holds are checked by the API on every call.
 func (s *Server) verifyToken(ctx context.Context, token string, _ *http.Request) (*sdkauth.TokenInfo, error) {
 	if _, err := auth.ParseBearer("Bearer " + token); err != nil {
 		return nil, sdkauth.ErrInvalidToken
 	}
-	_, err := s.tokens.WhoAmI(withToken(ctx, token), connect.NewRequest(&ajsv1.WhoAmIRequest{}))
-	if connect.CodeOf(err) == connect.CodeUnauthenticated {
+	_, err := s.auth.WhoAmI(withToken(ctx, token), connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	switch connect.CodeOf(err) {
+	case connect.CodeUnauthenticated:
 		return nil, sdkauth.ErrInvalidToken
+	case connect.CodePermissionDenied:
+		err = nil
 	}
 	if err != nil {
 		s.logger.WarnContext(ctx, "token check failed", "error", err)

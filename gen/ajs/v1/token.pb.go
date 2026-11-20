@@ -469,96 +469,6 @@ func (x *RevokeTokenResponse) GetToken() *Token {
 	return nil
 }
 
-type WhoAmIRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *WhoAmIRequest) Reset() {
-	*x = WhoAmIRequest{}
-	mi := &file_ajs_v1_token_proto_msgTypes[7]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WhoAmIRequest) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WhoAmIRequest) ProtoMessage() {}
-
-func (x *WhoAmIRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_token_proto_msgTypes[7]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WhoAmIRequest.ProtoReflect.Descriptor instead.
-func (*WhoAmIRequest) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_token_proto_rawDescGZIP(), []int{7}
-}
-
-type WhoAmIResponse struct {
-	state protoimpl.MessageState `protogen:"open.v1"`
-	// The caller's token. It never holds the secret.
-	Token *Token `protobuf:"bytes,1,opt,name=token,proto3" json:"token,omitempty"`
-	// Namespace the token belongs to.
-	Namespace     string `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *WhoAmIResponse) Reset() {
-	*x = WhoAmIResponse{}
-	mi := &file_ajs_v1_token_proto_msgTypes[8]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *WhoAmIResponse) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*WhoAmIResponse) ProtoMessage() {}
-
-func (x *WhoAmIResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_token_proto_msgTypes[8]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use WhoAmIResponse.ProtoReflect.Descriptor instead.
-func (*WhoAmIResponse) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_token_proto_rawDescGZIP(), []int{8}
-}
-
-func (x *WhoAmIResponse) GetToken() *Token {
-	if x != nil {
-		return x.Token
-	}
-	return nil
-}
-
-func (x *WhoAmIResponse) GetNamespace() string {
-	if x != nil {
-		return x.Namespace
-	}
-	return ""
-}
-
 var File_ajs_v1_token_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_token_proto_rawDesc = "" +
@@ -591,20 +501,15 @@ const file_ajs_v1_token_proto_rawDesc = "" +
 	"\x12RevokeTokenRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\":\n" +
 	"\x13RevokeTokenResponse\x12#\n" +
-	"\x05token\x18\x01 \x01(\v2\r.ajs.v1.TokenR\x05token\"\x0f\n" +
-	"\rWhoAmIRequest\"S\n" +
-	"\x0eWhoAmIResponse\x12#\n" +
-	"\x05token\x18\x01 \x01(\v2\r.ajs.v1.TokenR\x05token\x12\x1c\n" +
-	"\tnamespace\x18\x02 \x01(\tR\tnamespace*a\n" +
+	"\x05token\x18\x01 \x01(\v2\r.ajs.v1.TokenR\x05token*a\n" +
 	"\x05Scope\x12\x15\n" +
 	"\x11SCOPE_UNSPECIFIED\x10\x00\x12\x0e\n" +
 	"\n" +
 	"SCOPE_READ\x10\x01\x12\r\n" +
 	"\tSCOPE_RUN\x10\x02\x12\x11\n" +
 	"\rSCOPE_APPROVE\x10\x03\x12\x0f\n" +
-	"\vSCOPE_ADMIN\x10\x042\xa4\x02\n" +
-	"\fTokenService\x129\n" +
-	"\x06WhoAmI\x12\x15.ajs.v1.WhoAmIRequest\x1a\x16.ajs.v1.WhoAmIResponse\"\x00\x12H\n" +
+	"\vSCOPE_ADMIN\x10\x042\xe9\x01\n" +
+	"\fTokenService\x12H\n" +
 	"\vCreateToken\x12\x1a.ajs.v1.CreateTokenRequest\x1a\x1b.ajs.v1.CreateTokenResponse\"\x00\x12E\n" +
 	"\n" +
 	"ListTokens\x12\x19.ajs.v1.ListTokensRequest\x1a\x1a.ajs.v1.ListTokensResponse\"\x00\x12H\n" +
@@ -623,7 +528,7 @@ func file_ajs_v1_token_proto_rawDescGZIP() []byte {
 }
 
 var file_ajs_v1_token_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ajs_v1_token_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_ajs_v1_token_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_ajs_v1_token_proto_goTypes = []any{
 	(Scope)(0),                    // 0: ajs.v1.Scope
 	(*Token)(nil),                 // 1: ajs.v1.Token
@@ -633,33 +538,28 @@ var file_ajs_v1_token_proto_goTypes = []any{
 	(*ListTokensResponse)(nil),    // 5: ajs.v1.ListTokensResponse
 	(*RevokeTokenRequest)(nil),    // 6: ajs.v1.RevokeTokenRequest
 	(*RevokeTokenResponse)(nil),   // 7: ajs.v1.RevokeTokenResponse
-	(*WhoAmIRequest)(nil),         // 8: ajs.v1.WhoAmIRequest
-	(*WhoAmIResponse)(nil),        // 9: ajs.v1.WhoAmIResponse
-	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
 }
 var file_ajs_v1_token_proto_depIdxs = []int32{
 	0,  // 0: ajs.v1.Token.scopes:type_name -> ajs.v1.Scope
-	10, // 1: ajs.v1.Token.created_at:type_name -> google.protobuf.Timestamp
-	10, // 2: ajs.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
-	10, // 3: ajs.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
+	8,  // 1: ajs.v1.Token.created_at:type_name -> google.protobuf.Timestamp
+	8,  // 2: ajs.v1.Token.last_used_at:type_name -> google.protobuf.Timestamp
+	8,  // 3: ajs.v1.Token.revoked_at:type_name -> google.protobuf.Timestamp
 	0,  // 4: ajs.v1.CreateTokenRequest.scopes:type_name -> ajs.v1.Scope
 	1,  // 5: ajs.v1.CreateTokenResponse.token:type_name -> ajs.v1.Token
 	1,  // 6: ajs.v1.ListTokensResponse.tokens:type_name -> ajs.v1.Token
 	1,  // 7: ajs.v1.RevokeTokenResponse.token:type_name -> ajs.v1.Token
-	1,  // 8: ajs.v1.WhoAmIResponse.token:type_name -> ajs.v1.Token
-	8,  // 9: ajs.v1.TokenService.WhoAmI:input_type -> ajs.v1.WhoAmIRequest
-	2,  // 10: ajs.v1.TokenService.CreateToken:input_type -> ajs.v1.CreateTokenRequest
-	4,  // 11: ajs.v1.TokenService.ListTokens:input_type -> ajs.v1.ListTokensRequest
-	6,  // 12: ajs.v1.TokenService.RevokeToken:input_type -> ajs.v1.RevokeTokenRequest
-	9,  // 13: ajs.v1.TokenService.WhoAmI:output_type -> ajs.v1.WhoAmIResponse
-	3,  // 14: ajs.v1.TokenService.CreateToken:output_type -> ajs.v1.CreateTokenResponse
-	5,  // 15: ajs.v1.TokenService.ListTokens:output_type -> ajs.v1.ListTokensResponse
-	7,  // 16: ajs.v1.TokenService.RevokeToken:output_type -> ajs.v1.RevokeTokenResponse
-	13, // [13:17] is the sub-list for method output_type
-	9,  // [9:13] is the sub-list for method input_type
-	9,  // [9:9] is the sub-list for extension type_name
-	9,  // [9:9] is the sub-list for extension extendee
-	0,  // [0:9] is the sub-list for field type_name
+	2,  // 8: ajs.v1.TokenService.CreateToken:input_type -> ajs.v1.CreateTokenRequest
+	4,  // 9: ajs.v1.TokenService.ListTokens:input_type -> ajs.v1.ListTokensRequest
+	6,  // 10: ajs.v1.TokenService.RevokeToken:input_type -> ajs.v1.RevokeTokenRequest
+	3,  // 11: ajs.v1.TokenService.CreateToken:output_type -> ajs.v1.CreateTokenResponse
+	5,  // 12: ajs.v1.TokenService.ListTokens:output_type -> ajs.v1.ListTokensResponse
+	7,  // 13: ajs.v1.TokenService.RevokeToken:output_type -> ajs.v1.RevokeTokenResponse
+	11, // [11:14] is the sub-list for method output_type
+	8,  // [8:11] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_token_proto_init() }
@@ -673,7 +573,7 @@ func file_ajs_v1_token_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_token_proto_rawDesc), len(file_ajs_v1_token_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   9,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

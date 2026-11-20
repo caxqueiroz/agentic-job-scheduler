@@ -82,7 +82,9 @@ make smoke            # start the stack on Docker-assigned ports, check every se
 DATABASE_URL=postgres://ajs:ajs@127.0.0.1:5432/ajs?sslmode=disable make migrate-up
 ```
 
-The UI dev server: `cd ui && npm install && npm run dev`.
+The UI: sign in at http://127.0.0.1:3000 with a token that has scope
+`read`. See [ui/README.md](ui/README.md) for the dev server, code
+generation, Vitest and the Playwright flow (`make e2e`).
 The Python SDK: `cd sdk/python && uv sync && uv run pytest`.
 
 CI (`.github/workflows/ci.yml`) runs on every pull request. It runs
@@ -130,4 +132,4 @@ yet. To produce the reports locally:
 
 - Go: `go test -coverprofile=coverage.out ./...`
 - Python: `uv run --with pytest-cov pytest --cov=ajs --cov-report=xml:coverage.xml` (from `sdk/python`)
-- UI: no test runner yet. `ui/coverage/lcov.info` is reserved for one.
+- UI: Vitest runs the component tests (`make test-ui`); coverage into `ui/coverage/lcov.info` is not set up yet.

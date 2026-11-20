@@ -14,6 +14,7 @@ import (
 )
 
 var files = []protoreflect.FileDescriptor{
+	ajsv1.File_ajs_v1_auth_proto,
 	ajsv1.File_ajs_v1_health_proto,
 	ajsv1.File_ajs_v1_job_proto,
 	ajsv1.File_ajs_v1_run_proto,
@@ -51,6 +52,10 @@ type call func(ctx context.Context, c clients) error
 var calls = map[string]call{
 	"/ajs.v1.HealthService/Check": func(ctx context.Context, c clients) error {
 		_, err := c.health.Check(ctx, connect.NewRequest(&ajsv1.CheckRequest{}))
+		return err
+	},
+	"/ajs.v1.AuthService/WhoAmI": func(ctx context.Context, c clients) error {
+		_, err := c.auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
 		return err
 	},
 	"/ajs.v1.JobService/DeployJobVersion": func(ctx context.Context, c clients) error {
@@ -101,10 +106,6 @@ var calls = map[string]call{
 		_, err := c.tokens.RevokeToken(ctx, connect.NewRequest(&ajsv1.RevokeTokenRequest{Id: uuid.NewString()}))
 		return err
 	},
-	"/ajs.v1.TokenService/WhoAmI": func(ctx context.Context, c clients) error {
-		_, err := c.tokens.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
-		return err
-	},
 }
 
 // TestScopeEnforcement calls every procedure with no token, a malformed
@@ -134,7 +135,7 @@ func TestScopeEnforcement(t *testing.T) {
 			wantCode(t, c(ctx, h.clients(revoked)), connect.CodeUnauthenticated)
 			for _, s := range auth.AllScopes {
 				err := c(ctx, h.clients(byScope[s]))
-				allowed := s == need || s == auth.ScopeAdmin || need == auth.ScopeAuthenticated
+				allowed := s == need || s == auth.ScopeAdmin
 				code := connect.CodeOf(err)
 				denied := err != nil && (code == connect.CodePermissionDenied || code == connect.CodeUnauthenticated)
 				if allowed && denied {

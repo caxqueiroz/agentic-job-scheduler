@@ -56,17 +56,22 @@ bearer header.
 | `cancel_run` | Ask for a run to be cancelled | run |
 | `explain_failure` | Run error, plus each failed task's last error and attempt history. `source` is `raw_error` until failure classification (AJS-10) exists | read |
 | `get_task_logs` | Log lines of one task attempt. **Not available yet** (needs AJS-05) | read |
-| `approve` | Approve a waiting approval step. **Not available yet** (needs AJS-07) | approve |
-| `reject` | Reject a waiting approval step with a reason. **Not available yet** (needs AJS-07) | approve |
+| `approve` | Approve a waiting approval step. **Not available yet** (needs AJS-07) | approve (for now also read) |
+| `reject` | Reject a waiting approval step with a reason. **Not available yet** (needs AJS-07) | approve (for now also read) |
 
 `get_task_logs`, `approve` and `reject` already have their final input
 schemas and descriptions. They validate their input, and they answer with a
 `not_available` error until the API they need exists. `get_task_logs` first
 looks up the run, so a token without read, or a run in another namespace,
 gets the same answer it will get once logs exist. `approve` and `reject`
-first check the token and scope approve with `TokenService.WhoAmI`, so an
+first check the token and its scopes with `AuthService.WhoAmI`, so an
 unknown or revoked token gets `unauthenticated` and a token without approve
-(or admin) gets `permission_denied`.
+(or admin) gets `permission_denied`. `WhoAmI` needs scope read, so until the
+approval API exists these two tools also need read.
+
+Over HTTP, the server checks each bearer token with `AuthService.WhoAmI`. A
+valid token without read (e.g. only run) is still accepted; the API then
+checks its scopes on each call.
 
 `describe_job` returns `input_schema` exactly as deployed: an object
 (including `{}`), or the boolean schemas `true` and `false`. It is absent only

@@ -19,11 +19,6 @@ const (
 	ScopeAdmin   Scope = "admin"
 )
 
-// ScopeAuthenticated is not a token scope: a procedure that requires it
-// accepts every valid token, whatever scopes it holds. Tokens cannot be
-// minted with it; ParseScope refuses it.
-const ScopeAuthenticated Scope = "authenticated"
-
 // AllScopes lists every valid scope.
 var AllScopes = []Scope{ScopeRead, ScopeRun, ScopeApprove, ScopeAdmin}
 

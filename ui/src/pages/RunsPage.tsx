@@ -1,0 +1,145 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
+
+import { ErrorBox, Loading } from "../components";
+import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { useClients } from "../useSession";
+import { filterableRunStatuses, runStatus } from "../status";
+import { useQuery } from "../useQuery";
+import { RunsTable } from "./RunsTable";
+
+// Filters live in the URL: job, status (repeated), after and before (local
+// date-time strings from <input type="datetime-local">).
+type Filters = { job: string; statuses: RunStatus[]; after: string; before: string };
+
+function readFilters(params: URLSearchParams): Filters {
+  const valid = new Set<number>(filterableRunStatuses);
+  return {
+    job: params.get("job") ?? "",
+    statuses: params
+      .getAll("status")
+      .map((s) => RunStatus[s.toUpperCase() as keyof typeof RunStatus])
+      .filter((s): s is RunStatus => valid.has(s)),
+    after: params.get("after") ?? "",
+    before: params.get("before") ?? "",
+  };
+}
+
+function toParams(f: Filters): URLSearchParams {
+  const p = new URLSearchParams();
+  if (f.job) p.set("job", f.job);
+  for (const s of f.statuses) p.append("status", runStatus(s)[0]);
+  if (f.after) p.set("after", f.after);
+  if (f.before) p.set("before", f.before);
+  return p;
+}
+
+function localTimestamp(v: string) {
+  const ms = v ? new Date(v).getTime() : NaN;
+  return Number.isNaN(ms) ? undefined : timestampFromMs(ms);
+}
+
+export function RunsPage() {
+  const [params, setParams] = useSearchParams();
+  const filters = readFilters(params);
+  return (
+    <>
+      <h1>Runs</h1>
+      <FilterForm key={`form:${params.toString()}`} initial={filters} onApply={(f) => setParams(toParams(f))} />
+      <RunsList key={`list:${params.toString()}`} filters={filters} />
+    </>
+  );
+}
+
+function RunsList({ filters }: { filters: Filters }) {
+  const { runs } = useClients();
+  const [pages, setPages] = useState<string[]>([""]);
+  const pageToken = pages[pages.length - 1];
+  const list = useQuery(
+    `runs:${pageToken}`,
+    () =>
+      runs.listRuns({
+        jobName: filters.job,
+        statuses: filters.statuses,
+        createdAfter: localTimestamp(filters.after),
+        createdBefore: localTimestamp(filters.before),
+        pageSize: 50,
+        pageToken,
+      }),
+    // Only the newest page is refreshed live.
+    { pollMs: () => (pages.length === 1 ? 5000 : null) },
+  );
+  return (
+    <>
+      <ErrorBox message={list.error} />
+      <Loading show={list.loading && !list.data} />
+      {list.data && <RunsTable runs={list.data.runs} nowMs={Date.now()} />}
+      <div className="pager">
+        {pages.length > 1 && (
+          <button type="button" onClick={() => setPages([""])}>
+            Newest
+          </button>
+        )}
+        {list.data?.nextPageToken && (
+          <button type="button" onClick={() => setPages([...pages, list.data?.nextPageToken ?? ""])}>
+            Older
+          </button>
+        )}
+      </div>
+    </>
+  );
+}
+
+function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filters) => void }) {
+  const [f, setF] = useState(initial);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    onApply(f);
+  };
+  const toggle = (s: RunStatus) =>
+    setF((cur) => ({
+      ...cur,
+      statuses: cur.statuses.includes(s) ? cur.statuses.filter((x) => x !== s) : [...cur.statuses, s],
+    }));
+  return (
+    <form className="filters" onSubmit={submit} aria-label="Filter runs">
+      <label>
+        Job
+        <input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
+      </label>
+      <fieldset>
+        <legend>Status</legend>
+        {filterableRunStatuses.map((s) => (
+          <label key={s} className="check">
+            <input type="checkbox" checked={f.statuses.includes(s)} onChange={() => toggle(s)} />
+            {runStatus(s)[0]}
+          </label>
+        ))}
+      </fieldset>
+      <label>
+        Trigger
+        <select disabled aria-describedby="trigger-note">
+          <option>any</option>
+        </select>
+        <small id="trigger-note" className="muted">
+          not reported yet
+        </small>
+      </label>
+      <label>
+        Created after
+        <input type="datetime-local" value={f.after} onChange={(e) => setF({ ...f, after: e.target.value })} />
+      </label>
+      <label>
+        Created before
+        <input type="datetime-local" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} />
+      </label>
+      <div className="actions">
+        <button type="submit">Apply</button>
+        <button type="button" onClick={() => onApply({ job: "", statuses: [], after: "", before: "" })}>
+          Clear
+        </button>
+      </div>
+    </form>
+  );
+}
