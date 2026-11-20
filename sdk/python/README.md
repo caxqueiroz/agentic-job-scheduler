@@ -153,7 +153,7 @@ line (`cmd/ajs`) is a separate tool for tokens and, later, deploy and runs.
 
 ## End-to-end test
 
-`make e2e` starts the compose stack on Docker-assigned ports, starts the
+`make e2e-jobs` starts the compose stack on Docker-assigned ports, starts the
 worker with a token, deploys the jobs in `examples/e2e.py` and checks their
 runs through the API (`deploy/e2e_check.py`): `e2e_ok` succeeds with the
 expected outputs and logs, and `e2e_fail` fails after two attempts with the

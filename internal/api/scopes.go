@@ -9,6 +9,7 @@ import (
 // not listed is denied.
 var Scopes = map[string]auth.Scope{
 	ajsv1connect.HealthServiceCheckProcedure: auth.ScopeRead,
+	ajsv1connect.AuthServiceWhoAmIProcedure:  auth.ScopeRead,
 
 	ajsv1connect.JobServiceDeployJobVersionProcedure: auth.ScopeAdmin,
 	ajsv1connect.JobServiceListJobsProcedure:         auth.ScopeRead,

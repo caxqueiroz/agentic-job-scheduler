@@ -1,0 +1,8 @@
+# TypeScript code for the UI. Local plugin only: protoc-gen-es is pinned in
+# ui/package.json and installed by `npm install` in ui/. Run with
+# `npm run generate` in ui/ (or `make generate-ui`).
+version: v2
+plugins:
+  - local: ui/node_modules/.bin/protoc-gen-es
+    out: ui/src/gen
+    opt: target=ts

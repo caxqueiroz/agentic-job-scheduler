@@ -19,6 +19,7 @@ linters:
     generated: strict
     paths:
       - gen/
+      - ui/node_modules/
 formatters:
   enable:
     - gofmt
@@ -30,3 +31,4 @@ formatters:
   exclusions:
     paths:
       - gen/
+      - ui/node_modules/

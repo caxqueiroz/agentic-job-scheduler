@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Smoke and end-to-end tests for the compose stack with Docker-assigned host
 # ports.
-# Usage: bash deploy/smoke.sh up|check|e2e|logs|down
-#   check  every service answers; the API refuses requests without a token
-#   e2e    starts the Python worker with a token, deploys the example jobs in
-#          sdk/python/examples/e2e.py and checks their runs (deploy/e2e_check.py)
+# Usage: bash deploy/smoke.sh up|check|e2e|e2e-jobs|logs|down
+#   check     every service answers; the API refuses requests without a token
+#   e2e       the UI's Playwright flow
+#   e2e-jobs  starts the Python worker with a token, deploys the example jobs
+#             in sdk/python/examples/e2e.py and checks their runs
+#             (deploy/e2e_check.py)
 # Set SMOKE_PROJECT to a unique compose project name (default: ajs-smoke-$$).
 set -euo pipefail
 
@@ -82,16 +84,18 @@ worker_started() {
   [[ "$logs" == *'"worker started"'* ]]
 }
 
-e2e() {
+# e2e_jobs runs the example jobs end to end, in their own namespace (e2e-jobs)
+# so that the UI flow never sees them.
+e2e_jobs() {
   local token spec_dir api
-  token="$(mint_token e2e admin)"
+  token="$(mint_token e2e-jobs admin)"
   if [ -z "$token" ]; then
     echo "ajs token create --bootstrap printed no token" >&2
     return 1
   fi
 
   # The worker asks the API for its task queues and stores task logs with
-  # this token, so it serves the jobs of the e2e namespace.
+  # this token, so it serves the jobs of the e2e-jobs namespace.
   AJS_API_TOKEN="$token" "${compose[@]}" up -d --no-deps --force-recreate python-worker
   for _ in $(seq 1 60); do
     worker_started && break
@@ -114,11 +118,30 @@ e2e() {
   return "$status"
 }
 
+# e2e runs the UI's Playwright flow against a started stack. It needs
+# `npm ci` and `npm run e2e:install` in ui/ first.
+e2e() {
+  local api ui token
+  wait_for api 8080 /healthz
+  wait_for ui 80 /
+  api="$(url_for api 8080 "")"
+  ui="$(url_for ui 80 "")"
+  token="$("${compose[@]}" run --rm -T ajs token create --bootstrap \
+    --namespace e2e --name e2e --scopes admin | awk '/^token:/ {print $2}')"
+  if [ -z "$token" ]; then
+    echo "ajs token create --bootstrap printed no token" >&2
+    return 1
+  fi
+  AJS_E2E_API_URL="$api" AJS_E2E_UI_URL="$ui" AJS_E2E_TOKEN="$token" \
+    npm --prefix "$here/../ui" run e2e
+}
+
 case "${1:-}" in
   up) "${compose[@]}" up -d --build ;;
   check) check ;;
   e2e) e2e ;;
+  e2e-jobs) e2e_jobs ;;
   logs) "${compose[@]}" logs --no-color ;;
   down) "${compose[@]}" down -v ;;
-  *) echo "usage: $0 up|check|e2e|logs|down" >&2; exit 2 ;;
+  *) echo "usage: $0 up|check|e2e|e2e-jobs|logs|down" >&2; exit 2 ;;
 esac
