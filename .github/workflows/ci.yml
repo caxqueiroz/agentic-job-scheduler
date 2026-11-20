@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go (generate, lint, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+      - name: Generate code (buf and sqlc, local plugins)
+        run: make generate
+      - name: Check generated code is committed
+        run: make check-generated
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.15.0
+      - name: Test
+        run: make test-go
+
+  python:
+    name: Python SDK (ruff, mypy, pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/python
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Install
+        run: |
+          if [ -f uv.lock ]; then uv sync --locked; else uv sync; fi
+      - name: Lint
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy src
+      - name: Test
+        run: uv run pytest
+
+  ui:
+    name: UI (eslint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          if [ -f package-lock.json ]; then npm ci; else npm install; fi
+      - name: Lint
+        run: npm run lint
+      - name: Build
+        run: npm run build
+
+  stack:
+    name: Local stack (compose smoke test)
+    runs-on: ubuntu-latest
+    env:
+      # Unique project name and Docker-assigned host ports (deploy/compose.test.yaml)
+      # so concurrent runs on one machine do not collide.
+      SMOKE_PROJECT: ajs-ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Validate compose files
+        run: |
+          docker compose -f deploy/compose.yaml config --quiet
+          docker compose -f deploy/compose.yaml -f deploy/compose.test.yaml config --quiet
+      - name: Start stack
+        run: bash deploy/smoke.sh up
+      - name: Check services
+        run: bash deploy/smoke.sh check
+      - name: Show logs
+        if: always()
+        run: bash deploy/smoke.sh logs
+      - name: Stop stack
+        if: always()
+        run: bash deploy/smoke.sh down

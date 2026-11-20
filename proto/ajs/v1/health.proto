@@ -1,0 +1,26 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// HealthService reports whether the API is serving.
+service HealthService {
+  // Check returns the serving status and the server version.
+  rpc Check(CheckRequest) returns (CheckResponse) {}
+}
+
+// CheckRequest is empty.
+message CheckRequest {}
+
+// CheckResponse holds the serving status.
+message CheckResponse {
+  // Status of the service.
+  enum Status {
+    STATUS_UNSPECIFIED = 0;
+    STATUS_SERVING = 1;
+  }
+  Status status = 1;
+  // Server build version.
+  string version = 2;
+}

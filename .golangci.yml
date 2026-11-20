@@ -1,0 +1,32 @@
+version: "2"
+run:
+  timeout: 5m
+linters:
+  enable:
+    - bodyclose
+    - errorlint
+    - gocritic
+    - misspell
+    - noctx
+    - revive
+    - sloglint
+    - unconvert
+    - usestdlibvars
+  settings:
+    sloglint:
+      kv-only: true
+  exclusions:
+    generated: strict
+    paths:
+      - gen/
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/caxqueiroz/agentic-job-scheduler
+  exclusions:
+    paths:
+      - gen/
