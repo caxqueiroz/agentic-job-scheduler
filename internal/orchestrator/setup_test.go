@@ -108,6 +108,31 @@ func TestSetupRunsJobs(t *testing.T) {
 	}
 }
 
+// Temporal may start after the orchestrator. Setup must not fail (the
+// process would restart, and with Docker-assigned ports get a new host
+// port); it retries in the background, and cleanup still returns promptly.
+func TestSetupWaitsForTemporal(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://ajs@127.0.0.1:1/ajs?sslmode=disable") // never dialled
+	t.Setenv("TEMPORAL_ADDRESS", "127.0.0.1:1")
+	t.Setenv("AJS_RUN_TIMEOUT", "")
+	t.Setenv("AJS_TASK_START_TO_CLOSE", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	cleanup, err := Setup(ctx, server.NewMux(), slog.New(slog.DiscardHandler))
+	if err != nil {
+		cancel()
+		t.Fatalf("Setup must not fail while Temporal is unreachable: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond) // let the first attempt fail
+	cancel()
+	done := make(chan struct{})
+	go func() { cleanup(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("cleanup did not return after the context was cancelled")
+	}
+}
+
 func TestSetupNeedsADatabase(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	if _, err := Setup(context.Background(), server.NewMux(), slog.New(slog.DiscardHandler)); err == nil {

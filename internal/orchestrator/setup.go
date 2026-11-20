@@ -74,7 +74,11 @@ func envDuration(key string, def time.Duration) (time.Duration, error) {
 
 // Setup starts the orchestrator for app.Service: a database pool, a
 // Temporal client and a worker running RunJob on the orchestrator's task
-// queue. The returned cleanup stops the worker and closes both.
+// queue. Temporal may not be ready when the orchestrator starts (the local
+// stack creates its namespace after the server is up), so the worker is
+// started in the background and retried with backoff instead of failing the
+// process; /healthz is served meanwhile. The returned cleanup waits for that
+// and stops the worker and closes the client and the pool.
 func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), error) {
 	cfg, err := ServiceConfigFromEnv()
 	if err != nil {
@@ -84,28 +88,75 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
+	q := db.New(pool)
+	acts := &Activities{Load: q, Index: q, Config: cfg.Activities}
+
+	var (
+		tc client.Client
+		w  worker.Worker
+	)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		tc, w = startWorker(ctx, cfg, acts, logger)
+	}()
+	return func() {
+		<-done
+		if w != nil {
+			w.Stop()
+		}
+		if tc != nil {
+			tc.Close()
+		}
+		pool.Close()
+	}, nil
+}
+
+// Backoff between attempts to reach Temporal.
+const (
+	startRetryInitial = time.Second
+	startRetryMax     = 30 * time.Second
+)
+
+// startWorker connects to Temporal and starts the worker, retrying until it
+// succeeds or ctx is done (then it returns nils).
+func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger) (client.Client, worker.Worker) {
+	wait := startRetryInitial
+	for {
+		tc, w, err := tryStartWorker(ctx, cfg, acts, logger)
+		if err == nil {
+			logger.Info("orchestrator ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
+				"run_timeout", cfg.Activities.DefaultRunTimeout.String(),
+				"task_queue_override", cfg.Activities.TaskQueueOverride)
+			return tc, w
+		}
+		logger.Warn("temporal not ready, retrying", "temporal_address", cfg.TemporalAddress,
+			"error", err, "retry_in", wait.String())
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return nil, nil
+		case <-t.C:
+		}
+		wait = min(2*wait, startRetryMax)
+	}
+}
+
+func tryStartWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger) (client.Client, worker.Worker, error) {
 	tc, err := client.DialContext(ctx, client.Options{
 		HostPort:  cfg.TemporalAddress,
 		Namespace: cfg.TemporalNamespace,
 		Logger:    temporallog.NewStructuredLogger(logger.With("component", "temporal")),
 	})
 	if err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("connect to temporal: %w", err)
+		return nil, nil, fmt.Errorf("connect to temporal: %w", err)
 	}
-	q := db.New(pool)
 	w := worker.New(tc, cfg.TaskQueue, worker.Options{})
-	Register(w, &Activities{Load: q, Index: q, Config: cfg.Activities})
+	Register(w, acts)
 	if err := w.Start(); err != nil {
 		tc.Close()
-		pool.Close()
-		return nil, fmt.Errorf("start worker: %w", err)
+		return nil, nil, fmt.Errorf("start worker: %w", err)
 	}
-	logger.Info("orchestrator ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
-		"run_timeout", cfg.Activities.DefaultRunTimeout.String(), "task_queue_override", cfg.Activities.TaskQueueOverride)
-	return func() {
-		w.Stop()
-		tc.Close()
-		pool.Close()
-	}, nil
+	return tc, w, nil
 }
