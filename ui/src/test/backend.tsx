@@ -1,0 +1,208 @@
+import { create, type JsonObject } from "@bufbuild/protobuf";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
+import { render } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
+import { vi } from "vitest";
+
+import { App } from "../App";
+import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
+import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } from "../gen/ajs/v1/job_pb";
+import {
+  RunSchema,
+  RunService,
+  RunStatus,
+  TaskRunSchema,
+  TaskRunStatus,
+  type ListRunsRequest,
+  type Run,
+  type TaskRun,
+} from "../gen/ajs/v1/run_pb";
+import { Scope } from "../gen/ajs/v1/token_pb";
+
+// Synthetic data only.
+export const validToken = "ajs_test-token";
+export const t0 = Date.UTC(2026, 0, 2, 9, 0, 0);
+
+// A three-task job in the API's spec format (proto3 JSON of ajs.v1.JobSpec).
+export const specJSON: JsonObject = {
+  specFormat: 1,
+  name: "digest",
+  description: "Fetch, summarise and publish a digest.",
+  schedule: { cron: "0 6 * * *", timezone: "UTC" },
+  tasks: [
+    { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch", retry: { maximumAttempts: 3 } },
+    { id: "publish", kind: "TASK_KIND_TOOL", function: "digest:publish" },
+    { id: "summarize", kind: "TASK_KIND_LLM", function: "digest:summarize" },
+  ],
+  edges: [
+    { from: "fetch", to: "summarize" },
+    { from: "summarize", to: "publish" },
+  ],
+};
+
+export function job(name: string, latest = 2): Job {
+  return create(JobSchema, { name, latestVersion: latest, updatedAt: timestampFromMs(t0) });
+}
+
+export function version(jobName: string, v: number, spec: JsonObject = specJSON): JobVersion {
+  return create(JobVersionSchema, {
+    jobName,
+    version: v,
+    spec,
+    codeRef: "registry.example/digest:1",
+    specDigest: "ab".repeat(32),
+    createdAt: timestampFromMs(t0),
+  });
+}
+
+export function run(over: Partial<Omit<Run, "$typeName" | "$unknown">> = {}): Run {
+  return create(RunSchema, {
+    id: "11111111-2222-3333-4444-555555555555",
+    jobName: "digest",
+    jobVersion: 2,
+    status: RunStatus.RUNNING,
+    workflowId: "run-11111111-2222-3333-4444-555555555555",
+    inputs: { topic: "weather", api_key: "should-not-show" },
+    createdAt: timestampFromMs(t0),
+    startedAt: timestampFromMs(t0),
+    ...over,
+  });
+}
+
+export function taskRun(taskId: string, attempt: number, status: TaskRunStatus, startS: number, endS?: number, error = ""): TaskRun {
+  return create(TaskRunSchema, {
+    taskId,
+    attempt,
+    status,
+    startedAt: timestampFromMs(t0 + startS * 1000),
+    finishedAt: endS === undefined ? undefined : timestampFromMs(t0 + endS * 1000),
+    error,
+  });
+}
+
+export type Backend = {
+  namespace: string;
+  scopes: Scope[];
+  jobs: Job[];
+  versions: JobVersion[];
+  runs: Run[];
+  taskRuns: TaskRun[];
+  listRuns: ReturnType<typeof vi.fn<(req: ListRunsRequest) => void>>;
+  getRun: ReturnType<typeof vi.fn<() => void>>;
+  cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
+  authHeaders: string[];
+};
+
+export function backend(over: Partial<Backend> = {}): Backend {
+  return {
+    namespace: "team-a",
+    scopes: [Scope.READ, Scope.RUN],
+    jobs: [job("digest")],
+    versions: [version("digest", 2), version("digest", 1)],
+    runs: [run()],
+    taskRuns: [
+      taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "ConnectionError: upstream timed out"),
+      taskRun("fetch", 2, TaskRunStatus.SUCCEEDED, 10, 20),
+      taskRun("summarize", 1, TaskRunStatus.RUNNING, 20),
+    ],
+    listRuns: vi.fn(),
+    getRun: vi.fn(),
+    cancelRun: vi.fn(),
+    authHeaders: [],
+    ...over,
+  };
+}
+
+function notFound(what: string): ConnectError {
+  return new ConnectError(`${what} not found`, Code.NotFound);
+}
+
+// transportFor serves the API from b. Every call needs validToken.
+export function transportFor(b: Backend) {
+  return (interceptor: Interceptor) =>
+    createRouterTransport(
+      (router) => {
+        const authed = (header: Headers) => {
+          const h = header.get("Authorization") ?? "";
+          b.authHeaders.push(h);
+          if (h !== `Bearer ${validToken}`) {
+            throw new ConnectError("unknown token", Code.Unauthenticated);
+          }
+        };
+        router.service(AuthService, {
+          whoAmI(_req, ctx) {
+            authed(ctx.requestHeader);
+            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1" });
+          },
+        });
+        router.service(JobService, {
+          listJobs(_req, ctx) {
+            authed(ctx.requestHeader);
+            return { jobs: b.jobs };
+          },
+          getJob(req, ctx) {
+            authed(ctx.requestHeader);
+            const j = b.jobs.find((x) => x.name === req.name);
+            if (!j) throw notFound("job");
+            return { job: j };
+          },
+          listJobVersions(req, ctx) {
+            authed(ctx.requestHeader);
+            return { versions: b.versions.filter((v) => v.jobName === req.jobName) };
+          },
+          getJobVersion(req, ctx) {
+            authed(ctx.requestHeader);
+            const vs = b.versions.filter((v) => v.jobName === req.jobName);
+            const v = req.version === 0 ? vs[0] : vs.find((x) => x.version === req.version);
+            if (!v) throw notFound("job version");
+            return { version: v };
+          },
+          deployJobVersion() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+        });
+        router.service(RunService, {
+          listRuns(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listRuns(req);
+            const runs = b.runs.filter(
+              (r) => (!req.jobName || r.jobName === req.jobName) && (req.statuses.length === 0 || req.statuses.includes(r.status)),
+            );
+            return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
+          },
+          getRun(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getRun();
+            const r = b.runs.find((x) => x.id === req.runId);
+            if (!r) throw notFound("run");
+            return { run: r, taskRuns: b.taskRuns };
+          },
+          cancelRun(req, ctx) {
+            authed(ctx.requestHeader);
+            b.cancelRun(req.runId);
+            const r = b.runs.find((x) => x.id === req.runId);
+            if (!r) throw notFound("run");
+            r.status = RunStatus.CANCELLING;
+            return { run: r };
+          },
+          startRun() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+        });
+      },
+      { transport: { interceptors: [interceptor] } },
+    );
+}
+
+// renderApp renders the app at path, signed in unless signedIn is false.
+export function renderApp(b: Backend, path: string, signedIn = true) {
+  if (signedIn) {
+    sessionStorage.setItem("ajs.token", validToken);
+  }
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <App makeTransport={transportFor(b)} />
+    </MemoryRouter>,
+  );
+}

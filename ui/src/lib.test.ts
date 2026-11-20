@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+
+import { formatDuration } from "./format";
+import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
+import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
+import { redact, redacted } from "./redact";
+import { graphOf, layout, parseSpec, scheduleOf } from "./spec";
+import { latestAttempts } from "./status";
+import { specJSON, t0, taskRun } from "./test/backend";
+import { timeline } from "./timeline";
+
+describe("parseSpec and graphOf", () => {
+  it("reads tasks, edges and schedule from the API's spec format", () => {
+    const spec = parseSpec(specJSON);
+    expect(spec).not.toBeNull();
+    const g = graphOf(spec!);
+    expect(g.tasks.map((t) => [t.id, t.kind])).toEqual([
+      ["fetch", TaskKind.PYTHON],
+      ["publish", TaskKind.TOOL],
+      ["summarize", TaskKind.LLM],
+    ]);
+    expect(g.edges).toEqual([
+      { from: "fetch", to: "summarize", conditional: false },
+      { from: "summarize", to: "publish", conditional: false },
+    ]);
+    expect(scheduleOf(spec)).toBe("0 6 * * * (UTC)");
+  });
+
+  it.each([
+    ["missing spec", undefined],
+    ["wrong types", { tasks: "not a list" }],
+    ["wrong nested types", { tasks: [{ id: 7 }] }],
+  ])("returns null for %s", (_name, spec) => {
+    expect(parseSpec(spec as never)).toBeNull();
+  });
+
+  it("shows a task kind from a newer spec format as unspecified", () => {
+    const spec = parseSpec({ tasks: [{ id: "a", kind: "TASK_KIND_FROM_THE_FUTURE" }] });
+    expect(spec?.tasks[0].kind).toBe(TaskKind.UNSPECIFIED);
+  });
+
+  it("ignores unknown fields and accepts proto field names", () => {
+    const spec = parseSpec({ tasks: [{ id: "a" }], input_schema: { type: "object" }, extra: 1 });
+    expect(spec?.tasks.map((t) => t.id)).toEqual(["a"]);
+    expect(scheduleOf(spec)).toBeNull();
+  });
+
+  it("marks conditional edges and fan-out tasks and drops bad edges", () => {
+    const g = graphOf(
+      parseSpec({
+        tasks: [{ id: "a" }, { id: "b", fanOut: { itemInput: "x" } }],
+        edges: [
+          { from: "a", to: "b", condition: { output: "ok", op: "CONDITION_OP_IS_TRUE" } },
+          { from: "a", to: "b" },
+          { from: "a", to: "ghost" },
+        ],
+      })!,
+    );
+    expect(g.tasks[1].fanOut).toBe(true);
+    expect(g.edges).toEqual([{ from: "a", to: "b", conditional: true }]);
+  });
+});
+
+describe("layout", () => {
+  it("puts each task one layer after its deepest dependency", () => {
+    const g = graphOf(
+      parseSpec({
+        tasks: [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }],
+        edges: [
+          { from: "a", to: "b" },
+          { from: "a", to: "c" },
+          { from: "b", to: "d" },
+          { from: "c", to: "d" },
+          { from: "a", to: "d" },
+        ],
+      })!,
+    );
+    const pos = layout(g, 100, 10);
+    expect(pos.get("a")).toEqual({ x: 0, y: 0 });
+    expect(pos.get("b")).toEqual({ x: 100, y: 0 });
+    expect(pos.get("c")).toEqual({ x: 100, y: 10 });
+    expect(pos.get("d")).toEqual({ x: 200, y: 0 });
+  });
+
+  it("places tasks on a cycle in a final layer instead of looping", () => {
+    const g = graphOf(
+      parseSpec({
+        tasks: [{ id: "a" }, { id: "b" }, { id: "c" }],
+        edges: [
+          { from: "b", to: "c" },
+          { from: "c", to: "b" },
+        ],
+      })!,
+    );
+    const pos = layout(g, 100, 10);
+    expect(pos.get("a")?.x).toBe(0);
+    expect(pos.get("b")?.x).toBe(100);
+    expect(pos.get("c")?.x).toBe(100);
+  });
+});
+
+describe("timeline", () => {
+  it("lays out one bar per started attempt, open attempts run to now", () => {
+    const runs = [
+      taskRun("summarize", 1, TaskRunStatus.RUNNING, 50),
+      taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 25),
+      taskRun("fetch", 2, TaskRunStatus.SUCCEEDED, 25, 50),
+    ];
+    const tl = timeline(runs, t0 + 100_000)!;
+    expect(tl.endMs - tl.startMs).toBe(100_000);
+    expect(tl.bars.map((b) => [b.taskId, b.attempt, b.left, b.width, b.open])).toEqual([
+      ["fetch", 1, 0, 25, false],
+      ["fetch", 2, 25, 25, false],
+      ["summarize", 1, 50, 50, true],
+    ]);
+  });
+
+  it("returns null when nothing has started and keeps tiny bars visible", () => {
+    expect(timeline([], t0)).toBeNull();
+    const tl = timeline([taskRun("a", 1, TaskRunStatus.SUCCEEDED, 0, 1000), taskRun("b", 1, TaskRunStatus.SUCCEEDED, 1000, 1000)], t0)!;
+    const b = tl.bars[1];
+    expect(b.width).toBeGreaterThan(0);
+    expect(b.left + b.width).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("latestAttempts", () => {
+  it("keeps the highest attempt per task", () => {
+    const m = latestAttempts([
+      taskRun("a", 2, TaskRunStatus.SUCCEEDED, 1, 2),
+      taskRun("a", 1, TaskRunStatus.FAILED, 0, 1),
+      taskRun("b", 1, TaskRunStatus.RUNNING, 2),
+    ]);
+    expect(m.get("a")?.attempt).toBe(2);
+    expect(m.get("b")?.status).toBe(TaskRunStatus.RUNNING);
+  });
+});
+
+describe("redact", () => {
+  it.each([
+    ["flat secret keys", { api_key: "x", password: "y", topic: "z" }, { api_key: redacted, password: redacted, topic: "z" }],
+    ["nested and in lists", { auth: [{ accessToken: "t" }], n: 1 }, { auth: [{ accessToken: redacted }], n: 1 }],
+    ["case-insensitive", { Authorization: "Bearer x", ClientSecret: "s" }, { Authorization: redacted, ClientSecret: redacted }],
+    ["scalars unchanged", "plain", "plain"],
+  ])("%s", (_name, input, want) => {
+    expect(redact(input)).toEqual(want);
+  });
+});
+
+describe("formatDuration", () => {
+  it.each([
+    [850, "850ms"],
+    [12_300, "12.3s"],
+    [245_000, "4m 05s"],
+    [7_380_000, "2h 03m"],
+    [-1, "—"],
+  ])("%d ms is %s", (ms, want) => {
+    expect(formatDuration(ms)).toBe(want);
+  });
+});
