@@ -60,65 +60,6 @@ func TestParseToolError(t *testing.T) {
 	}
 }
 
-func TestExplain(t *testing.T) {
-	tests := []struct {
-		name     string
-		run      Run
-		attempts []TaskRun
-		failed   []string
-		summary  string
-	}{
-		{
-			name:    "succeeded",
-			run:     Run{Status: "succeeded"},
-			summary: "The run did not fail: it succeeded.",
-		},
-		{
-			name:    "running",
-			run:     Run{Status: "running"},
-			summary: "The run has not failed: it is running.",
-		},
-		{
-			name: "retry then success is not a failure",
-			run:  Run{Status: "failed", Error: "task b failed"},
-			attempts: []TaskRun{
-				{TaskID: "a", Attempt: 1, Status: "failed", Error: "flaky"},
-				{TaskID: "a", Attempt: 2, Status: "succeeded"},
-				{TaskID: "b", Attempt: 1, Status: "failed", Error: "tool returned 500"},
-			},
-			failed:  []string{"b"},
-			summary: "Task b failed after 1 attempt(s): tool returned 500.",
-		},
-		{
-			name: "several failed tasks",
-			run:  Run{Status: "failed"},
-			attempts: []TaskRun{
-				{TaskID: "x[0]", Attempt: 1, Status: "failed", Error: "e0"},
-				{TaskID: "x[1]", Attempt: 1, Status: "failed", Error: "e1"},
-			},
-			failed:  []string{"x[0]", "x[1]"},
-			summary: "Task x[0] failed after 1 attempt(s): e0 (and 1 more failed task(s)).",
-		},
-		{
-			name:    "run error only",
-			run:     Run{Status: "failed", Error: "run timed out"},
-			summary: "The run failed: run timed out",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := explain(tc.run, tc.attempts)
-			var ids []string
-			for _, f := range got.FailedTasks {
-				ids = append(ids, f.TaskID)
-			}
-			if fmt.Sprint(ids) != fmt.Sprint(tc.failed) || got.Summary != tc.summary || got.Source != "raw_error" {
-				t.Fatalf("explain = %+v", got)
-			}
-		})
-	}
-}
-
 func TestCutResource(t *testing.T) {
 	for _, tc := range []struct {
 		uri, want string

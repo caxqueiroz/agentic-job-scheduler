@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
 )
 
 // Tool names.
@@ -175,34 +176,15 @@ type DecisionOutput struct {
 	DecidedAt string `json:"decided_at" jsonschema:"RFC 3339 time"`
 }
 
-// ExplainFailureOutput is the output of explain_failure.
-type ExplainFailureOutput struct {
-	RunID   string `json:"run_id"`
-	JobName string `json:"job_name"`
-	Status  string `json:"status" jsonschema:"run status"`
-	// Source says where the explanation comes from. "raw_error" until the
-	// scheduler classifies failures (AJS-10).
-	Source      string       `json:"source" jsonschema:"raw_error: the errors as recorded, without classification"`
-	Summary     string       `json:"summary" jsonschema:"one plain sentence on what failed"`
-	RunError    string       `json:"run_error,omitempty" jsonschema:"run-level error"`
-	FailedTasks []FailedTask `json:"failed_tasks" jsonschema:"tasks whose last attempt failed, in the order they ran"`
-}
+// ExplainFailureOutput is the output of explain_failure, shared with the
+// ajs command line.
+type ExplainFailureOutput = explain.Explanation
 
 // FailedTask is a task whose last attempt failed.
-type FailedTask struct {
-	TaskID    string        `json:"task_id"`
-	Attempts  int           `json:"attempts" jsonschema:"attempts made"`
-	LastError string        `json:"last_error"`
-	History   []AttemptInfo `json:"history" jsonschema:"every attempt, oldest first"`
-}
+type FailedTask = explain.FailedTask
 
 // AttemptInfo is one attempt in a failed task's history.
-type AttemptInfo struct {
-	Attempt    int32  `json:"attempt"`
-	Status     string `json:"status"`
-	Error      string `json:"error,omitempty"`
-	FinishedAt string `json:"finished_at,omitempty"`
-}
+type AttemptInfo = explain.AttemptInfo
 
 // ---- registration ---------------------------------------------------------
 
@@ -498,64 +480,5 @@ func (s *Server) explainFailure(ctx context.Context, in RunIDInput) (ExplainFail
 	if err != nil {
 		return ExplainFailureOutput{}, fromAPI("get run", err)
 	}
-	return explain(runFromProto(resp.Msg.GetRun()), taskRunsFromProto(resp.Msg.GetTaskRuns())), nil
-}
-
-func explain(run Run, attempts []TaskRun) ExplainFailureOutput {
-	out := ExplainFailureOutput{
-		RunID: run.RunID, JobName: run.JobName, Status: run.Status, Source: "raw_error",
-		RunError: run.Error, FailedTasks: []FailedTask{},
-	}
-	var order []string
-	byTask := map[string][]TaskRun{}
-	for _, a := range attempts {
-		if _, seen := byTask[a.TaskID]; !seen {
-			order = append(order, a.TaskID)
-		}
-		byTask[a.TaskID] = append(byTask[a.TaskID], a)
-	}
-	for _, id := range order {
-		hist := byTask[id]
-		last := hist[0]
-		for _, a := range hist {
-			if a.Attempt >= last.Attempt {
-				last = a
-			}
-		}
-		if last.Status != "failed" {
-			continue
-		}
-		ft := FailedTask{TaskID: id, Attempts: len(hist), LastError: last.Error, History: make([]AttemptInfo, 0, len(hist))}
-		for _, a := range hist {
-			ft.History = append(ft.History, AttemptInfo{Attempt: a.Attempt, Status: a.Status, Error: a.Error, FinishedAt: a.FinishedAt})
-		}
-		out.FailedTasks = append(out.FailedTasks, ft)
-	}
-	out.Summary = summarize(out)
-	return out
-}
-
-func summarize(e ExplainFailureOutput) string {
-	switch e.Status {
-	case "failed":
-	case "succeeded", "cancelled":
-		return fmt.Sprintf("The run did not fail: it %s.", e.Status)
-	default:
-		return fmt.Sprintf("The run has not failed: it is %s.", e.Status)
-	}
-	if len(e.FailedTasks) == 0 {
-		if e.RunError != "" {
-			return "The run failed: " + e.RunError
-		}
-		return "The run failed, and no task error was recorded."
-	}
-	ft := e.FailedTasks[0]
-	msg := fmt.Sprintf("Task %s failed after %d attempt(s)", ft.TaskID, ft.Attempts)
-	if ft.LastError != "" {
-		msg += ": " + ft.LastError
-	}
-	if n := len(e.FailedTasks) - 1; n > 0 {
-		msg += fmt.Sprintf(" (and %d more failed task(s))", n)
-	}
-	return msg + "."
+	return explain.FromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns()), nil
 }
