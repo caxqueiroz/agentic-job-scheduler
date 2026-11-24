@@ -27,6 +27,8 @@ type runView struct {
 	FinishedAt        string         `json:"finished_at,omitempty"`
 	CancelRequestedAt string         `json:"cancel_requested_at,omitempty"`
 	Error             string         `json:"error,omitempty"`
+	RetryOfRunID      string         `json:"retry_of_run_id,omitempty"`
+	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty"`
 }
 
 type taskRunView struct {
@@ -91,7 +93,7 @@ func runFromProto(r *ajsv1.Run) runView {
 		WorkflowID: r.GetWorkflowId(),
 		CreatedAt:  explain.Timestamp(r.GetCreatedAt()), StartedAt: explain.Timestamp(r.GetStartedAt()),
 		FinishedAt: explain.Timestamp(r.GetFinishedAt()), CancelRequestedAt: explain.Timestamp(r.GetCancelRequestedAt()),
-		Error: r.GetError(),
+		Error: r.GetError(), RetryOfRunID: r.GetRetryOfRunId(), RetryFromTaskID: r.GetRetryFromTaskId(),
 	}
 	if t := r.GetTrigger(); t != ajsv1.RunTrigger_RUN_TRIGGER_UNSPECIFIED {
 		out.Trigger = explain.EnumName(t.String(), "RUN_TRIGGER_")
@@ -197,6 +199,14 @@ func writeRuns(w io.Writer, v runsView) {
 	}
 }
 
+// retryOf names the run a retry repeats, and the task it started from.
+func retryOf(r runView) string {
+	if r.RetryFromTaskID == "" {
+		return "run " + r.RetryOfRunID
+	}
+	return fmt.Sprintf("run %s, from task %s", r.RetryOfRunID, r.RetryFromTaskID)
+}
+
 func writeStatus(w io.Writer, v statusView) {
 	r := v.Run
 	tw := tabwriter.NewWriter(w, 0, 0, 1, ' ', 0)
@@ -205,6 +215,9 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", r.Status)
 	if r.Trigger != "" {
 		_, _ = fmt.Fprintf(tw, "Trigger:\t%s\n", r.Trigger)
+	}
+	if r.RetryOfRunID != "" {
+		_, _ = fmt.Fprintf(tw, "Retry of:\t%s\n", retryOf(r))
 	}
 	_, _ = fmt.Fprintf(tw, "Created:\t%s\n", humanTime(r.CreatedAt))
 	_, _ = fmt.Fprintf(tw, "Started:\t%s\n", humanTime(r.StartedAt))

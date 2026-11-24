@@ -33,6 +33,7 @@ not used in this version.
 | `ajs status RUN` | Shows a run, every task attempt, and the run's token use and cost | read |
 | `ajs logs RUN [--task ID] [--item N] [--attempt N] [--follow]` | Prints task logs; `--follow` keeps going until the run ends | read |
 | `ajs cancel RUN` | Asks the scheduler to cancel a run | run |
+| `ajs retry RUN [--from TASK] [--wait] [--poll D] [--timeout D]` | Starts a new run that retries a failed or cancelled run; `--from` reuses the tasks that succeeded upstream of TASK | run (and read for `--wait`) |
 | `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
@@ -67,6 +68,16 @@ logged.
 tool_error, model_refusal, invalid_output, code_exception or cancelled),
 redacts secrets and lists suggested next steps. The UI's failure view and
 `RunService.ExplainFailure` add the path, logs and inputs.
+
+`ajs retry` starts a new run of the same job version with the same inputs
+and prints its ID. Without `--from` the whole job runs again. With `--from
+TASK` (a task id from `ajs explain` or `ajs status`) the tasks that
+succeeded upstream of it keep their outputs and only TASK and what follows
+run again; this needs the failed run's history in Temporal, and once that
+is gone the API refuses it (`failed_precondition`), while a retry without
+`--from` still works. The new run shows `Retry of:` in `ajs status` and
+`retry_of_run_id` (and `retry_from_task_id`) with `--json`. A run that
+has not failed or been cancelled cannot be retried (exit 1).
 
 `ajs status` (and `ajs run --wait`) shows each attempt and, with `--json`,
 its `outputs`, `model` and `usage`, plus `reused_from_run_id` for a task a

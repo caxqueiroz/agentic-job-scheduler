@@ -26,6 +26,7 @@ commands:
   status RUN       show a run and its task attempts
   logs RUN         print task logs (--task, --follow)
   cancel RUN       ask the scheduler to cancel a run
+  retry RUN        retry a failed or cancelled run (--from TASK, --wait)
   approve RUN TASK approve a waiting approval step
   reject RUN TASK  reject a waiting approval step (--reason)
   explain RUN      explain why a run failed
@@ -116,6 +117,7 @@ var commands = map[string]command{
 	"status":  statusCmd,
 	"logs":    logsCmd,
 	"cancel":  cancelCmd,
+	"retry":   retryCmd,
 	"approve": approveCmd,
 	"reject":  rejectCmd,
 	"explain": explainCmd,

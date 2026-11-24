@@ -230,6 +230,8 @@ func linearSpec(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	m["input_schema"] = m["inputSchema"]
+	// One spelling only: protojson refuses a spec that has both.
+	delete(m, "inputSchema")
 	// A scheduled job's schema must accept empty inputs; these tests start
 	// runs by hand, so the schedule goes.
 	delete(m, "schedule")
@@ -851,4 +853,73 @@ func TestLoginRefusesBadToken(t *testing.T) {
 	if _, err := loadCredentials(env); err != nil {
 		t.Fatal(errors.Unwrap(err))
 	}
+}
+
+// TestRetry checks ajs retry against the API: a failed run is retried as a
+// new manual run that points back to it, --wait follows the retry, and the
+// API's refusals reach the user.
+func TestRetry(t *testing.T) {
+	a := newTestAPI(t)
+	env := a.env(map[string]string{"AJS_TOKEN": a.token("team-a", auth.ScopeAdmin)})
+	var sdkArgs []string
+	env.Exec = sdkExec(linearSpec(t), &sdkArgs)
+	code, stdout, stderr := runCLI(t, env, "deploy", "linear", "--code-ref", "registry.example/jobs:1")
+	mustCode(t, "deploy", code, 0, stdout, stderr)
+
+	code, stdout, stderr = runCLI(t, env, "run", "linear", "--input", validInput, "--json")
+	mustCode(t, "run", code, 0, stdout, stderr)
+	failed := decode[runView](t, "run", stdout).RunID
+	a.finish("team-a", "failed")
+
+	// Retry the whole run.
+	code, stdout, stderr = runCLI(t, env, "retry", failed, "--json")
+	mustCode(t, "retry --json", code, 0, stdout, stderr)
+	retry := decode[runView](t, "retry", stdout)
+	if retry.RunID == "" || retry.RunID == failed || retry.RetryOfRunID != failed || retry.RetryFromTaskID != "" {
+		t.Fatalf("retry = %+v, want a new run retrying %s from the start", retry, failed)
+	}
+	if retry.Trigger != "manual" || retry.JobName != "linear" {
+		t.Fatalf("retry trigger %q job %q, want manual and linear", retry.Trigger, retry.JobName)
+	}
+	code, stdout, stderr = runCLI(t, env, "status", retry.RunID)
+	mustCode(t, "status of the retry", code, 0, stdout, stderr)
+	if !strings.Contains(stdout, "Retry of: run "+failed) {
+		t.Fatalf("status of the retry lacks its source:\n%s", stdout)
+	}
+
+	// A run still going cannot be retried; the API's reason is shown.
+	code, stdout, stderr = runCLI(t, env, "retry", retry.RunID)
+	mustCode(t, "retry of a running run", code, 1, stdout, stderr)
+	if !strings.Contains(stderr, "only a failed or cancelled run can be retried") {
+		t.Fatalf("retry of a running run: stderr %q", stderr)
+	}
+
+	// A task that is not in the job is refused.
+	a.finish("team-a", "failed")
+	code, _, stderr = runCLI(t, env, "retry", retry.RunID, "--from", "nope")
+	if code == 0 || !strings.Contains(stderr, `from_task_id "nope" is not a task of this job version`) {
+		t.Fatalf("retry --from nope: code %d, stderr %q", code, stderr)
+	}
+
+	// Human output, then --wait until the retry succeeds.
+	code, stdout, stderr = runCLI(t, env, "retry", failed)
+	mustCode(t, "retry", code, 0, stdout, stderr)
+	if !strings.Contains(stdout, "as a retry of run "+failed) {
+		t.Fatalf("retry = %q", stdout)
+	}
+	a.finish("team-a", "cancelled")
+	env.Sleep = func(context.Context, time.Duration) error {
+		a.finish("team-a", "succeeded")
+		return nil
+	}
+	code, stdout, stderr = runCLI(t, env, "retry", failed, "--wait", "--poll", "10ms")
+	mustCode(t, "retry --wait", code, 0, stdout, stderr)
+	if !strings.Contains(stdout, "Status:   succeeded") || !strings.Contains(stderr, "as a retry of run "+failed) {
+		t.Fatalf("retry --wait\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+
+	// Another namespace cannot see the run to retry it.
+	other := a.env(map[string]string{"AJS_TOKEN": a.token("team-b", auth.ScopeAdmin)})
+	code, stdout, stderr = runCLI(t, other, "retry", failed)
+	mustCode(t, "retry from another namespace", code, 1, stdout, stderr)
 }
