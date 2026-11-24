@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -41,6 +42,19 @@ const statusUsage = `usage: ajs status RUN [--api URL] [--json]
 const cancelUsage = `usage: ajs cancel RUN [--api URL] [--json]
   Ask the scheduler to cancel a run. The run ends as cancelled once
   Temporal confirms it.
+`
+
+const retryUsage = `usage: ajs retry RUN [--from TASK] [--wait [--poll D] [--timeout D]] [--api URL] [--json]
+  Start a new run that retries a failed or cancelled run, with the same
+  job version and inputs.
+  --from     start again from this task: the tasks that succeeded
+             upstream of it are reused (see ajs explain). Without it the
+             whole job runs again.
+  --wait     follow the new run until it ends; exit 1 if it failed or was
+             cancelled. Stopping the wait (Ctrl-C, --timeout) leaves the
+             run going.
+  --poll     time between status checks while waiting (default 2s)
+  --timeout  stop waiting after this long (default: no limit)
 `
 
 // maxInputBytes bounds --input.
@@ -284,6 +298,62 @@ func statusCmd(ctx context.Context, c *cmdEnv, args []string) int {
 		writeStatus(c.stdout, view)
 	}
 	return exitOK
+}
+
+func retryCmd(ctx context.Context, c *cmdEnv, args []string) int {
+	fs := c.flags(retryUsage)
+	from := fs.String("from", "", "task to start again from")
+	wait := fs.Bool("wait", false, "follow the run until it ends")
+	poll := fs.Duration("poll", 2*time.Second, "time between status checks")
+	timeout := fs.Duration("timeout", 0, "stop waiting after this long")
+	pos, ok := c.parse(fs, args, 1)
+	if !ok {
+		return c.parseExit
+	}
+	runID, err := runArg(pos[0])
+	if err != nil {
+		return c.fail(err)
+	}
+	if flagGiven(fs, "from") && strings.TrimSpace(*from) == "" {
+		return c.usageError("--from must name a task")
+	}
+	if *poll <= 0 {
+		return c.usageError("--poll must be positive")
+	}
+	if *timeout < 0 {
+		return c.usageError("--timeout must not be negative")
+	}
+	cl, err := c.connect()
+	if err != nil {
+		return c.fail(err)
+	}
+	resp, err := cl.runs.RetryRun(ctx, connect.NewRequest(&ajsv1.RetryRunRequest{
+		RunId: runID, FromTaskId: *from, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_MANUAL,
+	}))
+	if err != nil {
+		return c.fail(err)
+	}
+	view := runFromProto(resp.Msg.GetRun())
+	started := fmt.Sprintf("Started run %s of %s version %d as a retry of %s", view.RunID, view.JobName, view.JobVersion, retryOf(view))
+	if !*wait {
+		if c.json {
+			c.printJSON(view)
+		} else {
+			_, _ = fmt.Fprintf(c.stdout, "%s (%s).\n", started, view.Status)
+		}
+		return exitOK
+	}
+	if !c.json {
+		_, _ = fmt.Fprintf(c.stderr, "%s; waiting for it to end.\n", started)
+	}
+	return c.waitRun(ctx, cl, view.RunID, *poll, *timeout)
+}
+
+// flagGiven reports whether flag name was given on the command line.
+func flagGiven(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
 }
 
 func cancelCmd(ctx context.Context, c *cmdEnv, args []string) int {

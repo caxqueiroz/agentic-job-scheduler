@@ -403,6 +403,11 @@ func TestUsageErrors(t *testing.T) {
 		{"logs item without task", []string{"logs", runID, "--item", "1"}, "--item needs --task"},
 		{"logs bad attempt", []string{"logs", runID, "--attempt", "-2"}, "non-negative"},
 		{"cancel without run", []string{"cancel"}, "want 1 argument(s)"},
+		{"retry without run", []string{"retry"}, "want 1 argument(s)"},
+		{"retry bad run", []string{"retry", "x"}, "not a UUID"},
+		{"retry blank from", []string{"retry", runID, "--from", " "}, "--from must name a task"},
+		{"retry bad poll", []string{"retry", runID, "--wait", "--poll", "0s"}, "--poll must be positive"},
+		{"retry bad timeout", []string{"retry", runID, "--timeout", "-1s"}, "--timeout must not be negative"},
 		{"approve without task", []string{"approve", runID}, "want 2 argument(s), got 1"},
 		{"approve bad run", []string{"approve", "x", "t"}, "not a UUID"},
 		{"approve long comment", []string{"approve", runID, "t", "--comment", strings.Repeat("c", 2001)}, "longer than 2000"},
@@ -433,7 +438,7 @@ func TestNoToken(t *testing.T) {
 	const runID = "0b7f3f4e-8f3a-4c1e-9d55-2a0f6b1c2d3e"
 	env := testEnv(t, nil)
 	for _, args := range [][]string{
-		{"runs"}, {"status", runID}, {"run", "digest"}, {"logs", runID}, {"cancel", runID},
+		{"runs"}, {"status", runID}, {"run", "digest"}, {"logs", runID}, {"cancel", runID}, {"retry", runID},
 		{"explain", runID}, {"approve", runID, "t"}, {"reject", runID, "t", "--reason", "no"},
 		{"deploy", "jobs.daily", "--code-ref", "img:1"},
 	} {
