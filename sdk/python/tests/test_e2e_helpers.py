@@ -331,3 +331,69 @@ def test_check_explanation() -> None:
     c = ec.Checks()
     ex.check_explanation(c, "flaky_tool/test", {**good, "classification": "code_exception"})
     assert len(c.failures) == 1
+
+
+class FakeWebhook(BaseHTTPRequestHandler):
+    """Starts a run for the right secret; refuses anything else like the API."""
+
+    SECRET = "ajsw_synthetic-secret"
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.headers.get("Ajs-Webhook-Secret") != self.SECRET:
+            self.answer(401, b'{"code":"unauthenticated","message":"unauthenticated"}')
+        elif "topic" not in json.loads(body):
+            self.answer(400, b"not json")
+        else:
+            self.answer(200, json.dumps({"runId": RUN}).encode())
+
+    def answer(self, status: int, body: bytes) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args: Any) -> None:
+        pass
+
+
+@pytest.fixture
+def webhook_url() -> Iterator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), FakeWebhook)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/webhooks/v1/e2e-jobs/hook"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_post_json_returns_error_statuses(webhook_url: str) -> None:
+    secret = {"Ajs-Webhook-Secret": FakeWebhook.SECRET}
+    assert ec.post_json(webhook_url, {"topic": "t"}, secret) == (200, {"runId": RUN})
+    status, out = ec.post_json(webhook_url, {"topic": "t"})
+    assert (status, out["code"]) == (401, "unauthenticated")
+    assert ec.post_json(webhook_url, {}, secret) == (400, {"body": "not json"})
+
+
+def test_trigger_command() -> None:
+    temporal = "docker compose -f '/synthetic dir/compose.yaml' -p ajs exec -T temporal temporal"
+    assert ex.trigger_command(temporal, "ajs-ns-job") == [
+        "docker",
+        "compose",
+        "-f",
+        "/synthetic dir/compose.yaml",
+        "-p",
+        "ajs",
+        "exec",
+        "-T",
+        "temporal",
+        "temporal",
+        "schedule",
+        "trigger",
+        "--schedule-id",
+        "ajs-ns-job",
+        "--overlap-policy",
+        "AllowAll",
+    ]

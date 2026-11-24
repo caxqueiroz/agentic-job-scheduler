@@ -267,3 +267,27 @@ def http_json(url: str, body: Mapping[str, Any] | None = None) -> dict[str, Any]
     with urllib.request.urlopen(req, timeout=10) as resp:
         out: dict[str, Any] = json.loads(resp.read())
         return out
+
+
+def post_json(
+    url: str, body: Mapping[str, Any], headers: Mapping[str, str] | None = None
+) -> tuple[int, dict[str, Any]]:
+    """POST ``body`` as JSON; return the HTTP status and the parsed answer.
+
+    Unlike :func:`http_json`, an error status is returned, not raised, so a
+    caller can check that a request is refused.
+    """
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST")
+    req.add_header("Content-Type", "application/json")
+    for name, value in (headers or {}).items():
+        req.add_header(name, value)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return resp.status, json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        try:
+            out: dict[str, Any] = json.loads(raw or b"{}")
+        except ValueError:
+            out = {"body": raw.decode(errors="replace")}
+        return exc.code, out

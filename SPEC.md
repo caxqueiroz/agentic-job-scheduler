@@ -132,7 +132,9 @@ execution.
 
 Every goal is built. The end-to-end suite (`make e2e-jobs`, run in CI)
 deploys the [example jobs](examples/README.md) and runs each one through
-the API, the CLI and MCP on the local stack, with the stub provider.
+the API, the CLI and MCP on the local stack, with the stub provider. It
+also starts a run through a webhook, and triggers the `digest` schedule
+through Temporal rather than waiting for its cron.
 
 | Goal | Status | Where |
 |------|--------|-------|
@@ -146,13 +148,9 @@ the API, the CLI and MCP on the local stack, with the stub provider.
 
 What's left:
 
-- The webhook trigger is tested in the API's tests but not in the
-  end-to-end suite.
 - Observability: OpenTelemetry traces cover the API's RPCs only, not yet
   the orchestrator's workflows or the Python tasks, and only the API
   exports Prometheus metrics.
-- The end-to-end suite waits for a real scheduled run of `digest` (cron
-  every minute), which adds up to two and a half minutes to CI.
 
 ## Rules
 

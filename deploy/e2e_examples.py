@@ -3,15 +3,22 @@ ajs command line and the MCP server (see `bash deploy/smoke.sh e2e-jobs`).
 
 Usage:
   AJS_E2E_TOKEN=<admin token> python3 -I deploy/e2e_examples.py \\
-      --api URL --mcp URL --tool URL --ajs PATH --python CMD --spec-dir DIR --repo DIR
+      --api URL --mcp URL --tool URL --ajs PATH --python CMD --spec-dir DIR --repo DIR \\
+      --namespace NAME --temporal CMD
+
+--namespace is the token's namespace (webhook paths name it). --temporal is
+the command line of a Temporal CLI that reaches the stack's Temporal (for
+example `docker compose ... exec -T temporal temporal`); the suite uses it to
+trigger the digest schedule at once instead of waiting for its next cron tick.
 
 <spec dir> holds research.json, approval_pipeline.json, digest.json and
 flaky_tool.json (from `ajs spec`). The worker serving the examples must use
 the token's namespace, the stub provider, examples/prices.json and
 examples/tools.json.
 
-Every example runs through every interface (12 cells); the checks print one
-ok/FAIL line each, prefixed with the cell. Synthetic data only.
+Every example runs through every interface (12 cells), plus a webhook-started
+research run; the checks print one ok/FAIL line each, prefixed with the cell.
+Synthetic data only.
 """
 
 from __future__ import annotations
@@ -20,10 +27,10 @@ import argparse
 import functools
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
-import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -38,6 +45,7 @@ from e2e_common import (
     RunView,
     by_task,
     http_json,
+    post_json,
     run_view,
     short,
     task_rows,
@@ -49,8 +57,6 @@ from e2e_common import (
 from e2e_mcp import MCPClient
 
 RUN_TIMEOUT = 180.0
-#: Up to a minute to the next cron tick, plus the run and some slack.
-SCHEDULE_TIMEOUT = 150.0
 JOBS = ("digest", "research", "approval_pipeline", "flaky_tool")
 MODULES = {
     "research": "examples.research",
@@ -748,26 +754,114 @@ def mcp_flaky(c: Checks, mcp: MCP, tool: str) -> None:
     check_retried_from_lookup(c, cell, broken.view.run_id, mcp.wait(str(out["run"]["run_id"])))
 
 
+# ---- a webhook: a research run started by a sender with the secret ----------
+
+
+def webhook_cells(c: Checks, api: API, cli: CLI, mcp: MCP, base: str, namespace: str) -> None:
+    cell = "webhook/api"
+    created = api.c.call("ajs.v1.WebhookService/CreateWebhook", {"jobName": "research"})
+    hook, secret = created["webhook"], str(created.get("secret") or "")
+    path = str(hook.get("path") or "")
+    c.expect(
+        cell,
+        path == f"/webhooks/v1/{namespace}/{hook.get('id')}",
+        f"the path names the namespace and the webhook ({path})",
+    )
+    c.expect(cell, secret.startswith("ajsw_"), "the secret is shown once, on creation")
+    url = base.rstrip("/") + path
+    topic = "synthetic currents"
+    inputs = {"topic": topic, "sources": SOURCES}
+
+    status, _ = post_json(url, inputs, {"Ajs-Webhook-Secret": "ajsw_not-the-secret"})
+    c.expect(cell, status == 401, f"a wrong secret is refused with 401 ({status})")
+    status, _ = post_json(url, inputs)
+    c.expect(cell, status == 401, f"no secret is refused with 401 ({status})")
+    status, out = post_json(url, {"sources": SOURCES}, {"Ajs-Webhook-Secret": secret})
+    c.expect(
+        cell,
+        status == 400 and out.get("code") == "invalid_argument",
+        f"inputs without a topic are refused with 400 invalid_argument ({status} {out})",
+    )
+
+    status, out = post_json(url, inputs, {"Ajs-Webhook-Secret": secret})
+    run_id = str(out.get("runId") or "")
+    if not c.expect(cell, status == 200 and bool(run_id), f"the secret starts a run ({status})"):
+        return
+    run = api.wait(run_id)
+    c.expect(cell, run.view.trigger == "webhook", f"trigger is webhook ({run.view.trigger})")
+    check_research(c, cell, run, topic)
+
+    got = api.c.call("ajs.v1.WebhookService/GetWebhook", {"jobName": "research"})["webhook"]
+    c.expect(cell, "secret" not in got, "GetWebhook does not show the secret")
+    c.expect(cell, bool(got.get("lastUsedAt")), "GetWebhook shows when it was last used")
+
+    trigger = cli.status(run_id).view.trigger
+    c.expect("webhook/cli", trigger == "webhook", f"ajs status shows trigger webhook ({trigger})")
+    trigger = mcp.get(run_id).view.trigger
+    c.expect("webhook/mcp", trigger == "webhook", f"get_run shows trigger webhook ({trigger})")
+
+    api.c.call("ajs.v1.WebhookService/DeleteWebhook", {"jobName": "research"})
+    status, _ = post_json(url, inputs, {"Ajs-Webhook-Secret": secret})
+    c.expect(cell, status == 401, f"a deleted webhook is refused with 401 ({status})")
+
+
 # ---- the schedule: a real scheduled run, read through every interface --------
 
 
-def scheduled_cells(c: Checks, api: API, cli: CLI, mcp: MCP, deployed_at: float) -> None:
+def trigger_command(temporal: str, schedule_id: str) -> list[str]:
+    """The Temporal CLI call that starts a run of the schedule now.
+
+    AllowAll, so a run the cron started at the same moment cannot make
+    Temporal skip this one.
+    """
+    return [
+        *shlex.split(temporal),
+        "schedule",
+        "trigger",
+        "--schedule-id",
+        schedule_id,
+        "--overlap-policy",
+        "AllowAll",
+    ]
+
+
+def trigger_schedule(temporal: str, schedule_id: str) -> None:
+    proc = subprocess.run(
+        trigger_command(temporal, schedule_id),
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"temporal schedule trigger exited {proc.returncode}: {proc.stderr}")
+
+
+def scheduled_cells(c: Checks, api: API, cli: CLI, mcp: MCP, temporal: str) -> None:
+    # Trigger the schedule rather than wait up to a minute for its cron tick.
+    # The run still goes through the Temporal Schedule the deploy made, so it
+    # is recorded by its own workflow with trigger schedule, as a cron run is.
+    sched = api.c.call("ajs.v1.ScheduleService/GetSchedule", {"jobName": "digest"})["schedule"]
+    schedule_id = str(sched.get("temporalScheduleId") or "")
+    if not c.expect("digest/api", bool(schedule_id), "the schedule names its Temporal schedule"):
+        return
+    seen = {str(r["id"]) for r in api.scheduled_runs()}
+    trigger_schedule(temporal, schedule_id)
+
     def succeeded_run() -> str | None:
         for r in api.scheduled_runs():
-            if short(r.get("status")) == "succeeded":
+            if str(r["id"]) not in seen and short(r.get("status")) == "succeeded":
                 return str(r["id"])
         return None
 
-    remaining = max(SCHEDULE_TIMEOUT - (time.monotonic() - deployed_at), 5.0)
     try:
-        run_id = wait_until("a scheduled digest run", succeeded_run, remaining, interval=3)
+        run_id = wait_until("a scheduled digest run", succeeded_run, RUN_TIMEOUT, interval=2)
     except TimeoutError as exc:
         c.expect(
             "digest/api",
             False,
             f"{exc}; schedule-triggered runs seen: {api.scheduled_runs()}",
         )
-        sched = api.c.call("ajs.v1.ScheduleService/GetSchedule", {"jobName": "digest"})
         print(f"schedule: {sched}", file=sys.stderr)
         return
     check_digest(c, "digest/api", api.get(run_id), "schedule")
@@ -809,6 +903,8 @@ def main() -> int:
         "--python",
         "--spec-dir",
         "--repo",
+        "--namespace",
+        "--temporal",
     ):
         p.add_argument(flag, required=True)
     args = p.parse_args()
@@ -819,9 +915,7 @@ def main() -> int:
     c = Checks()
     api = API(APIClient(args.api, token))
     spec_dir = Path(args.spec_dir)
-    # digest first: its scheduled run comes while the other cells run.
     versions = {job: api.deploy(job, spec_dir / f"{job}.json") for job in JOBS}
-    deployed_at = time.monotonic()
     mcp_client = MCPClient(args.mcp, token)
     mcp_client.initialize()
     mcp = MCP(mcp_client)
@@ -846,7 +940,8 @@ def main() -> int:
         ("approval_pipeline/mcp", lambda: mcp_approval(c, mcp)),
         ("digest/mcp", lambda: mcp_digest(c, mcp)),
         ("flaky_tool/mcp", lambda: mcp_flaky(c, mcp, tool)),
-        ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, deployed_at)),
+        ("webhook", lambda: webhook_cells(c, api, cli, mcp, args.api, args.namespace)),
+        ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, args.temporal)),
     ]
     for name, fn in groups:
         cell(c, name, fn)
