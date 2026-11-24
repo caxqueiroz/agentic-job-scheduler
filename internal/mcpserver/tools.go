@@ -11,6 +11,7 @@ import (
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
 )
 
 // Tool names.
@@ -341,7 +342,7 @@ func (s *Server) describeJob(ctx context.Context, in DescribeJobInput) (Describe
 	}
 	// Keep the schema value as deployed: {} and the boolean schemas true and
 	// false are valid schemas and must not be dropped.
-	if schema, ok := spec["input_schema"]; ok && schema != nil {
+	if schema, err := inputschema.Raw(spec); err == nil && schema != nil {
 		out.InputSchema = schema
 	}
 	return out, nil

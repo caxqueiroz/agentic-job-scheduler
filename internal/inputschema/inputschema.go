@@ -22,8 +22,12 @@ import (
 // resourceURL names the in-memory schema resource.
 const resourceURL = "urn:ajs:input-schema"
 
-// SpecKey is the top-level key of a job spec holding the input schema.
-const SpecKey = "input_schema"
+// SpecKey is the top-level key of a job spec holding the input schema: the
+// JSON name of JobSpec.input_schema, as `ajs spec` and protojson write it.
+const SpecKey = "inputSchema"
+
+// SpecKeyProto is the field's proto name, which protojson also accepts.
+const SpecKeyProto = "input_schema"
 
 // allowedMetaSchemas are the drafts the library embeds, so naming them never
 // loads anything.
@@ -50,8 +54,23 @@ type Schema struct {
 	s *jsonschema.Schema
 }
 
-// FromSpec compiles spec["input_schema"]. It returns nil when the spec has
-// no input schema.
+// Raw returns the input schema of a decoded spec, under either of its names
+// (SpecKey or SpecKeyProto), as deployed. It returns nil when the spec has
+// none, and an error when it has both.
+func Raw(spec map[string]any) (any, error) {
+	camel, hasCamel := spec[SpecKey]
+	proto, hasProto := spec[SpecKeyProto]
+	if hasCamel && hasProto {
+		return nil, fmt.Errorf("spec has both %s and %s", SpecKey, SpecKeyProto)
+	}
+	if hasCamel {
+		return camel, nil
+	}
+	return proto, nil
+}
+
+// FromSpec compiles the spec's input schema (see Raw). It returns nil when
+// the spec has no input schema.
 func FromSpec(specJSON []byte) (*Schema, error) {
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(specJSON))
 	if err != nil {
@@ -61,8 +80,11 @@ func FromSpec(specJSON []byte) (*Schema, error) {
 	if !ok {
 		return nil, errors.New("spec must be a JSON object")
 	}
-	raw, ok := spec[SpecKey]
-	if !ok || raw == nil {
+	raw, err := Raw(spec)
+	if err != nil {
+		return nil, err
+	}
+	if raw == nil {
 		return nil, nil
 	}
 	return compile(raw)

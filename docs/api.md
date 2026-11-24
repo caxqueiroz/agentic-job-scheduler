@@ -62,8 +62,8 @@ caller's token. The UI calls it to sign in and to show the namespace.
 SDK) and a code reference (a container image or package version) as a new,
 immutable version. The job is created on its first deploy. Concurrent
 deploys of one job get distinct, consecutive version numbers. If the spec has
-a top-level `input_schema` (JSON Schema, drafts 2020-12, 2019-09 or 07), it
-must compile, and it may only use local references (`"#..."`). The API never
+a top-level `inputSchema` (JSON Schema, drafts 2020-12, 2019-09 or 07; the
+proto name `input_schema` is also accepted, but not both), it must compile, and it may only use local references (`"#..."`). The API never
 fetches a schema from a URL or a file. `ListJobs`, `GetJob`,
 `ListJobVersions` and `GetJobVersion` (version 0 means the latest) read jobs
 and versions.

@@ -10,6 +10,7 @@ import (
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/mcpserver"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
@@ -244,21 +245,25 @@ func TestNoToken(t *testing.T) {
 
 // TestDescribeJobInputSchemaValues checks that describe_job and the job
 // resource return every input schema value as deployed, including {} and
-// the boolean schemas.
+// the boolean schemas, under either of the spec's names for it.
 func TestDescribeJobInputSchemaValues(t *testing.T) {
 	h := newHarness(t)
 	admin := h.token("team-a", auth.ScopeAdmin)
+	object := map[string]any{"type": "object", "required": []any{"topic"}}
 	cases := []struct {
 		job    string
+		key    string
 		schema any
 		want   string
 	}{
-		{"empty-object", map[string]any{}, `{}`},
-		{"bool-true", true, `true`},
-		{"bool-false", false, `false`},
+		{"empty-object", inputschema.SpecKey, map[string]any{}, `{}`},
+		{"bool-true", inputschema.SpecKey, true, `true`},
+		{"bool-false", inputschema.SpecKey, false, `false`},
+		{"camel-key", inputschema.SpecKey, object, `{"required":["topic"],"type":"object"}`},
+		{"proto-key", inputschema.SpecKeyProto, object, `{"required":["topic"],"type":"object"}`},
 	}
 	for _, tc := range cases {
-		h.deploySchema(admin, tc.job, tc.schema)
+		h.deploySchemaKey(admin, tc.job, tc.key, tc.schema)
 	}
 	h.deploySchema(admin, "no-schema", nil)
 	cs := h.session(h.token("team-a", auth.ScopeRead))
