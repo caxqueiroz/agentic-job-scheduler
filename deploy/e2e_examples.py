@@ -590,7 +590,23 @@ def cli_digest(c: Checks, cli: CLI) -> None:
         check_digest(c, cell, run_from_status(out), "manual")
 
 
-def cli_flaky(c: Checks, cli: CLI) -> None:
+def check_retried_from_lookup(c: Checks, cell: str, failed_id: str, retried: Run) -> None:
+    """A retry from lookup succeeded, names its source and reused prepare_order."""
+    c.expect(cell, retried.view.status == "succeeded", f"retry succeeded ({retried.view.status})")
+    c.expect(
+        cell,
+        retried.view.retry_of == failed_id and retried.view.retry_from == "lookup",
+        "retry names the failed run and the task",
+    )
+    prep = retried.tasks.get("prepare_order", [])
+    c.expect(
+        cell,
+        len(prep) == 1 and prep[0].reused_from == failed_id,
+        "prepare_order was reused from the failed run",
+    )
+
+
+def cli_flaky(c: Checks, cli: CLI, tool: str) -> None:
     cell = "flaky_tool/cli"
     sku = "SKU-CLI-1"
     code, out = cli.run(
@@ -616,9 +632,16 @@ def cli_flaky(c: Checks, cli: CLI) -> None:
     )
     c.expect(cell, code == 1, f"ajs run --wait of a broken run exited {code}, want 1")
     if out:
-        code, expl = cli.run("explain", out["run"]["run_id"])
+        failed_id = out["run"]["run_id"]
+        code, expl = cli.run("explain", failed_id)
         c.expect(cell, code == 0 and expl is not None, f"ajs explain exited {code}")
         check_explanation(c, cell, expl or {})
+
+        http_json(f"{tool}/heal", {"sku": "SKU-CLI-BROKEN"})
+        code, retried = cli.run("retry", failed_id, "--from", "lookup", "--wait", "--timeout", "3m")
+        c.expect(cell, code == 0, f"ajs retry --from lookup --wait exited {code}")
+        if retried:
+            check_retried_from_lookup(c, cell, failed_id, run_from_status(retried))
 
 
 # ---- MCP ----------------------------------------------------------------------
@@ -706,7 +729,7 @@ def mcp_digest(c: Checks, mcp: MCP) -> None:
     check_digest(c, "digest/mcp", mcp.wait(mcp.start("digest", {})), "agent")
 
 
-def mcp_flaky(c: Checks, mcp: MCP) -> None:
+def mcp_flaky(c: Checks, mcp: MCP, tool: str) -> None:
     cell = "flaky_tool/mcp"
     sku = "SKU-MCP-1"
     check_flaky_ok(c, cell, mcp.wait(mcp.start("flaky_tool", flaky_inputs(sku, 2, "flaky"))), sku)
@@ -717,6 +740,12 @@ def mcp_flaky(c: Checks, mcp: MCP) -> None:
         f"broken run failed ({broken.view.status})",
     )
     check_explanation(c, cell, mcp.c.call("explain_failure", {"run_id": broken.view.run_id}))
+
+    http_json(f"{tool}/heal", {"sku": "SKU-MCP-BROKEN"})
+    out = mcp.c.call("retry_run", {"run_id": broken.view.run_id, "from_task_id": "lookup"})
+    trigger = out["run"].get("trigger")
+    c.expect(cell, trigger == "agent", f"retry_run trigger is agent ({trigger})")
+    check_retried_from_lookup(c, cell, broken.view.run_id, mcp.wait(str(out["run"]["run_id"])))
 
 
 # ---- the schedule: a real scheduled run, read through every interface --------
@@ -811,12 +840,12 @@ def main() -> int:
         ("research/cli", lambda: cli_research(c, cli)),
         ("approval_pipeline/cli", lambda: cli_approval(c, cli)),
         ("digest/cli", lambda: cli_digest(c, cli)),
-        ("flaky_tool/cli", lambda: cli_flaky(c, cli)),
+        ("flaky_tool/cli", lambda: cli_flaky(c, cli, tool)),
         ("mcp", lambda: mcp_list_jobs(c, mcp)),
         ("research/mcp", lambda: mcp_research(c, mcp)),
         ("approval_pipeline/mcp", lambda: mcp_approval(c, mcp)),
         ("digest/mcp", lambda: mcp_digest(c, mcp)),
-        ("flaky_tool/mcp", lambda: mcp_flaky(c, mcp)),
+        ("flaky_tool/mcp", lambda: mcp_flaky(c, mcp, tool)),
         ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, deployed_at)),
     ]
     for name, fn in groups:

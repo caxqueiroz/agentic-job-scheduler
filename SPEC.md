@@ -146,8 +146,6 @@ the API, the CLI and MCP on the local stack, with the stub provider.
 
 What's left:
 
-- Retry from a task is in the API (`RunService.RetryRun`) and the UI only:
-  there is no `ajs retry` command and no MCP tool for it.
 - The webhook trigger is tested in the API's tests but not in the
   end-to-end suite.
 - Observability: OpenTelemetry traces cover the API's RPCs only, not yet
