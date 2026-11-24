@@ -30,6 +30,8 @@ type Run struct {
 	FinishedAt        string         `json:"finished_at,omitempty" jsonschema:"RFC 3339 time"`
 	CancelRequestedAt string         `json:"cancel_requested_at,omitempty" jsonschema:"RFC 3339 time"`
 	Error             string         `json:"error,omitempty" jsonschema:"run-level error, if the run failed"`
+	RetryOfRunID      string         `json:"retry_of_run_id,omitempty" jsonschema:"set on a run started by retry_run: the run it retries"`
+	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty" jsonschema:"set when the retry started from a task: that task's ID"`
 }
 
 // TaskRun is one attempt of one task.
@@ -124,6 +126,7 @@ func runFromProto(r *ajsv1.Run) Run {
 		Status:    enumName(r.GetStatus().String(), "RUN_STATUS_"),
 		CreatedAt: ts(r.GetCreatedAt()), StartedAt: ts(r.GetStartedAt()), FinishedAt: ts(r.GetFinishedAt()),
 		CancelRequestedAt: ts(r.GetCancelRequestedAt()), Error: r.GetError(),
+		RetryOfRunID: r.GetRetryOfRunId(), RetryFromTaskID: r.GetRetryFromTaskId(),
 	}
 	if t := r.GetTrigger(); t != ajsv1.RunTrigger_RUN_TRIGGER_UNSPECIFIED {
 		out.Trigger = enumName(t.String(), "RUN_TRIGGER_")

@@ -289,3 +289,72 @@ func TestDescribeJobInputSchemaValues(t *testing.T) {
 		t.Fatalf("job without an input schema: input_schema = %s", out["input_schema"])
 	}
 }
+
+// TestRetryRun checks retry_run: a failed run is retried as a new run that
+// points back to it, started by an agent; a run that has not failed or been
+// cancelled is refused; scopes and namespaces apply.
+func TestRetryRun(t *testing.T) {
+	h := newHarness(t)
+	h.deploy(h.token("team-a", auth.ScopeAdmin), "digest")
+	cs := h.session(h.token("team-a", auth.ScopeRead, auth.ScopeRun))
+
+	var failed mcpserver.RunOutput
+	mustOK(t, call(t, cs, mcpserver.ToolStartRun, map[string]any{"job_name": "digest", "inputs": map[string]any{"topic": "a"}}, &failed), "start_run")
+	h.failRun("team-a", failed.Run.RunID)
+
+	var retried mcpserver.RunOutput
+	mustOK(t, call(t, cs, mcpserver.ToolRetryRun, map[string]any{"run_id": failed.Run.RunID}, &retried), "retry_run")
+	if retried.Run.RunID == "" || retried.Run.RunID == failed.Run.RunID {
+		t.Fatalf("retry_run returned run %q, want a new run", retried.Run.RunID)
+	}
+	if retried.Run.RetryOfRunID != failed.Run.RunID || retried.Run.RetryFromTaskID != "" {
+		t.Fatalf("retry_run = %+v, want a retry of %s from the start", retried.Run, failed.Run.RunID)
+	}
+	if retried.Run.JobName != "digest" || retried.Run.Trigger != "agent" {
+		t.Fatalf("retry_run job %q trigger %q, want digest and agent", retried.Run.JobName, retried.Run.Trigger)
+	}
+
+	// get_run shows where a retry came from.
+	var got mcpserver.GetRunOutput
+	mustOK(t, call(t, cs, mcpserver.ToolGetRun, map[string]any{"run_id": retried.Run.RunID}, &got), "get_run retry")
+	if got.Run.RetryOfRunID != failed.Run.RunID {
+		t.Fatalf("get_run retry_of_run_id = %q, want %s", got.Run.RetryOfRunID, failed.Run.RunID)
+	}
+
+	// The retry is still running, so it cannot be retried.
+	wantCode(t, call(t, cs, mcpserver.ToolRetryRun, map[string]any{"run_id": retried.Run.RunID}, nil),
+		mcpserver.CodeFailedPrecondition, "retry_run of a running run")
+
+	// from_task_id reaches the API: on a job it can read, a task that is not
+	// in the job is refused with the API's reason.
+	h.deployLinear(h.token("team-a", auth.ScopeAdmin), "linear")
+	var linear mcpserver.RunOutput
+	mustOK(t, call(t, cs, mcpserver.ToolStartRun, map[string]any{"job_name": "linear", "inputs": map[string]any{"url": "https://example.test/page"}}, &linear), "start_run linear")
+	h.failRun("team-a", linear.Run.RunID)
+	te := call(t, cs, mcpserver.ToolRetryRun, map[string]any{"run_id": linear.Run.RunID, "from_task_id": "nope"}, nil)
+	wantCode(t, te, mcpserver.CodeInvalidArgument, "retry_run from an unknown task")
+	if !contains(te.Error(), `from_task_id "nope" is not a task of this job version`) {
+		t.Fatalf("retry_run from an unknown task: %v", te)
+	}
+
+	reader := h.session(h.token("team-a", auth.ScopeRead))
+	other := h.session(h.token("team-b", auth.ScopeAdmin))
+	wantCode(t, call(t, reader, mcpserver.ToolRetryRun, map[string]any{"run_id": failed.Run.RunID}, nil),
+		mcpserver.CodePermissionDenied, "read cannot retry")
+	wantCode(t, call(t, other, mcpserver.ToolRetryRun, map[string]any{"run_id": failed.Run.RunID}, nil),
+		mcpserver.CodeNotFound, "other namespace: retry")
+
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+	}{
+		{"missing run_id", map[string]any{}},
+		{"bad run_id", map[string]any{"run_id": "run-1"}},
+		{"blank from_task_id", map[string]any{"run_id": failed.Run.RunID, "from_task_id": ""}},
+		{"from_task_id with a leading space", map[string]any{"run_id": failed.Run.RunID, "from_task_id": " fetch"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wantCode(t, call(t, cs, mcpserver.ToolRetryRun, tc.args, nil), mcpserver.CodeInvalidArgument, "retry_run "+tc.name)
+		})
+	}
+}

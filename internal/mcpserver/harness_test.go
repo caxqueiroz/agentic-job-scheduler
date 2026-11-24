@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -150,6 +151,31 @@ func (h *harness) deploySchema(adminToken, job string, inputSchema any) {
 	if inputSchema != nil {
 		m["input_schema"] = inputSchema
 	}
+	spec, err := structpb.NewStruct(m)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	c := ajsv1connect.NewJobServiceClient(h.api.Client(), h.api.URL, connect.WithInterceptors(bearer(adminToken)))
+	if _, err := c.DeployJobVersion(context.Background(), connect.NewRequest(&ajsv1.DeployJobVersionRequest{
+		JobName: job, Spec: spec, CodeRef: "registry.example/jobs:1",
+	})); err != nil {
+		h.t.Fatalf("deploy %s: %v", job, err)
+	}
+}
+
+// deployLinear deploys testdata's linear job spec, a spec the API can
+// decode (unlike deploy's minimal one), as job, without its schedule.
+func (h *harness) deployLinear(adminToken, job string) {
+	h.t.Helper()
+	b, err := os.ReadFile("../../testdata/jobspec/linear.json")
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		h.t.Fatal(err)
+	}
+	delete(m, "schedule")
 	spec, err := structpb.NewStruct(m)
 	if err != nil {
 		h.t.Fatal(err)

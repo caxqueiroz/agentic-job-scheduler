@@ -24,13 +24,14 @@ const (
 	ToolApprove        = "approve"
 	ToolReject         = "reject"
 	ToolCancelRun      = "cancel_run"
+	ToolRetryRun       = "retry_run"
 	ToolExplainFailure = "explain_failure"
 )
 
 // ToolNames lists every tool, in the order they are registered.
 var ToolNames = []string{
 	ToolListJobs, ToolDescribeJob, ToolStartRun, ToolGetRun, ToolListRuns,
-	ToolGetTaskLogs, ToolApprove, ToolReject, ToolCancelRun, ToolExplainFailure,
+	ToolGetTaskLogs, ToolApprove, ToolReject, ToolCancelRun, ToolRetryRun, ToolExplainFailure,
 }
 
 // Limits shared by schemas and handlers.
@@ -105,6 +106,12 @@ type RunOutput struct {
 // RunIDInput names one run.
 type RunIDInput struct {
 	RunID string `json:"run_id" jsonschema:"run ID (UUID), as returned by start_run or list_runs"`
+}
+
+// RetryRunInput is the input of retry_run.
+type RetryRunInput struct {
+	RunID      string `json:"run_id" jsonschema:"ID (UUID) of the failed or cancelled run to retry"`
+	FromTaskID string `json:"from_task_id,omitempty" jsonschema:"task ID of the job to start again from; the tasks that succeeded upstream of it are reused. Omit to run the whole job again"`
 }
 
 // GetRunOutput is the output of get_run.
@@ -199,6 +206,7 @@ var (
 	startRunAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
 	decisionAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
 	cancelAnn   = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
+	retryRunAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
 )
 
 func (s *Server) addTools() error {
@@ -274,6 +282,16 @@ func (s *Server) addTools() error {
 				Description: "Ask the scheduler to cancel a run. The run moves to cancelling, then cancelled once its tasks stop. " +
 					"Cancelling a finished run changes nothing. Needs scope run.",
 			}, s.cancelRun, uuidRule("run_id"))
+		},
+		func() error {
+			return add(s, &mcp.Tool{
+				Name: ToolRetryRun, Title: "Retry a run", Annotations: retryRunAnn,
+				Description: "Start a new run that retries a failed or cancelled run, with the same job version and inputs. " +
+					"With from_task_id, the tasks that succeeded upstream of that task are reused and only it and the tasks after it run again; " +
+					"without it the whole job runs again. Use explain_failure first to choose. The new run has retry_of_run_id set. " +
+					"A run that has not failed or been cancelled fails with failed_precondition. Every successful call starts a new run, " +
+					"so do not retry a call that succeeded; follow the new run with get_run. Needs scope run.",
+			}, s.retryRun, uuidRule("run_id"), optionalTaskIDRule("from_task_id"))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
@@ -428,6 +446,16 @@ func (s *Server) cancelRun(ctx context.Context, in RunIDInput) (RunOutput, error
 	resp, err := s.runs.CancelRun(ctx, connect.NewRequest(&ajsv1.CancelRunRequest{RunId: in.RunID}))
 	if err != nil {
 		return RunOutput{}, fromAPI("cancel run", err)
+	}
+	return RunOutput{Run: runFromProto(resp.Msg.GetRun())}, nil
+}
+
+func (s *Server) retryRun(ctx context.Context, in RetryRunInput) (RunOutput, error) {
+	resp, err := s.runs.RetryRun(ctx, connect.NewRequest(&ajsv1.RetryRunRequest{
+		RunId: in.RunID, FromTaskId: in.FromTaskID, Trigger: ajsv1.RunTrigger_RUN_TRIGGER_AGENT,
+	}))
+	if err != nil {
+		return RunOutput{}, fromAPI("retry run", err)
 	}
 	return RunOutput{Run: runFromProto(resp.Msg.GetRun())}, nil
 }
