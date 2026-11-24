@@ -74,6 +74,16 @@ func taskIDRule(name string) rule {
 	})
 }
 
+// optionalTaskIDRule is taskIDRule for a field that may be omitted; when
+// present it must not be empty.
+func optionalTaskIDRule(name string) rule {
+	return edit(name, false, func(p *jsonschema.Schema) {
+		p.MinLength = ptr(1)
+		p.MaxLength = ptr(maxTaskIDLen)
+		p.Pattern = jobNamePattern
+	})
+}
+
 func lenRule(name string, minLen, maxLen int) rule {
 	return edit(name, minLen > 0, func(p *jsonschema.Schema) {
 		p.MinLength = ptr(minLen)

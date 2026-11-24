@@ -54,6 +54,7 @@ bearer header.
 | `get_run` | A run with its status, trigger, inputs and error; every task attempt with its status, error, outputs, model and token use and cost (and `reused_from_run_id` for a task reused by a retry); the run's total `usage`; and its approval steps (status, who decided, when, comment) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
+| `retry_run` | Start a new run that retries a failed or cancelled run with the same job version and inputs: the whole job, or from `from_task_id`, reusing the tasks that succeeded upstream of it. The new run has `retry_of_run_id` (and `retry_from_task_id`) and `trigger: "agent"`. Not idempotent: each call starts a run | run |
 | `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
 | `get_task_logs` | Log lines of one task attempt, oldest first, paged | read |
 | `approve` | Approve a waiting approval step, with an optional comment | approve |
@@ -142,8 +143,12 @@ step is one `tools/call`; arguments are shown as JSON.
    `"fail_first": 2` the same job succeeds on the third attempt, and
    `get_run` shows the two failed attempts before it.
 
-Retrying a run from a task is not an MCP tool yet: use
-`RunService.RetryRun` with `from_task_id` (scope `run`).
+6. **Retry it.** `retry_run {"run_id": ...}` runs the whole job again;
+   `retry_run {"run_id": ..., "from_task_id": "lookup"}` reuses
+   `prepare_order`'s outputs and runs only `lookup` again. A retry
+   from a task needs the failed run's history in Temporal; once that is
+   gone the call fails with `failed_precondition`, and a retry without
+   `from_task_id` still works. Follow the new run with `get_run`.
 
 ## Errors
 
