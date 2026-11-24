@@ -234,3 +234,48 @@ func TestInvalidSchemas(t *testing.T) {
 		})
 	}
 }
+
+// TestSpecKeys checks that the input schema is found under its JSON name
+// (as `ajs spec` writes it) and its proto name, and that a spec with both is
+// refused rather than one of them silently ignored.
+func TestSpecKeys(t *testing.T) {
+	const schema = `{"type":"object","required":["topic"]}`
+	cases := []struct {
+		name     string
+		spec     string
+		wantErr  bool
+		noSchema bool
+	}{
+		{name: "json name", spec: `{"inputSchema":` + schema + `}`},
+		{name: "proto name", spec: `{"input_schema":` + schema + `}`},
+		{name: "both", spec: `{"inputSchema":` + schema + `,"input_schema":` + schema + `}`, wantErr: true},
+		{name: "null", spec: `{"inputSchema":null}`, noSchema: true},
+		{name: "neither", spec: `{"tasks":[]}`, noSchema: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := FromSpec([]byte(tc.spec))
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("FromSpec accepted a spec with both keys")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("FromSpec: %v", err)
+			}
+			if tc.noSchema {
+				if s != nil {
+					t.Fatal("schema should be nil")
+				}
+				return
+			}
+			if err := s.Validate([]byte(`{"sources":[]}`)); err == nil {
+				t.Fatal("inputs without the required topic were accepted")
+			}
+			if err := s.Validate([]byte(`{"topic":"synthetic"}`)); err != nil {
+				t.Fatalf("Validate: %v", err)
+			}
+		})
+	}
+}

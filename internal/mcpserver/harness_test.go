@@ -26,6 +26,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/mcpserver"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/testdb"
@@ -140,16 +141,23 @@ func (h *harness) deploy(adminToken, job string) {
 	})
 }
 
-// deploySchema deploys job with the given input schema value; nil deploys
-// a spec without input_schema.
+// deploySchema deploys job with the given input schema value under the
+// spec's inputSchema key, as `ajs spec` writes it; nil deploys a spec
+// without one.
 func (h *harness) deploySchema(adminToken, job string, inputSchema any) {
+	h.deploySchemaKey(adminToken, job, inputschema.SpecKey, inputSchema)
+}
+
+// deploySchemaKey is deploySchema with the spec key given: inputSchema or
+// its proto name input_schema.
+func (h *harness) deploySchemaKey(adminToken, job, key string, inputSchema any) {
 	h.t.Helper()
 	m := map[string]any{
 		"tasks": []any{map[string]any{"id": "fetch"}, map[string]any{"id": "summarize"}},
 		"edges": []any{map[string]any{"from": "fetch", "to": "summarize"}},
 	}
 	if inputSchema != nil {
-		m["input_schema"] = inputSchema
+		m[key] = inputSchema
 	}
 	spec, err := structpb.NewStruct(m)
 	if err != nil {
