@@ -14,7 +14,7 @@ operation are out of scope (see [SPEC.md](../SPEC.md)).
 | Postgres 17 | `postgres:17` | storage | 5432 |
 | Temporal | your Temporal cluster or Temporal Cloud | its own persistence | 7233 |
 | API | `deploy/go.Dockerfile`, `BIN=api` | Postgres, Temporal | `PORT` (8080), `METRICS_PORT` (9090) |
-| Orchestrator | `deploy/go.Dockerfile`, `BIN=orchestrator` | Postgres, Temporal | `PORT` (8081, `/healthz`) |
+| Orchestrator | `deploy/go.Dockerfile`, `BIN=orchestrator` | Postgres, Temporal | `PORT` (8081, `/healthz`), `METRICS_PORT` (9091) |
 | MCP server | `deploy/go.Dockerfile`, `BIN=mcp` | the API | `PORT` (8082, `/mcp`, `/healthz`) |
 | Python task workers | your image: the SDK plus your job code | Temporal, the API, a token with scope `run` | none |
 | Explainer (optional) | the SDK image, `python -m ajs.explainer` | Temporal | none |
@@ -44,7 +44,8 @@ tokens in your secret store; nothing in this repository holds real ones.
 
 **Orchestrator** ([orchestrator.md](orchestrator.md#configuration)):
 `DATABASE_URL`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
-`TEMPORAL_TASK_QUEUE`, `AJS_RUN_TIMEOUT`, `AJS_TASK_START_TO_CLOSE`, `PORT`.
+`TEMPORAL_TASK_QUEUE`, `AJS_RUN_TIMEOUT`, `AJS_TASK_START_TO_CLOSE`, `PORT`,
+`METRICS_PORT` (9091).
 
 **MCP server** ([mcp.md](mcp.md)): `AJS_API_URL`, `AJS_MCP_TRANSPORT`
 (`http`, the default, or `stdio`), `PORT`. Over HTTP every client sends its
@@ -141,7 +142,10 @@ Rolling out new code:
 
 ## Operating it
 
-- **Metrics:** the API's Prometheus endpoint (`METRICS_PORT`, `/metrics`).
+- **Metrics:** Prometheus `/metrics` on the API (`METRICS_PORT`, 9090: RPCs)
+  and the orchestrator (`METRICS_PORT`, 9091: runs, task attempts, tokens,
+  cost and Temporal's worker metrics;
+  [orchestrator.md](orchestrator.md#metrics)).
 - **Traces:** with `OTEL_EXPORTER_OTLP_ENDPOINT` set on the API and the
   orchestrator, each run is one trace from the RPC through its workflow to
   the scheduling of each task; the Python tasks' own spans are not traced

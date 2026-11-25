@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -123,6 +124,12 @@ func TestSetupRunsJobs(t *testing.T) {
 	if !strings.Contains(body, "temporal_") {
 		t.Fatalf("/metrics lacks Temporal worker metrics; types: %v", metricTypes(body))
 	}
+	// The run's metrics, under their Prometheus names.
+	for _, want := range []string{`ajs_runs_finished_total{`, `status="succeeded"`, `trigger="api"`, "ajs_run_duration_seconds_bucket{", "ajs_task_attempts_total{"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("/metrics lacks %s; types: %v", want, metricTypes(body))
+		}
+	}
 }
 
 // getMetrics reads /metrics from the address the ready log names.
@@ -132,7 +139,13 @@ func getMetrics(t *testing.T, logs string) string {
 	if m == nil {
 		t.Fatalf("no metrics_addr logged:\n%s", logs)
 	}
-	resp, err := http.Get("http://" + m[1] + "/metrics") //nolint:noctx // test
+	// The listener is on every interface ("[::]:port"); dialling that
+	// address can time out on macOS, so dial loopback.
+	_, port, err := net.SplitHostPort(m[1])
+	if err != nil {
+		t.Fatalf("metrics_addr %q: %v", m[1], err)
+	}
+	resp, err := http.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/metrics") //nolint:noctx // test
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)
 	}
