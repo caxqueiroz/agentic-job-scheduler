@@ -139,13 +139,14 @@ func getMetrics(t *testing.T, logs string) string {
 	if m == nil {
 		t.Fatalf("no metrics_addr logged:\n%s", logs)
 	}
-	// The listener is on every interface ("[::]:port"); dialling that
-	// address can time out on macOS, so dial loopback.
+	// The listener is on every interface ("[::]:port"). Dial IPv6 loopback:
+	// on macOS another process (Docker's port proxy) may hold the same port
+	// on 127.0.0.1, and a dial to "[::]" can reach it instead.
 	_, port, err := net.SplitHostPort(m[1])
 	if err != nil {
 		t.Fatalf("metrics_addr %q: %v", m[1], err)
 	}
-	resp, err := http.Get("http://" + net.JoinHostPort("127.0.0.1", port) + "/metrics") //nolint:noctx // test
+	resp, err := http.Get("http://" + net.JoinHostPort("::1", port) + "/metrics") //nolint:noctx // test
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)
 	}

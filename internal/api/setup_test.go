@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -87,6 +88,14 @@ func TestSetup(t *testing.T) {
 	if metricsAddr == "" {
 		t.Fatalf("no metrics address logged: %s", logs.String())
 	}
+	// The listener is on every interface ("[::]:port"). Dial IPv6 loopback:
+	// on macOS another process (Docker's port proxy) may hold the same port
+	// on 127.0.0.1, and a dial to "[::]" can reach it instead.
+	_, mport, err := net.SplitHostPort(metricsAddr)
+	if err != nil {
+		t.Fatalf("metrics_addr %q: %v", metricsAddr, err)
+	}
+	metricsAddr = net.JoinHostPort("::1", mport)
 	mresp, err := http.Get("http://" + metricsAddr + "/metrics") //nolint:noctx // test
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)
