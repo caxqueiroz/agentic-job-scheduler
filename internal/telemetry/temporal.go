@@ -22,14 +22,22 @@ import (
 // task errors may hold secrets or personal data. The run's failure view
 // keeps the full, redacted explanation.
 func NewTemporalTracing(tp trace.TracerProvider) (interceptor.Interceptor, error) {
-	i, err := temporalotel.NewTracingInterceptor(temporalotel.TracerOptions{
-		Tracer:      tp.Tracer("github.com/caxqueiroz/agentic-job-scheduler/temporal"),
-		SpanStarter: scrubbingStarter,
-	})
+	i, err := temporalotel.NewTracingInterceptor(tracerOptions(tp))
 	if err != nil {
 		return nil, fmt.Errorf("create temporal tracing interceptor: %w", err)
 	}
 	return i, nil
+}
+
+// tracerOptions configures the contrib tracer. Baggage is off: a caller's
+// baggage would otherwise be stored in the run's history and sent to every
+// worker, and nothing here reads it.
+func tracerOptions(tp trace.TracerProvider) temporalotel.TracerOptions {
+	return temporalotel.TracerOptions{
+		Tracer:         tp.Tracer("github.com/caxqueiroz/agentic-job-scheduler/temporal"),
+		SpanStarter:    scrubbingStarter,
+		DisableBaggage: true,
+	}
 }
 
 func scrubbingStarter(ctx context.Context, t trace.Tracer, name string, opts ...trace.SpanStartOption) trace.Span {
@@ -67,15 +75,9 @@ func (s *scrubbedSpan) SetStatus(code codes.Code, _ string) {
 	s.Span.SetStatus(codes.Error, kind)
 }
 
-// errorKind names err without its message.
+// errorKind names err without its message. Timeouts and cancellations come
+// first: a timeout wraps the last attempt's error, which is not why it ended.
 func errorKind(err error) string {
-	var app *temporal.ApplicationError
-	if errors.As(err, &app) {
-		if app.Type() == "" {
-			return "ApplicationError"
-		}
-		return app.Type()
-	}
 	var to *temporal.TimeoutError
 	if errors.As(err, &to) {
 		return "Timeout"
@@ -83,6 +85,13 @@ func errorKind(err error) string {
 	var ce *temporal.CanceledError
 	if errors.As(err, &ce) {
 		return "Cancelled"
+	}
+	var app *temporal.ApplicationError
+	if errors.As(err, &app) {
+		if app.Type() == "" {
+			return "ApplicationError"
+		}
+		return app.Type()
 	}
 	return "error"
 }
