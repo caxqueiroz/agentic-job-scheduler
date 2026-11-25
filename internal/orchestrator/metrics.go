@@ -123,7 +123,9 @@ func (m *Metrics) taskAttempt(ctx context.Context, u TaskAttemptUpdate) {
 	}
 	m.taskAttempts.Add(ctx, 1, metric.WithAttributes(
 		attribute.String("status", u.Status), attribute.String("error_type", errorTypeLabel(u.ErrorType))))
-	if u.Usage == nil {
+	// Usage comes from the worker: implausible numbers are not indexed, and
+	// would break monotonic counters.
+	if !u.Usage.valid() {
 		return
 	}
 	m.llmTokens.Add(ctx, u.Usage.InputTokens, metric.WithAttributes(attribute.String("direction", "input")))

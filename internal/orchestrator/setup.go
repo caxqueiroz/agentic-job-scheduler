@@ -78,13 +78,13 @@ func envDuration(key string, def time.Duration) (time.Duration, error) {
 	return d, nil
 }
 
-// Setup starts the orchestrator for app.Service: a database pool, a
-// Temporal client and a worker running RunJob on the orchestrator's task
-// queue, with telemetry and tracing. Temporal may not be ready when the orchestrator starts (the local
-// stack creates its namespace after the server is up), so the worker is
-// started in the background and retried with backoff instead of failing the
-// process; /healthz is served meanwhile. The returned cleanup waits for that
-// and stops the worker and closes the client and the pool.
+// Setup starts the orchestrator for app.Service: telemetry, a database
+// pool, a Temporal client and a worker running RunJob on the orchestrator's
+// task queue. Temporal may not be ready when the orchestrator starts (the
+// local stack creates its namespace after the server is up), so the worker
+// is started in the background and retried with backoff instead of failing
+// the process; /healthz is served meanwhile. The returned cleanup waits for
+// that and stops the worker and closes the client and the pool.
 func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), error) {
 	cfg, err := ServiceConfigFromEnv()
 	if err != nil {
@@ -111,6 +111,12 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 		shutdownTelemetry()
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
+	metrics, err := NewMetrics(otel.Meter(MeterName))
+	if err != nil {
+		pool.Close()
+		shutdownTelemetry()
+		return nil, err
+	}
 	metricsAddr, stopMetrics, err := tel.ServeMetrics(ctx, logger, cfg.MetricsPort, "9091")
 	if err != nil {
 		pool.Close()
@@ -124,12 +130,6 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 		}),
 		tracesExported: tel.TracesExported,
 		metricsAddr:    metricsAddr,
-	}
-	metrics, err := NewMetrics(otel.Meter(MeterName))
-	if err != nil {
-		pool.Close()
-		shutdownTelemetry()
-		return nil, err
 	}
 	q := db.New(pool)
 	acts := &Activities{Load: q, Index: q, Scheduled: q, Config: cfg.Activities, Metrics: metrics}

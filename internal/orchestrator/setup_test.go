@@ -139,14 +139,7 @@ func getMetrics(t *testing.T, logs string) string {
 	if m == nil {
 		t.Fatalf("no metrics_addr logged:\n%s", logs)
 	}
-	// The listener is on every interface ("[::]:port"). Dial IPv6 loopback:
-	// on macOS another process (Docker's port proxy) may hold the same port
-	// on 127.0.0.1, and a dial to "[::]" can reach it instead.
-	_, port, err := net.SplitHostPort(m[1])
-	if err != nil {
-		t.Fatalf("metrics_addr %q: %v", m[1], err)
-	}
-	resp, err := http.Get("http://" + net.JoinHostPort("::1", port) + "/metrics") //nolint:noctx // test
+	resp, err := http.Get("http://" + loopback(t, m[1]) + "/metrics") //nolint:noctx // test
 	if err != nil {
 		t.Fatalf("GET /metrics: %v", err)
 	}
@@ -156,6 +149,22 @@ func getMetrics(t *testing.T, logs string) string {
 		t.Fatalf("GET /metrics = %d, %v", resp.StatusCode, err)
 	}
 	return string(data)
+}
+
+// loopback is the loopback address of a listener on every interface
+// ("[::]:port" or "0.0.0.0:port"), in the listener's family. Dialling "[::]"
+// itself can reach another process on macOS (Docker's port proxy may hold
+// the same port on 127.0.0.1).
+func loopback(t *testing.T, addr string) string {
+	t.Helper()
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		t.Fatalf("address %q: %v", addr, err)
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return net.JoinHostPort("::1", port)
 }
 
 // metricTypes lists the non-runtime metric families in a /metrics body.

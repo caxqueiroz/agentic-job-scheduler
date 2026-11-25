@@ -18,12 +18,30 @@ import (
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	otelprom "go.opentelemetry.io/otel/exporters/prometheus"
 	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/sdk/instrumentation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
+)
+
+// TemporalMeterName is the meter Temporal's SDK reports its metrics on.
+const TemporalMeterName = "temporal-sdk-go"
+
+// temporalLatencyBuckets are for the SDK's latencies, in seconds: mostly
+// milliseconds (polls, workflow tasks), up to a long activity.
+var temporalLatencyBuckets = []float64{
+	0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 300, 900,
+}
+
+// temporalLatencyView gives the SDK's histograms those buckets; the
+// default ones start at 5 s, so nearly every observation would land in the
+// first bucket.
+var temporalLatencyView = sdkmetric.NewView(
+	sdkmetric.Instrument{Kind: sdkmetric.InstrumentKindHistogram, Scope: instrumentation.Scope{Name: TemporalMeterName}},
+	sdkmetric.Stream{Aggregation: sdkmetric.AggregationExplicitBucketHistogram{Boundaries: temporalLatencyBuckets}},
 )
 
 // Telemetry holds the providers and the /metrics handler.
@@ -51,7 +69,8 @@ func Setup(ctx context.Context, service string) (*Telemetry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("create prometheus exporter: %w", err)
 	}
-	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exp), sdkmetric.WithResource(res))
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(exp), sdkmetric.WithResource(res),
+		sdkmetric.WithView(temporalLatencyView))
 	otel.SetMeterProvider(mp)
 
 	t := &Telemetry{

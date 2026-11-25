@@ -175,6 +175,12 @@ Failed spans record only the error's kind: an application error's type
 message and stack never go into a span, since task errors may hold secrets
 or personal data; the run's failure view has the explanation, redacted.
 
+A run's `RunWorkflow` span covers one stretch of the workflow in a worker's
+cache. When the worker restarts (a deploy) or evicts the workflow (a long
+wait, say on an approval), that span ends as if the run had finished, and a
+new `RunWorkflow` span starts when the workflow is replayed. A long run
+therefore has several, in the same trace.
+
 Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; the ready log line says
 `traces_exported`.
@@ -184,7 +190,8 @@ Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or
 The orchestrator serves Prometheus metrics at `/metrics` on `METRICS_PORT`
 (default 9091; the ready log line says `metrics_addr`): Temporal's worker
 metrics (`temporal_*`: workflow task latency, activity failures, pollers and
-slots) and these run metrics:
+slots; latencies in seconds, with buckets from 1 ms to 15 min) and these run
+metrics:
 
 | Metric | Kind | Labels | Counts |
 |--------|------|--------|--------|
@@ -232,6 +239,7 @@ a duration of 0.
 | `METRICS_PORT` | `9091` | Prometheus `/metrics` port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP. Without it, no spans leave the process |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | unset | The same, for traces only |
 
 ## Tests
 
