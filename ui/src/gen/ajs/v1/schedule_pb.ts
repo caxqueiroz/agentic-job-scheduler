@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { OverlapPolicy } from "./jobspec_pb";
+import type { BusinessDay, OverlapPolicy } from "./jobspec_pb";
 import { file_ajs_v1_jobspec } from "./jobspec_pb";
 import type { Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/schedule.proto.
  */
 export const file_ajs_v1_schedule: GenFile = /*@__PURE__*/
-  fileDesc("ChVhanMvdjEvc2NoZWR1bGUucHJvdG8SBmFqcy52MSKEAgoLSm9iU2NoZWR1bGUSEAoIam9iX25hbWUYASABKAkSEwoLam9iX3ZlcnNpb24YAiABKAUSDAoEY3JvbhgDIAEoCRIQCgh0aW1lem9uZRgEIAEoCRImCgdvdmVybGFwGAUgASgOMhUuYWpzLnYxLk92ZXJsYXBQb2xpY3kSDgoGcGF1c2VkGAYgASgIEhIKCnBhdXNlX25vdGUYByABKAkSFAoMc3luY19wZW5kaW5nGAggASgIEhwKFHRlbXBvcmFsX3NjaGVkdWxlX2lkGAkgASgJEi4KCnVwZGF0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiYKEkdldFNjaGVkdWxlUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSI8ChNHZXRTY2hlZHVsZVJlc3BvbnNlEiUKCHNjaGVkdWxlGAEgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlIjYKFFBhdXNlU2NoZWR1bGVSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEgwKBG5vdGUYAiABKAkiPgoVUGF1c2VTY2hlZHVsZVJlc3BvbnNlEiUKCHNjaGVkdWxlGAEgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlIikKFVJlc3VtZVNjaGVkdWxlUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSI/ChZSZXN1bWVTY2hlZHVsZVJlc3BvbnNlEiUKCHNjaGVkdWxlGAEgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlMv4BCg9TY2hlZHVsZVNlcnZpY2USSAoLR2V0U2NoZWR1bGUSGi5hanMudjEuR2V0U2NoZWR1bGVSZXF1ZXN0GhsuYWpzLnYxLkdldFNjaGVkdWxlUmVzcG9uc2UiABJOCg1QYXVzZVNjaGVkdWxlEhwuYWpzLnYxLlBhdXNlU2NoZWR1bGVSZXF1ZXN0Gh0uYWpzLnYxLlBhdXNlU2NoZWR1bGVSZXNwb25zZSIAElEKDlJlc3VtZVNjaGVkdWxlEh0uYWpzLnYxLlJlc3VtZVNjaGVkdWxlUmVxdWVzdBoeLmFqcy52MS5SZXN1bWVTY2hlZHVsZVJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_ajs_v1_jobspec, file_google_protobuf_timestamp]);
+  fileDesc("ChVhanMvdjEvc2NoZWR1bGUucHJvdG8SBmFqcy52MSLIAwoLSm9iU2NoZWR1bGUSEAoIam9iX25hbWUYASABKAkSEwoLam9iX3ZlcnNpb24YAiABKAUSDAoEY3JvbhgDIAEoCRIQCgh0aW1lem9uZRgEIAEoCRImCgdvdmVybGFwGAUgASgOMhUuYWpzLnYxLk92ZXJsYXBQb2xpY3kSDgoGcGF1c2VkGAYgASgIEhIKCnBhdXNlX25vdGUYByABKAkSFAoMc3luY19wZW5kaW5nGAggASgIEhwKFHRlbXBvcmFsX3NjaGVkdWxlX2lkGAkgASgJEi4KCnVwZGF0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhAKCGNhbGVuZGFyGAsgASgJEikKDGJ1c2luZXNzX2RheRgMIAEoCzITLmFqcy52MS5CdXNpbmVzc0RheRITCgtkZXNjcmlwdGlvbhgNIAEoCRIyCg5uZXh0X3J1bl90aW1lcxgOIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASIgoabmV4dF9ydW5fdGltZXNfdW5hdmFpbGFibGUYDyABKAgSGAoQY292ZXJhZ2Vfd2FybmluZxgQIAEoCSImChJHZXRTY2hlZHVsZVJlcXVlc3QSEAoIam9iX25hbWUYASABKAkiPAoTR2V0U2NoZWR1bGVSZXNwb25zZRIlCghzY2hlZHVsZRgBIAEoCzITLmFqcy52MS5Kb2JTY2hlZHVsZSI2ChRQYXVzZVNjaGVkdWxlUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIMCgRub3RlGAIgASgJIj4KFVBhdXNlU2NoZWR1bGVSZXNwb25zZRIlCghzY2hlZHVsZRgBIAEoCzITLmFqcy52MS5Kb2JTY2hlZHVsZSIpChVSZXN1bWVTY2hlZHVsZVJlcXVlc3QSEAoIam9iX25hbWUYASABKAkiPwoWUmVzdW1lU2NoZWR1bGVSZXNwb25zZRIlCghzY2hlZHVsZRgBIAEoCzITLmFqcy52MS5Kb2JTY2hlZHVsZTL+AQoPU2NoZWR1bGVTZXJ2aWNlEkgKC0dldFNjaGVkdWxlEhouYWpzLnYxLkdldFNjaGVkdWxlUmVxdWVzdBobLmFqcy52MS5HZXRTY2hlZHVsZVJlc3BvbnNlIgASTgoNUGF1c2VTY2hlZHVsZRIcLmFqcy52MS5QYXVzZVNjaGVkdWxlUmVxdWVzdBodLmFqcy52MS5QYXVzZVNjaGVkdWxlUmVzcG9uc2UiABJRCg5SZXN1bWVTY2hlZHVsZRIdLmFqcy52MS5SZXN1bWVTY2hlZHVsZVJlcXVlc3QaHi5hanMudjEuUmVzdW1lU2NoZWR1bGVSZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_ajs_v1_jobspec, file_google_protobuf_timestamp]);
 
 /**
  * JobSchedule is the schedule of a job.
@@ -80,6 +80,51 @@ export type JobSchedule = Message<"ajs.v1.JobSchedule"> & {
    * @generated from field: google.protobuf.Timestamp updated_at = 10;
    */
   updatedAt?: Timestamp | undefined;
+
+  /**
+   * The calendar the schedule runs on; empty when it names none.
+   *
+   * @generated from field: string calendar = 11;
+   */
+  calendar: string;
+
+  /**
+   * Set instead of cron for "the Nth business day of the month" schedules.
+   *
+   * @generated from field: ajs.v1.BusinessDay business_day = 12;
+   */
+  businessDay?: BusinessDay | undefined;
+
+  /**
+   * The rule in words, e.g. "1st business day of the month at 10:00,
+   * America/Sao_Paulo, calendar br".
+   *
+   * @generated from field: string description = 13;
+   */
+  description: string;
+
+  /**
+   * The next (at most 5) times Temporal will start a run, as it reports
+   * them. Empty with next_run_times_unavailable when Temporal couldn't be
+   * asked.
+   *
+   * @generated from field: repeated google.protobuf.Timestamp next_run_times = 14;
+   */
+  nextRunTimes: Timestamp[];
+
+  /**
+   * @generated from field: bool next_run_times_unavailable = 15;
+   */
+  nextRunTimesUnavailable: boolean;
+
+  /**
+   * Set from 60 days before the calendar's holiday list runs out, e.g.
+   * "calendar br has holidays only through 2026-12-31; runs after that
+   * ignore holidays".
+   *
+   * @generated from field: string coverage_warning = 16;
+   */
+  coverageWarning: string;
 };
 
 /**

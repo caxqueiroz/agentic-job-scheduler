@@ -184,8 +184,8 @@ Lists take `page_size` (default 50, at most 500) and return a
 
 A business calendar says which days of a namespace are business days: not
 a weekend day and not a holiday. Teams enter their own holidays; nothing is
-built in or fetched. (Schedules will name a calendar to run on business
-days only; until then calendars are only stored and shown.)
+built in or fetched. A schedule can name a calendar to run on business days
+only (see [Schedules](#schedules)).
 
 - Names are 1-63 lower-case letters, digits or `-`, starting with a letter,
   unique in the namespace, and never change. Another namespace's calendar
@@ -227,6 +227,40 @@ includes the schedule.
 - A scheduled run is recorded by its own workflow when it starts, already
   `running`, with trigger `schedule` and the workflow ID Temporal gave it
   (`<schedule id>-<time>`). The API's reconciler never starts it.
+
+### Business days
+
+A schedule can name a `calendar` of the namespace. With a `cron`, the job
+runs at every cron time whose local date (in the schedule's time zone) is a
+business day. With `businessDay` instead of `cron`, it runs on the Nth
+business day of each month at a time of day; `n` is 1..23, or -1..-23 from
+the end of the month, and a month without that many business days is
+skipped:
+
+```json
+{"cron": "0 5 * * *", "timezone": "America/Sao_Paulo", "calendar": "br"}
+{"timezone": "America/Sao_Paulo", "calendar": "br", "businessDay": {"n": 1, "at": "10:00"}}
+```
+
+- Deploying fails with `invalid_argument` when the calendar doesn't exist
+  in the namespace, when `cron` and `businessDay` are both set, when
+  `businessDay` has no calendar, or when the calendar's weekend days leave
+  no month with that many business days.
+- The API computes the run times 13 months ahead and writes them into the
+  Temporal Schedule: skipped weekend days and holidays for a cron, one
+  entry per run for a business day. Changing the calendar's weekend days or
+  holidays re-applies every schedule that names it, and the reconciler
+  re-applies a schedule 30 days before its 13 months run out.
+- `GetSchedule` (and the deploy response) show the `calendar`,
+  `businessDay`, the rule in words (`description`, e.g. "1st business day of
+  the month at 10:00, America/Sao_Paulo, calendar br") and the next 5 run
+  times as Temporal reports them (`next_run_times`;
+  `next_run_times_unavailable` when Temporal can't be asked).
+- After the calendar's `holidays_through`, runs skip weekend days only.
+  From 60 days before, the schedule carries a `coverage_warning`: "calendar
+  br has holidays only through 2026-12-31; runs after that ignore holidays".
+- `CalendarService.DeleteCalendar` fails with `failed_precondition` while a
+  job's current schedule names the calendar, naming the jobs.
 
 How changes reach Temporal: deploys, pauses and resumes only change the
 job's row in `job_schedules` and bump its generation. The API then applies the

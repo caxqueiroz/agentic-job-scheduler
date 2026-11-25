@@ -77,6 +77,23 @@ func businessDayFrom(pb *ajsv1.BusinessDay) (*BusinessDay, error) {
 	return &BusinessDay{N: int(pb.GetN()), Hour: h, Minute: mi}, nil
 }
 
+// CoverageWindow is how long before a calendar's holiday list runs out
+// schedules on it start warning.
+const CoverageWindow = 60
+
+// CoverageWarning warns that the holidays of calendarName run out soon (or
+// were never entered), so later runs skip only weekend days. It is "" until
+// CoverageWindow days before holidaysThrough.
+func CoverageWarning(calendarName string, holidaysThrough *calendar.Date, today calendar.Date) string {
+	if holidaysThrough == nil {
+		return fmt.Sprintf("calendar %s has no holidays entered; runs ignore holidays", calendarName)
+	}
+	if today.Before(holidaysThrough.AddDays(-CoverageWindow)) {
+		return ""
+	}
+	return fmt.Sprintf("calendar %s has holidays only through %s; runs after that ignore holidays", calendarName, holidaysThrough)
+}
+
 // Describe writes the schedule's rule in words, e.g. "1st business day of
 // the month at 10:00, America/Sao_Paulo, calendar br".
 func Describe(s Spec) string {

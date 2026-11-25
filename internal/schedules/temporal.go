@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
@@ -22,6 +23,9 @@ type Scheduler interface {
 	Delete(ctx context.Context, scheduleID string) error
 	// Exists reports whether Temporal has the schedule.
 	Exists(ctx context.Context, scheduleID string) (bool, error)
+	// NextTimes returns the next times the schedule will start a run, as
+	// Temporal computes them; nil for a missing schedule.
+	NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error)
 }
 
 // TemporalScheduler implements Scheduler with the Temporal Go SDK. Scheduled
@@ -183,4 +187,17 @@ func (t *TemporalScheduler) Exists(ctx context.Context, scheduleID string) (bool
 	default:
 		return false, fmt.Errorf("describe schedule: %w", err)
 	}
+}
+
+// NextTimes returns the schedule's next action times.
+func (t *TemporalScheduler) NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error) {
+	d, err := t.client.GetHandle(ctx, scheduleID).Describe(ctx)
+	var nf *serviceerror.NotFound
+	switch {
+	case errors.As(err, &nf):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("describe schedule: %w", err)
+	}
+	return d.Info.NextActionTimes, nil
 }

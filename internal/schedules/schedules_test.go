@@ -4,10 +4,12 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	enumspb "go.temporal.io/api/enums/v1"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/testdb"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/testtemporal"
 )
@@ -164,5 +166,35 @@ func TestFromSpecSDKFixture(t *testing.T) {
 	}
 	if got.Calendar != "br" || got.BusinessDay == nil || *got.BusinessDay != (BusinessDay{N: 1, Hour: 10}) || got.Timezone != "America/Sao_Paulo" {
 		t.Fatalf("FromSpec = %+v (%+v)", got, got.BusinessDay)
+	}
+}
+
+func TestCoverageWarning(t *testing.T) {
+	through := calendar.Date{Year: 2026, Month: time.December, Day: 31}
+	d := func(s string) calendar.Date {
+		v, err := calendar.ParseDate(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	const warn = "calendar br has holidays only through 2026-12-31; runs after that ignore holidays"
+	tests := []struct {
+		name    string
+		through *calendar.Date
+		today   calendar.Date
+		want    string
+	}{
+		{"61 days before", &through, d("2026-10-31"), ""},
+		{"60 days before", &through, d("2026-11-01"), warn},
+		{"after", &through, d("2027-01-05"), warn},
+		{"never entered", nil, d("2026-11-01"), "calendar br has no holidays entered; runs ignore holidays"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := CoverageWarning("br", tt.through, tt.today); got != tt.want {
+				t.Fatalf("CoverageWarning = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }

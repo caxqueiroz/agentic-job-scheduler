@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -192,5 +193,96 @@ func TestDeployRacesSetHolidays(t *testing.T) {
 				t.Fatalf("concurrent deploy and SetHolidays: %v", err)
 			}
 		}
+	}
+}
+
+func sevenTimes() []time.Time {
+	base := time.Date(2026, time.December, 1, 13, 0, 0, 0, time.UTC)
+	out := make([]time.Time, 7)
+	for i := range out {
+		out[i] = base.AddDate(0, i, 0)
+	}
+	return out
+}
+
+func getSchedule(t *testing.T, c clients, job string) *ajsv1.JobSchedule {
+	t.Helper()
+	resp, err := c.schedules.GetSchedule(context.Background(), connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: job}))
+	if err != nil {
+		t.Fatalf("get schedule %s: %v", job, err)
+	}
+	return resp.Msg.GetSchedule()
+}
+
+func TestGetScheduleBusinessDay(t *testing.T) {
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, next: sevenTimes()}
+	h := newHarnessWith(t, mem)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	createCalendar(t, a, "br")
+	loc, _ := time.LoadLocation("America/Sao_Paulo")
+	soon := time.Now().In(loc).AddDate(0, 0, 30).Format("2006-01-02")
+	if _, err := setHolidays(a, &ajsv1.SetHolidaysRequest{Name: "br", From: soon, To: soon, HolidaysThrough: soon}); err != nil {
+		t.Fatal(err)
+	}
+	mustDeploy(t, a, "reports", scheduledSpec(t, businessDay("br", 1)))
+
+	s := getSchedule(t, a, "reports")
+	if s.GetCalendar() != "br" || s.GetBusinessDay().GetN() != 1 || s.GetBusinessDay().GetAt() != "10:00" || s.GetCron() != "" {
+		t.Fatalf("schedule = %v", s)
+	}
+	if want := "1st business day of the month at 10:00, America/Sao_Paulo, calendar br"; s.GetDescription() != want {
+		t.Fatalf("description = %q, want %q", s.GetDescription(), want)
+	}
+	if got := s.GetNextRunTimes(); len(got) != 5 || !got[0].AsTime().Equal(sevenTimes()[0]) || !got[4].AsTime().Equal(sevenTimes()[4]) {
+		t.Fatalf("next run times = %v, want the first 5", got)
+	}
+	if s.GetNextRunTimesUnavailable() {
+		t.Fatal("next run times flagged unavailable")
+	}
+	if want := "calendar br has holidays only through " + soon + "; runs after that ignore holidays"; s.GetCoverageWarning() != want {
+		t.Fatalf("coverage warning = %q, want %q", s.GetCoverageWarning(), want)
+	}
+
+	later := time.Now().In(loc).AddDate(1, 2, 0).Format("2006-01-02")
+	if _, err := setHolidays(a, &ajsv1.SetHolidaysRequest{Name: "br", From: soon, To: soon, HolidaysThrough: later}); err != nil {
+		t.Fatal(err)
+	}
+	if w := getSchedule(t, a, "reports").GetCoverageWarning(); w != "" {
+		t.Fatalf("coverage warning after the list was extended = %q", w)
+	}
+}
+
+func TestGetScheduleNextTimesUnavailable(t *testing.T) {
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, nextErr: errors.New("temporal unavailable")}
+	h := newHarnessWith(t, mem)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	mustDeploy(t, a, "nightly", scheduledSpec(t, map[string]any{"cron": "0 5 * * *"}))
+	s := getSchedule(t, a, "nightly")
+	if len(s.GetNextRunTimes()) != 0 || !s.GetNextRunTimesUnavailable() {
+		t.Fatalf("schedule = %v, want no next run times, flagged unavailable", s)
+	}
+}
+
+func TestDeployResponseHasNextRuns(t *testing.T) {
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, next: sevenTimes()}
+	h := newHarnessWith(t, mem)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	createCalendar(t, a, "br")
+	s := mustDeploy(t, a, "reports", scheduledSpec(t, businessDay("br", 1))).GetSchedule()
+	if s.GetDescription() == "" || len(s.GetNextRunTimes()) != 5 {
+		t.Fatalf("deploy response schedule = %v", s)
+	}
+	if want := "calendar br has no holidays entered; runs ignore holidays"; s.GetCoverageWarning() != want {
+		t.Fatalf("coverage warning = %q, want %q", s.GetCoverageWarning(), want)
+	}
+}
+
+func TestGetScheduleWithoutCalendar(t *testing.T) {
+	h := newSchedHarness(t)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	mustDeploy(t, a, "nightly", scheduledSpec(t, map[string]any{"cron": "0 5 * * *"}))
+	s := getSchedule(t, a, "nightly")
+	if s.GetDescription() != "0 5 * * *, UTC" || s.GetCoverageWarning() != "" || s.GetCalendar() != "" {
+		t.Fatalf("schedule = %v", s)
 	}
 }

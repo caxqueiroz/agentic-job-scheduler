@@ -192,7 +192,7 @@ func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) 
 	if err != nil {
 		return w, horizon, fmt.Errorf("calendar %s: %w", cal.Name, err)
 	}
-	hour, minute, err := parseAt(row.BusinessDayAt.String)
+	hour, minute, err := ParseAt(row.BusinessDayAt.String)
 	if err != nil {
 		return w, horizon, err
 	}
@@ -202,7 +202,7 @@ func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) 
 	return w, horizon, nil
 }
 
-func parseAt(s string) (hour, minute int, err error) {
+func ParseAt(s string) (hour, minute int, err error) {
 	m := timeOfDay.FindStringSubmatch(s)
 	if m == nil {
 		return 0, 0, fmt.Errorf("business day at %q: want HH:MM", s)
@@ -227,6 +227,13 @@ func wantedFrom(row db.JobSchedule) Wanted {
 		Paused:       row.Paused,
 		Note:         row.PauseNote,
 	}
+}
+
+// NextTimes asks Temporal for the next times the schedule starts a run.
+func (s *Syncer) NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error) {
+	tctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	return s.sched.NextTimes(tctx, scheduleID)
 }
 
 // checkTombstone removes a schedule Temporal still has for a deleted row:

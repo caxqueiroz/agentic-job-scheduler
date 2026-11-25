@@ -29,6 +29,20 @@ type memScheduler struct {
 	mu        sync.Mutex
 	schedules map[string]schedules.Wanted
 	err       error
+	next      []time.Time // NextTimes of every schedule
+	nextErr   error
+}
+
+func (m *memScheduler) NextTimes(_ context.Context, id string) ([]time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.nextErr != nil {
+		return nil, m.nextErr
+	}
+	if _, ok := m.schedules[id]; !ok {
+		return nil, nil
+	}
+	return m.next, nil
 }
 
 func (m *memScheduler) Apply(_ context.Context, w schedules.Wanted) error {

@@ -78,6 +78,10 @@ func (f *fakeScheduler) Exists(_ context.Context, id string) (bool, error) {
 	return ok, nil
 }
 
+func (f *fakeScheduler) NextTimes(_ context.Context, _ string) ([]time.Time, error) {
+	return nil, nil
+}
+
 func (f *fakeScheduler) get(id string) (Wanted, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
