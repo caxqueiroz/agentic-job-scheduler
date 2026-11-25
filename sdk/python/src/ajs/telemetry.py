@@ -43,7 +43,8 @@ def setup_tracing(
 
     Returns None when no OTLP endpoint is set (and no ``exporter`` is given,
     as tests do). Raises RuntimeError when an endpoint is set but the
-    ``otel`` extra is not installed.
+    ``otel`` extra is not installed (a ValueError, so the workers report
+    it as a startup error).
     """
     e = os.environ if env is None else env
     if exporter is None and not any(e.get(v) for v in _ENDPOINT_VARS):
@@ -51,7 +52,7 @@ def setup_tracing(
     try:
         _otel = importlib.import_module("ajs._otel")
     except ImportError as exc:
-        raise RuntimeError(
+        raise ValueError(
             f"tracing needs the otel extra: pip install 'ajs[otel]' (or unset {_ENDPOINT_VARS[0]})"
         ) from exc
     interceptors, shutdown = _otel.install(service, exporter)

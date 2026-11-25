@@ -164,8 +164,11 @@ RPC (StartRun, RetryRun, ...)
 Runs started by a schedule have no RPC, so each starts its own trace. The
 `RunActivity` span of a task is created by the Python worker that runs it,
 when that worker exports traces (`OTEL_EXPORTER_OTLP_ENDPOINT` and the
-SDK's `otel` extra); spans the task opens nest under it. The worker
-scrubs error text from its spans the same way.
+SDK's `otel` extra); spans the task opens nest under it. The worker strips
+error text from every span it exports, keeping only the exception's type;
+its task spans show `ApplicationError` (the worker reports every task
+failure as one) rather than the classified type the orchestrator's spans
+carry.
 
 Failed spans record only the error's kind: an application error's type
 (`ToolError`, `RateLimited`, ...), `Timeout`, `Cancelled` or `error`. The

@@ -147,8 +147,9 @@ through Temporal rather than waiting for its cron.
 | 7. API | Built: Connect-RPC, used by the UI, the CLI, the MCP server and the SDK | `internal/api`, [docs/api.md](docs/api.md) |
 
 Observability: the API, the orchestrator and the Python workers are
-traced end to end (OTLP, off unless configured; error text scrubbed), and
-each exports Prometheus metrics
+traced end to end (OTLP, off unless configured; error text scrubbed). The
+API and the orchestrator export Prometheus metrics, and the task worker
+Temporal's own when `AJS_METRICS_PORT` is set
 ([orchestrator.md](docs/orchestrator.md#observability)).
 
 What's left: nothing for v1.
