@@ -3,9 +3,13 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -215,9 +219,133 @@ func (s *CalendarServer) UpdateCalendar(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&ajsv1.UpdateCalendarResponse{Calendar: calendarToProto(c, nil)}), nil
 }
 
-// SetHolidays replaces the holidays of a date range.
-func (s *CalendarServer) SetHolidays(context.Context, *connect.Request[ajsv1.SetHolidaysRequest]) (*connect.Response[ajsv1.SetHolidaysResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented yet"))
+// Limits of one SetHolidays call.
+const (
+	maxHolidaysPerCall = 400
+	maxHolidayRange    = 3660 // days, about ten years
+	maxHolidayName     = 100
+)
+
+func pgDate(d calendar.Date) pgtype.Date {
+	return pgtype.Date{Time: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC), Valid: true}
+}
+
+func parseDateField(field, s string) (calendar.Date, error) {
+	d, err := calendar.ParseDate(s)
+	if err != nil {
+		return calendar.Date{}, invalidArgument("%s: %v", field, err)
+	}
+	return d, nil
+}
+
+func validHolidayName(name string) error {
+	if name == "" || utf8.RuneCountInString(name) > maxHolidayName {
+		return fmt.Errorf("name must be 1-%d characters", maxHolidayName)
+	}
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return errors.New("name must not contain control characters")
+	}
+	return nil
+}
+
+// holidayChange is a checked SetHolidays request.
+type holidayChange struct {
+	from, to, through calendar.Date
+	holidays          []calendar.Holiday
+}
+
+func checkSetHolidays(m *ajsv1.SetHolidaysRequest) (holidayChange, error) {
+	var c holidayChange
+	var err error
+	if c.from, err = parseDateField("from", m.GetFrom()); err != nil {
+		return c, err
+	}
+	if c.to, err = parseDateField("to", m.GetTo()); err != nil {
+		return c, err
+	}
+	if c.through, err = parseDateField("holidays_through", m.GetHolidaysThrough()); err != nil {
+		return c, err
+	}
+	if c.to.Before(c.from) {
+		return c, invalidArgument("from %s is after to %s", c.from, c.to)
+	}
+	if c.from.AddDays(maxHolidayRange).Before(c.to) {
+		return c, invalidArgument("from %s to %s is more than %d days", c.from, c.to, maxHolidayRange)
+	}
+	if len(m.GetHolidays()) > maxHolidaysPerCall {
+		return c, invalidArgument("%d holidays: at most %d per call", len(m.GetHolidays()), maxHolidaysPerCall)
+	}
+	seen := make(map[calendar.Date]bool, len(m.GetHolidays()))
+	for _, h := range m.GetHolidays() {
+		d, err := parseDateField("holiday date", h.GetDate())
+		if err != nil {
+			return c, err
+		}
+		if d.Before(c.from) || c.to.Before(d) {
+			return c, invalidArgument("holiday %s is outside %s..%s", d, c.from, c.to)
+		}
+		if seen[d] {
+			return c, invalidArgument("holiday %s is listed twice", d)
+		}
+		seen[d] = true
+		if err := validHolidayName(h.GetName()); err != nil {
+			return c, invalidArgument("holiday %s: %v", d, err)
+		}
+		c.holidays = append(c.holidays, calendar.Holiday{Date: d, Name: h.GetName()})
+	}
+	return c, nil
+}
+
+// SetHolidays replaces the holidays between from and to and sets
+// holidays_through, in one transaction.
+func (s *CalendarServer) SetHolidays(ctx context.Context, req *connect.Request[ajsv1.SetHolidaysRequest]) (*connect.Response[ajsv1.SetHolidaysResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cal, err := s.calendarByName(ctx, p.NamespaceID, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	ch, err := checkSetHolidays(req.Msg)
+	if err != nil {
+		return nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		if err := q.DeleteCalendarHolidaysInRange(ctx, db.DeleteCalendarHolidaysInRangeParams{
+			NamespaceID: p.NamespaceID, CalendarID: cal.ID, FromDate: pgDate(ch.from), ToDate: pgDate(ch.to),
+		}); err != nil {
+			return fmt.Errorf("delete holidays: %w", err)
+		}
+		for _, h := range ch.holidays {
+			if err := q.InsertCalendarHoliday(ctx, db.InsertCalendarHolidayParams{
+				NamespaceID: p.NamespaceID, CalendarID: cal.ID, Date: pgDate(h.Date), Name: h.Name,
+			}); err != nil {
+				return fmt.Errorf("insert holiday %s: %w", h.Date, err)
+			}
+		}
+		cal, err = q.SetCalendarHolidaysThrough(ctx, db.SetCalendarHolidaysThroughParams{
+			NamespaceID: p.NamespaceID, ID: cal.ID, HolidaysThrough: pgDate(ch.through),
+		})
+		if err != nil {
+			return fmt.Errorf("set holidays_through: %w", err)
+		}
+		return nil
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, notFound("calendar")
+	}
+	if err != nil {
+		return nil, s.internalError(ctx, "set holidays failed", err)
+	}
+	hs, err := s.holidays(ctx, cal, 0)
+	if err != nil {
+		return nil, err
+	}
+	s.logger.InfoContext(ctx, "calendar holidays set", "namespace_id", p.NamespaceID.String(), "calendar", cal.Name,
+		"from", ch.from.String(), "to", ch.to.String(), "holidays", len(ch.holidays))
+	return connect.NewResponse(&ajsv1.SetHolidaysResponse{Calendar: calendarToProto(cal, hs)}), nil
 }
 
 // DeleteCalendar deletes a calendar and its holidays. (Business-day

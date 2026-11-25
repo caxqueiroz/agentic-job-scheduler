@@ -21,10 +21,10 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
+| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*`, and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -158,6 +158,8 @@ refused there, because only the server starts those runs. The trigger a
 caller declares is not checked: tokens do not say whether they belong to a
 person, a program or an agent.
 
+**CalendarService.** See [Calendars](#calendars).
+
 **ScheduleService.** See [Schedules](#schedules).
 
 **WebhookService** (admin). See [Webhooks](#webhooks).
@@ -177,6 +179,32 @@ in the caller's namespace.
 
 Lists take `page_size` (default 50, at most 500) and return a
 `next_page_token`.
+
+## Calendars
+
+A business calendar says which days of a namespace are business days: not
+a weekend day and not a holiday. Teams enter their own holidays; nothing is
+built in or fetched. (Schedules will name a calendar to run on business
+days only; until then calendars are only stored and shown.)
+
+- Names are 1-63 lower-case letters, digits or `-`, starting with a letter,
+  unique in the namespace, and never change. Another namespace's calendar
+  answers `not_found`.
+- Weekend days are ISO weekdays (`WEEKDAY_MONDAY` ... `WEEKDAY_SUNDAY`);
+  `CreateCalendar` without any means Saturday and Sunday. At least one day
+  of the week must stay a business day. `UpdateCalendar` changes only the
+  weekend days.
+- Dates are civil dates, `YYYY-MM-DD`, with no time zone.
+- `SetHolidays` replaces the holidays between `from` and `to` (inclusive,
+  at most 3660 days apart) with the ones given (at most 400, each inside the
+  range, names of 1-100 characters without control characters) and sets
+  `holidays_through`, in one transaction. Holidays outside the range are
+  kept, so the yearly update is one call per year and can be repeated.
+- `holidays_through` is the last date the team says the list is complete
+  for. It is set explicitly, never guessed from the last holiday, since a
+  year may have no holidays left. Empty means no holidays were entered.
+- `GetCalendar` returns the holidays, all of them or (`year`) one year's.
+  `ListCalendars` pages by name and leaves the holidays out.
 
 ## Schedules
 
