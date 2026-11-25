@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"go.temporal.io/sdk/activity"
 	"go.temporal.io/sdk/testsuite"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -52,6 +54,12 @@ type fakeStore struct {
 
 	approvals   map[string]db.UpsertApprovalParams
 	approvalLog []string
+
+	// What OrchestratorFinishRun returns for the first terminal write of a
+	// run; later writes return no row, like the query.
+	trigger     string
+	startedAt   time.Time
+	finishedIDs map[uuid.UUID]bool
 }
 
 func (f *fakeStore) log(e string) {
@@ -95,12 +103,56 @@ func (f *fakeStore) OrchestratorMarkRunRunning(_ context.Context, arg db.Orchest
 	return 1, nil
 }
 
-func (f *fakeStore) OrchestratorFinishRun(_ context.Context, arg db.OrchestratorFinishRunParams) (int64, error) {
+func (f *fakeStore) OrchestratorFinishRun(_ context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.finished = append(f.finished, arg)
 	f.events = append(f.events, "run "+arg.Status)
+	if f.finishedIDs[arg.ID] {
+		return db.OrchestratorFinishRunRow{}, pgx.ErrNoRows
+	}
+	if f.finishedIDs == nil {
+		f.finishedIDs = map[uuid.UUID]bool{}
+	}
+	f.finishedIDs[arg.ID] = true
+	started := f.startedAt
+	if started.IsZero() {
+		started = arg.FinishedAt
+	}
+	return db.OrchestratorFinishRunRow{
+		StartedAt:   pgtype.Timestamptz{Time: started, Valid: true},
+		FinishedAt:  pgtype.Timestamptz{Time: arg.FinishedAt, Valid: true},
+		TriggeredBy: f.trigger,
+	}, nil
+}
+
+// fakeScheduledStore is a ScheduledRunStore whose FinishScheduledRun ends a
+// run once, as the query does.
+type fakeScheduledStore struct {
+	mu       sync.Mutex
+	finished map[uuid.UUID]bool
+}
+
+func (f *fakeScheduledStore) InsertScheduledRun(context.Context, db.InsertScheduledRunParams) (int64, error) {
 	return 1, nil
+}
+
+func (f *fakeScheduledStore) GetRun(context.Context, db.GetRunParams) (db.GetRunRow, error) {
+	return db.GetRunRow{}, pgx.ErrNoRows
+}
+
+func (f *fakeScheduledStore) FinishScheduledRun(_ context.Context, arg db.FinishScheduledRunParams) (db.FinishScheduledRunRow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.finished[arg.ID] {
+		return db.FinishScheduledRunRow{}, pgx.ErrNoRows
+	}
+	if f.finished == nil {
+		f.finished = map[uuid.UUID]bool{}
+	}
+	f.finished[arg.ID] = true
+	at := pgtype.Timestamptz{Time: arg.FinishedAt, Valid: true}
+	return db.FinishScheduledRunRow{StartedAt: at, FinishedAt: at, TriggeredBy: "schedule"}, nil
 }
 
 func (f *fakeStore) UpsertTaskRun(_ context.Context, arg db.UpsertTaskRunParams) error {

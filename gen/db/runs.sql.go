@@ -77,7 +77,7 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 	return items, nil
 }
 
-const finishScheduledRun = `-- name: FinishScheduledRun :execrows
+const finishScheduledRun = `-- name: FinishScheduledRun :one
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
                   status, start_attempts, started_at, finished_at, error, triggered_by)
 SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
@@ -93,6 +93,7 @@ ON CONFLICT (id) DO UPDATE SET
 WHERE runs.namespace_id = EXCLUDED.namespace_id
   AND runs.workflow_id = EXCLUDED.workflow_id
   AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+RETURNING started_at, finished_at, triggered_by
 `
 
 type FinishScheduledRunParams struct {
@@ -106,12 +107,19 @@ type FinishScheduledRunParams struct {
 	JobVersionID  uuid.UUID
 }
 
+type FinishScheduledRunRow struct {
+	StartedAt   pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+	TriggeredBy string
+}
+
 // Ends a scheduled run whose CreateScheduledRun did not report success: the
 // activity may still have inserted the row (a lost response, or an attempt
 // still running). Inserts the run already terminal, or ends the row it finds.
-// A later InsertScheduledRun then hits the row and changes nothing.
-func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishScheduledRun,
+// A later InsertScheduledRun then hits the row and changes nothing. Returns
+// the row only when this write ended the run, so it is counted once.
+func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error) {
+	row := q.db.QueryRow(ctx, finishScheduledRun,
 		arg.ID,
 		arg.WorkflowID,
 		arg.TemporalRunID,
@@ -121,10 +129,9 @@ func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRun
 		arg.NamespaceID,
 		arg.JobVersionID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i FinishScheduledRunRow
+	err := row.Scan(&i.StartedAt, &i.FinishedAt, &i.TriggeredBy)
+	return i, err
 }
 
 const getApproval = `-- name: GetApproval :one
@@ -737,7 +744,7 @@ func (q *Queries) MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) 
 	return status, err
 }
 
-const orchestratorFinishRun = `-- name: OrchestratorFinishRun :execrows
+const orchestratorFinishRun = `-- name: OrchestratorFinishRun :one
 UPDATE runs SET
     status = $1::text,
     error = $2::text,
@@ -746,6 +753,7 @@ UPDATE runs SET
 WHERE namespace_id = $4 AND id = $5
   AND status NOT IN ('succeeded', 'failed', 'cancelled')
   AND $1::text IN ('succeeded', 'failed', 'cancelled')
+RETURNING started_at, finished_at, triggered_by
 `
 
 type OrchestratorFinishRunParams struct {
@@ -756,20 +764,26 @@ type OrchestratorFinishRunParams struct {
 	ID          uuid.UUID
 }
 
+type OrchestratorFinishRunRow struct {
+	StartedAt   pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+	TriggeredBy string
+}
+
 // Writes the run's terminal status. A run that is already terminal keeps
-// its status, so a repeated write never changes the outcome.
-func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (int64, error) {
-	result, err := q.db.Exec(ctx, orchestratorFinishRun,
+// its status, so a repeated write never changes the outcome. Returns the
+// row only for the write that ended the run, so it is counted once.
+func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error) {
+	row := q.db.QueryRow(ctx, orchestratorFinishRun,
 		arg.Status,
 		arg.Error,
 		arg.FinishedAt,
 		arg.NamespaceID,
 		arg.ID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	var i OrchestratorFinishRunRow
+	err := row.Scan(&i.StartedAt, &i.FinishedAt, &i.TriggeredBy)
+	return i, err
 }
 
 const orchestratorMarkRunRunning = `-- name: OrchestratorMarkRunRunning :execrows

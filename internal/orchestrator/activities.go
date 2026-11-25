@@ -53,7 +53,7 @@ type LoadStore interface {
 // IndexStore writes the run index. *db.Queries implements it.
 type IndexStore interface {
 	OrchestratorMarkRunRunning(ctx context.Context, arg db.OrchestratorMarkRunRunningParams) (int64, error)
-	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (int64, error)
+	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error)
 	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) error
 	UpsertApproval(ctx context.Context, arg db.UpsertApprovalParams) error
 }
@@ -66,6 +66,8 @@ type Activities struct {
 	// Scheduled records runs started by Temporal Schedules. Nil refuses them.
 	Scheduled ScheduledRunStore
 	Config    Config
+	// Metrics records run metrics; nil records none.
+	Metrics *Metrics
 }
 
 // LoadRunInput identifies the run to load.
@@ -198,9 +200,10 @@ func (a *Activities) IndexRunFinished(ctx context.Context, u RunUpdate) error {
 	if err != nil {
 		return err
 	}
-	if _, err := a.Index.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{
+	row, err := a.Index.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{
 		NamespaceID: nsID, ID: runID, Status: u.Status, Error: text(u.Error), FinishedAt: u.At,
-	}); err != nil {
+	})
+	if err := a.Metrics.runEnded(ctx, u.Status, row.StartedAt, row.FinishedAt, row.TriggeredBy, err); err != nil {
 		return fmt.Errorf("index run finished: %w", err)
 	}
 	return nil

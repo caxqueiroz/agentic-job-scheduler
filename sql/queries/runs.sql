@@ -60,11 +60,12 @@ WHERE r.namespace_id = @namespace_id
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
 
--- name: FinishScheduledRun :execrows
+-- name: FinishScheduledRun :one
 -- Ends a scheduled run whose CreateScheduledRun did not report success: the
 -- activity may still have inserted the row (a lost response, or an attempt
 -- still running). Inserts the run already terminal, or ends the row it finds.
--- A later InsertScheduledRun then hits the row and changes nothing.
+-- A later InsertScheduledRun then hits the row and changes nothing. Returns
+-- the row only when this write ended the run, so it is counted once.
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
                   status, start_attempts, started_at, finished_at, error, triggered_by)
 SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
@@ -79,7 +80,8 @@ ON CONFLICT (id) DO UPDATE SET
     finished_at = EXCLUDED.finished_at
 WHERE runs.namespace_id = EXCLUDED.namespace_id
   AND runs.workflow_id = EXCLUDED.workflow_id
-  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled');
+  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+RETURNING started_at, finished_at, triggered_by;
 
 -- name: RecordStartAttempt :one
 -- Scheduled runs are started by Temporal, never by the API.
@@ -145,9 +147,10 @@ UPDATE runs SET
 WHERE namespace_id = @namespace_id AND id = @id
   AND status IN ('pending', 'running', 'cancelling');
 
--- name: OrchestratorFinishRun :execrows
+-- name: OrchestratorFinishRun :one
 -- Writes the run's terminal status. A run that is already terminal keeps
--- its status, so a repeated write never changes the outcome.
+-- its status, so a repeated write never changes the outcome. Returns the
+-- row only for the write that ended the run, so it is counted once.
 UPDATE runs SET
     status = @status::text,
     error = sqlc.narg(error)::text,
@@ -155,7 +158,8 @@ UPDATE runs SET
     finished_at = @finished_at::timestamptz
 WHERE namespace_id = @namespace_id AND id = @id
   AND status NOT IN ('succeeded', 'failed', 'cancelled')
-  AND @status::text IN ('succeeded', 'failed', 'cancelled');
+  AND @status::text IN ('succeeded', 'failed', 'cancelled')
+RETURNING started_at, finished_at, triggered_by;
 
 -- name: UpsertTaskRun :exec
 -- Records one task attempt. Repeating a write is harmless, and a terminal

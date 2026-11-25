@@ -27,8 +27,9 @@ type Querier interface {
 	// Ends a scheduled run whose CreateScheduledRun did not report success: the
 	// activity may still have inserted the row (a lost response, or an attempt
 	// still running). Inserts the run already terminal, or ends the row it finds.
-	// A later InsertScheduledRun then hits the row and changes nothing.
-	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (int64, error)
+	// A later InsertScheduledRun then hits the row and changes nothing. Returns
+	// the row only when this write ended the run, so it is counted once.
+	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
@@ -101,8 +102,9 @@ type Querier interface {
 	// Leaves updated_at alone: the check window counts from the delete.
 	MarkScheduleTombstoneChecked(ctx context.Context, arg MarkScheduleTombstoneCheckedParams) error
 	// Writes the run's terminal status. A run that is already terminal keeps
-	// its status, so a repeated write never changes the outcome.
-	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (int64, error)
+	// its status, so a repeated write never changes the outcome. Returns the
+	// row only for the write that ended the run, so it is counted once.
+	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error)
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
