@@ -46,6 +46,16 @@ code. The subprocess does not get `$AJS_TOKEN`. `--code-ref` defaults to
 `$AJS_CODE_REF` and `--python` to `$AJS_PYTHON` or `python3`; it is split
 on spaces, for example `--python "uv run python"`.
 
+When the job has a schedule, `ajs deploy` also prints its rule, the next
+three run times (in the schedule's time zone) and, when the calendar's
+holiday list is about to run out, a warning:
+
+```text
+Schedule: 1st business day of the month at 10:00, America/Sao_Paulo, calendar br
+Next:     2026-12-01T10:00:00-03:00, 2027-01-04T10:00:00-03:00, 2027-02-01T10:00:00-03:00
+Warning:  calendar br has holidays only through 2026-12-31; runs after that ignore holidays
+```
+
 `--input` takes an inline JSON object (`--input '{"topic":"x"}'`), a file
 holding one, or `-` for stdin.
 

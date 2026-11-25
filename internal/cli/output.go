@@ -84,6 +84,16 @@ type deployView struct {
 	CodeRef    string `json:"code_ref"`
 	SpecDigest string `json:"spec_digest"`
 	CreatedAt  string `json:"created_at,omitempty"`
+	// Schedule is set when the version deployed has one.
+	Schedule *deployScheduleView `json:"schedule,omitempty"`
+}
+
+type deployScheduleView struct {
+	Description             string   `json:"description"`
+	NextRunTimes            []string `json:"next_run_times"`
+	NextRunTimesUnavailable bool     `json:"next_run_times_unavailable,omitempty"`
+	CoverageWarning         string   `json:"coverage_warning,omitempty"`
+	timezone                string
 }
 
 func runFromProto(r *ajsv1.Run) runView {
@@ -149,11 +159,23 @@ func logFromProto(l *ajsv1.TaskLog) logView {
 	return out
 }
 
-func deployFromProto(v *ajsv1.JobVersion) deployView {
-	return deployView{
+func deployFromProto(v *ajsv1.JobVersion, s *ajsv1.JobSchedule) deployView {
+	out := deployView{
 		JobName: v.GetJobName(), Version: v.GetVersion(), CodeRef: v.GetCodeRef(),
 		SpecDigest: v.GetSpecDigest(), CreatedAt: explain.Timestamp(v.GetCreatedAt()),
 	}
+	if s != nil {
+		sv := &deployScheduleView{
+			Description: s.GetDescription(), NextRunTimes: []string{},
+			NextRunTimesUnavailable: s.GetNextRunTimesUnavailable(), CoverageWarning: s.GetCoverageWarning(),
+			timezone: s.GetTimezone(),
+		}
+		for _, t := range s.GetNextRunTimes() {
+			sv.NextRunTimes = append(sv.NextRunTimes, explain.Timestamp(t))
+		}
+		out.Schedule = sv
+	}
+	return out
 }
 
 // ---- human output -----------------------------------------------------------
@@ -291,8 +313,44 @@ func writeExplanation(w io.Writer, e explain.Explanation) {
 	}
 }
 
+// deployNextShown is how many upcoming run times deploy prints.
+const deployNextShown = 3
+
 func writeDeploy(w io.Writer, d deployView) {
 	_, _ = fmt.Fprintf(w, "Deployed %s version %d.\n", d.JobName, d.Version)
-	_, _ = fmt.Fprintf(w, "Code:   %s\n", d.CodeRef)
-	_, _ = fmt.Fprintf(w, "Digest: %s\n", d.SpecDigest)
+	_, _ = fmt.Fprintf(w, "Code:     %s\n", d.CodeRef)
+	_, _ = fmt.Fprintf(w, "Digest:   %s\n", d.SpecDigest)
+	s := d.Schedule
+	if s == nil {
+		return
+	}
+	_, _ = fmt.Fprintf(w, "Schedule: %s\n", s.Description)
+	_, _ = fmt.Fprintf(w, "Next:     %s\n", nextRuns(s))
+	if s.CoverageWarning != "" {
+		_, _ = fmt.Fprintf(w, "Warning:  %s\n", s.CoverageWarning)
+	}
+}
+
+// nextRuns lists the first upcoming run times in the schedule's zone.
+func nextRuns(s *deployScheduleView) string {
+	switch {
+	case s.NextRunTimesUnavailable:
+		return "unavailable (the scheduler could not be asked)"
+	case len(s.NextRunTimes) == 0:
+		return "none in the next 13 months"
+	}
+	loc, err := time.LoadLocation(s.timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	var out []string
+	for _, v := range s.NextRunTimes[:min(len(s.NextRunTimes), deployNextShown)] {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			out = append(out, v)
+			continue
+		}
+		out = append(out, t.In(loc).Format(time.RFC3339))
+	}
+	return strings.Join(out, ", ")
 }

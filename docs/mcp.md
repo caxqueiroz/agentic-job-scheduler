@@ -49,7 +49,7 @@ bearer header.
 | Tool | What it does | Scope |
 |------|--------------|-------|
 | `list_jobs` | Jobs in the namespace with their latest version, paged | read |
-| `describe_job` | One job version: tasks and dependencies, full spec, and `input_schema` | read |
+| `describe_job` | One job version: tasks and dependencies, full spec, `input_schema`, and the job's current schedule | read |
 | `start_run` | Start a run with inputs checked against the input schema. Not idempotent: each call starts a run | run |
 | `get_run` | A run with its status, trigger, inputs and error; every task attempt with its status, error, outputs, model and token use and cost (and `reused_from_run_id` for a task reused by a retry); the run's total `usage`; and its approval steps (status, who decided, when, comment) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
@@ -93,7 +93,9 @@ checks its scopes on each call.
 
 `describe_job` returns `input_schema` exactly as deployed: an object
 (including `{}`), or the boolean schemas `true` and `false`. It is absent only
-when the job declares no input schema.
+when the job declares no input schema. When the job has a schedule,
+`schedule` gives the rule in words, the next run times and, when the
+calendar's holiday list is about to run out, a `coverage_warning`.
 
 Inputs are checked against each tool's JSON Schema before anything is sent
 to the API: IDs are UUIDs, page sizes are 1 to 500, statuses are one of

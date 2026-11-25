@@ -6,8 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/types/known/structpb"
 
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
@@ -361,5 +365,46 @@ func TestRetryRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			wantCode(t, call(t, cs, mcpserver.ToolRetryRun, tc.args, nil), mcpserver.CodeInvalidArgument, "retry_run "+tc.name)
 		})
+	}
+}
+
+func TestDescribeJobSchedule(t *testing.T) {
+	h := newHarness(t)
+	admin := h.token("team-a", auth.ScopeAdmin)
+	ctx := context.Background()
+	cals := ajsv1connect.NewCalendarServiceClient(h.api.Client(), h.api.URL, connect.WithInterceptors(bearer(admin)))
+	if _, err := cals.CreateCalendar(ctx, connect.NewRequest(&ajsv1.CreateCalendarRequest{Name: "br"})); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := structpb.NewStruct(map[string]any{
+		"tasks":    []any{map[string]any{"id": "fetch"}},
+		"schedule": map[string]any{"timezone": "America/Sao_Paulo", "calendar": "br", "businessDay": map[string]any{"n": 1, "at": "10:00"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs := ajsv1connect.NewJobServiceClient(h.api.Client(), h.api.URL, connect.WithInterceptors(bearer(admin)))
+	if _, err := jobs.DeployJobVersion(ctx, connect.NewRequest(&ajsv1.DeployJobVersionRequest{JobName: "reports", Spec: spec, CodeRef: "registry.example/jobs:1"})); err != nil {
+		t.Fatal(err)
+	}
+	h.deploySchema(admin, "manual", nil)
+
+	cs := h.session(h.token("team-a", auth.ScopeRead))
+	var out struct {
+		Schedule *struct {
+			Description     string   `json:"description"`
+			NextRunTimes    []string `json:"next_run_times"`
+			CoverageWarning string   `json:"coverage_warning"`
+		} `json:"schedule"`
+	}
+	mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": "reports"}, &out), "describe_job")
+	if out.Schedule == nil || out.Schedule.Description != "1st business day of the month at 10:00, America/Sao_Paulo, calendar br" ||
+		out.Schedule.CoverageWarning != "calendar br has no holidays entered; runs ignore holidays" {
+		t.Fatalf("describe_job schedule = %+v", out.Schedule)
+	}
+	var raw map[string]json.RawMessage
+	mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": "manual"}, &raw), "describe_job")
+	if _, ok := raw["schedule"]; ok {
+		t.Fatalf("a job without a schedule has a schedule: %s", raw["schedule"])
 	}
 }

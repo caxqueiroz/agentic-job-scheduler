@@ -50,6 +50,7 @@ type Server struct {
 	jobs   ajsv1connect.JobServiceClient
 	runs   ajsv1connect.RunServiceClient
 	auth   ajsv1connect.AuthServiceClient
+	sched  ajsv1connect.ScheduleServiceClient
 	token  string
 	logger *slog.Logger
 }
@@ -72,6 +73,7 @@ func New(cfg Config) (*Server, error) {
 		jobs:   ajsv1connect.NewJobServiceClient(hc, cfg.APIURL, opts),
 		runs:   ajsv1connect.NewRunServiceClient(hc, cfg.APIURL, opts),
 		auth:   ajsv1connect.NewAuthServiceClient(hc, cfg.APIURL, opts),
+		sched:  ajsv1connect.NewScheduleServiceClient(hc, cfg.APIURL, opts),
 		token:  cfg.Token,
 		logger: logger,
 	}

@@ -84,6 +84,14 @@ type DescribeJobOutput struct {
 	CodeRef       string         `json:"code_ref" jsonschema:"container image or package holding the job code"`
 	SpecDigest    string         `json:"spec_digest" jsonschema:"hex SHA-256 of the canonical spec"`
 	CreatedAt     string         `json:"created_at,omitempty" jsonschema:"when this version was deployed (RFC 3339)"`
+	Schedule      *ScheduleSummary `json:"schedule,omitempty" jsonschema:"the job's current schedule; absent when it runs only when started"`
+}
+
+// ScheduleSummary is a job's current schedule, as the scheduler runs it.
+type ScheduleSummary struct {
+	Description     string   `json:"description" jsonschema:"the rule in words, e.g. 1st business day of the month at 10:00, America/Sao_Paulo, calendar br"`
+	NextRunTimes    []string `json:"next_run_times" jsonschema:"the next times a run starts (RFC 3339); empty when unknown"`
+	CoverageWarning string   `json:"coverage_warning,omitempty" jsonschema:"set when the calendar's holiday list runs out soon: runs after it skip weekends only"`
 }
 
 // TaskSummary names one task of a job and what it depends on.
@@ -344,6 +352,19 @@ func (s *Server) describeJob(ctx context.Context, in DescribeJobInput) (Describe
 	// false are valid schemas and must not be dropped.
 	if schema, err := inputschema.Raw(spec); err == nil && schema != nil {
 		out.InputSchema = schema
+	}
+	sched, err := s.sched.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: in.JobName}))
+	switch {
+	case connect.CodeOf(err) == connect.CodeNotFound:
+	case err != nil:
+		return DescribeJobOutput{}, fromAPI("get schedule", err)
+	default:
+		js := sched.Msg.GetSchedule()
+		sum := &ScheduleSummary{Description: js.GetDescription(), NextRunTimes: []string{}, CoverageWarning: js.GetCoverageWarning()}
+		for _, t := range js.GetNextRunTimes() {
+			sum.NextRunTimes = append(sum.NextRunTimes, ts(t))
+		}
+		out.Schedule = sum
 	}
 	return out, nil
 }

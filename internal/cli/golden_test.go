@@ -67,6 +67,18 @@ var (
 		Name: "gulf", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_FRIDAY, ajsv1.Weekday_WEEKDAY_SATURDAY},
 		CreatedAt: at(0), UpdatedAt: at(0),
 	}
+	goldenSchedule = &ajsv1.JobSchedule{
+		JobName: "digest", JobVersion: 3, Timezone: "America/Sao_Paulo", Calendar: "br",
+		BusinessDay: &ajsv1.BusinessDay{N: 1, At: "10:00"},
+		Description: "1st business day of the month at 10:00, America/Sao_Paulo, calendar br",
+		NextRunTimes: []*timestamppb.Timestamp{
+			timestamppb.New(time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 1, 4, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 2, 1, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 3, 1, 13, 0, 0, 0, time.UTC)),
+		},
+		CoverageWarning: "calendar br has holidays only through 2026-12-31; runs after that ignore holidays",
+	}
 	goldenVersion = &ajsv1.JobVersion{
 		JobName: "digest", Version: 3, CodeRef: "registry.example/jobs:3",
 		SpecDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000", CreatedAt: at(0),
@@ -91,7 +103,9 @@ func TestGoldenOutput(t *testing.T) {
 	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
 	status := statusFromProto(goldenRun, goldenTaskRuns, goldenUsage)
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
-	deploy := deployFromProto(goldenVersion)
+	deploy := deployFromProto(goldenVersion, nil)
+	deploySched := deployFromProto(goldenVersion, goldenSchedule)
+	unavailable := deployFromProto(goldenVersion, &ajsv1.JobSchedule{Timezone: "UTC", Description: "0 5 * * *, UTC", NextRunTimesUnavailable: true})
 	var logs []logView
 	for _, l := range goldenLogs {
 		logs = append(logs, logFromProto(l))
@@ -131,6 +145,8 @@ func TestGoldenOutput(t *testing.T) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"deploy_schedule", func(b *bytes.Buffer) { writeDeploy(b, deploySched) }, deploySched},
+		{"deploy_schedule_unavailable", func(b *bytes.Buffer) { writeDeploy(b, unavailable) }, nil},
 		{"calendar_show", func(b *bytes.Buffer) { writeCalendar(b, calendarFromProto(goldenCalendar), true) }, calendarFromProto(goldenCalendar)},
 		{"calendar_list", func(b *bytes.Buffer) {
 			writeCalendars(b, calendarsView{Calendars: []calendarView{calendarFromProto(goldenCalendar), calendarFromProto(goldenCalendarNew)}})

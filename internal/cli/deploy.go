@@ -75,7 +75,7 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	if err != nil {
 		return c.fail(err)
 	}
-	view := deployFromProto(resp.Msg.GetVersion())
+	view := deployFromProto(resp.Msg.GetVersion(), resp.Msg.GetSchedule())
 	if c.json {
 		c.printJSON(view)
 	} else {
