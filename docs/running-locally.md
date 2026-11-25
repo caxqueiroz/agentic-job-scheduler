@@ -25,6 +25,7 @@ make down    # stop it; the database volume is kept
 | API metrics | http://127.0.0.1:9090/metrics |
 | Orchestrator | http://127.0.0.1:8081/healthz |
 | Orchestrator metrics | http://127.0.0.1:9091/metrics |
+| Python worker metrics | http://127.0.0.1:9092/metrics |
 | MCP server | http://127.0.0.1:8082/mcp (see [mcp.md](mcp.md)) |
 | Synthetic inventory tool | http://127.0.0.1:8099/healthz |
 | Temporal UI | http://127.0.0.1:8233 |

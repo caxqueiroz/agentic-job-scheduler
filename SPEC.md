@@ -146,11 +146,12 @@ through Temporal rather than waiting for its cron.
 | 6. MCP server | Built: every tool listed in the goal, scoped by token | `internal/mcpserver`, [docs/mcp.md](docs/mcp.md) |
 | 7. API | Built: Connect-RPC, used by the UI, the CLI, the MCP server and the SDK | `internal/api`, [docs/api.md](docs/api.md) |
 
-What's left:
+Observability: the API, the orchestrator and the Python workers are
+traced end to end (OTLP, off unless configured; error text scrubbed), and
+each exports Prometheus metrics
+([orchestrator.md](docs/orchestrator.md#observability)).
 
-- Observability: the API and the orchestrator are traced and export
-  Prometheus metrics; the Python worker has neither yet (its task spans and
-  metrics).
+What's left: nothing for v1.
 
 ## Rules
 

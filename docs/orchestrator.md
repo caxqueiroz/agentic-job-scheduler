@@ -162,10 +162,10 @@ RPC (StartRun, RetryRun, ...)
 ```
 
 Runs started by a schedule have no RPC, so each starts its own trace. The
-`RunActivity` span of a task is created by the worker that runs it: the
-Python worker joins the trace once it installs
-`temporalio.contrib.opentelemetry.TracingInterceptor`; until then a task
-ends at its `StartActivity` span.
+`RunActivity` span of a task is created by the Python worker that runs it,
+when that worker exports traces (`OTEL_EXPORTER_OTLP_ENDPOINT` and the
+SDK's `otel` extra); spans the task opens nest under it. The worker
+scrubs error text from its spans the same way.
 
 Failed spans record only the error's kind: an application error's type
 (`ToolError`, `RateLimited`, ...), `Timeout`, `Cancelled` or `error`. The

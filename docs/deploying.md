@@ -61,6 +61,8 @@ own token; give each agent a token with only the scopes it needs.
 | `AJS_LLM_PRICES_FILE` | Prices per model; without one, costs are marked incomplete |
 | `AJS_TOOLS_FILE` | The HTTP and MCP tools that `tool` tasks may call; header values come from environment variables named in it |
 | `AJS_MAX_CONCURRENT_TASKS`, `AJS_MAX_OUTPUT_BYTES`, `AJS_LOG_FLUSH_TIMEOUT` | Limits |
+| `AJS_METRICS_PORT` | Temporal's worker metrics at `/metrics` (compose: 9092) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Export traces; install the SDK with the `otel` extra |
 
 Language model providers and tools are configured per deployment and are
 off by default: the stub provider never leaves the process. Turning one on
@@ -75,7 +77,7 @@ does for the examples:
 FROM python:3.12-slim
 WORKDIR /app
 COPY sdk/python/ ./sdk/
-RUN pip install --no-cache-dir ./sdk && useradd --create-home --uid 10001 worker
+RUN pip install --no-cache-dir './sdk[otel]' && useradd --create-home --uid 10001 worker
 COPY my_jobs ./my_jobs
 USER worker
 ENTRYPOINT ["ajs"]
@@ -147,9 +149,9 @@ Rolling out new code:
   cost and Temporal's worker metrics;
   [orchestrator.md](orchestrator.md#metrics)).
 - **Traces:** with `OTEL_EXPORTER_OTLP_ENDPOINT` set on the API and the
-  orchestrator, each run is one trace from the RPC through its workflow to
-  the scheduling of each task; the Python tasks' own spans are not traced
-  yet ([orchestrator.md](orchestrator.md#observability)).
+  orchestrator, and on the Python workers (with the `otel` extra), each run
+  is one trace from the RPC through its workflow to each task's own work
+  ([orchestrator.md](orchestrator.md#observability)).
 - **Temporal UI:** for low-level debugging of a run's workflow
   (`run-<run id>`).
 - **Failures:** the UI's failure view, `ajs explain`, or the MCP tool
