@@ -125,8 +125,14 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 		tracesExported: tel.TracesExported,
 		metricsAddr:    metricsAddr,
 	}
+	metrics, err := NewMetrics(otel.Meter(MeterName))
+	if err != nil {
+		pool.Close()
+		shutdownTelemetry()
+		return nil, err
+	}
 	q := db.New(pool)
-	acts := &Activities{Load: q, Index: q, Scheduled: q, Config: cfg.Activities}
+	acts := &Activities{Load: q, Index: q, Scheduled: q, Config: cfg.Activities, Metrics: metrics}
 
 	var (
 		tc client.Client

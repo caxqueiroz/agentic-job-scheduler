@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -164,8 +166,17 @@ func TestIndexQueries(t *testing.T) {
 	}
 
 	// Finish: a non-terminal status is refused; the first terminal write wins.
-	if n, err := p.q.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{NamespaceID: p.ns, ID: runID, Status: "running", FinishedAt: now}); err != nil || n != 0 {
-		t.Fatalf("non-terminal finish: %d, %v", n, err)
+	if _, err := p.q.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{NamespaceID: p.ns, ID: runID, Status: "running", FinishedAt: now}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("non-terminal finish: %v, want no row", err)
+	}
+	// The first terminal write returns the run's start, end and trigger;
+	// a repeat returns no row, so a run is counted once.
+	row, err := p.q.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{NamespaceID: p.ns, ID: runID, Status: "failed", Error: text("task a failed"), FinishedAt: done})
+	if err != nil || !row.FinishedAt.Time.Equal(done) || !row.StartedAt.Valid || row.TriggeredBy != "api" {
+		t.Fatalf("first terminal finish = %+v, %v", row, err)
+	}
+	if _, err := p.q.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{NamespaceID: p.ns, ID: runID, Status: "failed", FinishedAt: done}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("repeated finish: %v, want no row", err)
 	}
 	if err := a.IndexRunFinished(ctx, RunUpdate{NamespaceID: p.ns.String(), RunID: runID.String(), Status: "failed", Error: "task a failed", At: done}); err != nil {
 		t.Fatal(err)

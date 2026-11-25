@@ -29,7 +29,7 @@ const (
 type ScheduledRunStore interface {
 	InsertScheduledRun(ctx context.Context, arg db.InsertScheduledRunParams) (int64, error)
 	GetRun(ctx context.Context, arg db.GetRunParams) (db.GetRunRow, error)
-	FinishScheduledRun(ctx context.Context, arg db.FinishScheduledRunParams) (int64, error)
+	FinishScheduledRun(ctx context.Context, arg db.FinishScheduledRunParams) (db.FinishScheduledRunRow, error)
 }
 
 // ScheduledRunFinish ends a scheduled run whose CreateScheduledRun failed.
@@ -112,10 +112,11 @@ func (a *Activities) IndexScheduledRunFinished(ctx context.Context, u ScheduledR
 	if err != nil {
 		return err
 	}
-	if _, err := a.Scheduled.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
+	row, err := a.Scheduled.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
 		ID: runID, NamespaceID: nsID, JobVersionID: versionID, WorkflowID: u.WorkflowID,
 		TemporalRunID: u.TemporalRunID, Status: u.Status, Error: text(u.Error), FinishedAt: u.At,
-	}); err != nil {
+	})
+	if err := a.Metrics.runEnded(ctx, u.Status, row.StartedAt, row.FinishedAt, row.TriggeredBy, err); err != nil {
 		return fmt.Errorf("index scheduled run finished: %w", err)
 	}
 	return nil

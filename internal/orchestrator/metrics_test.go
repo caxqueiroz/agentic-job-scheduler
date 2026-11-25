@@ -1,0 +1,138 @@
+package orchestrator
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+)
+
+// newTestMetrics returns Metrics on a manual reader.
+func newTestMetrics(t *testing.T) (*Metrics, *sdkmetric.ManualReader) {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	m, err := NewMetrics(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)).Meter("test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m, reader
+}
+
+// point is one data point: a counter's value, or a histogram's count and sum.
+type point struct {
+	value int64
+	count uint64
+	sum   float64
+}
+
+// readPoint returns the data point of metric name whose attributes are
+// exactly attrs (zero if none).
+func readPoint(t *testing.T, r *sdkmetric.ManualReader, name string, attrs map[string]string) point {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := r.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	want := attribute.NewSet(kvs(attrs)...)
+	for _, sm := range rm.ScopeMetrics {
+		for _, m := range sm.Metrics {
+			if m.Name != name {
+				continue
+			}
+			switch d := m.Data.(type) {
+			case metricdata.Sum[int64]:
+				for _, dp := range d.DataPoints {
+					if dp.Attributes.Equals(&want) {
+						return point{value: dp.Value}
+					}
+				}
+			case metricdata.Histogram[float64]:
+				for _, dp := range d.DataPoints {
+					if dp.Attributes.Equals(&want) {
+						return point{count: dp.Count, sum: dp.Sum}
+					}
+				}
+			default:
+				t.Fatalf("metric %s has data %T", name, m.Data)
+			}
+		}
+	}
+	return point{}
+}
+
+func kvs(m map[string]string) []attribute.KeyValue {
+	out := make([]attribute.KeyValue, 0, len(m))
+	for k, v := range m {
+		out = append(out, attribute.String(k, v))
+	}
+	return out
+}
+
+func TestIndexRunFinishedCountsOnce(t *testing.T) {
+	tests := []struct {
+		status, trigger string
+		ran             time.Duration
+	}{
+		{"succeeded", "api", 10 * time.Second},
+		{"failed", "webhook", 3 * time.Second},
+		{"cancelled", "manual", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.status, func(t *testing.T) {
+			m, reader := newTestMetrics(t)
+			done := time.Date(2026, 11, 25, 10, 0, 0, 0, time.UTC)
+			store := &fakeStore{trigger: tt.trigger, startedAt: done.Add(-tt.ran)}
+			a := &Activities{Index: store, Metrics: m}
+			u := RunUpdate{NamespaceID: testNS.String(), RunID: uuid.NewString(), Status: tt.status, At: done}
+			for range 2 { // a repeated write (a retry, or a run already terminal)
+				if err := a.IndexRunFinished(context.Background(), u); err != nil {
+					t.Fatal(err)
+				}
+			}
+			labels := map[string]string{"status": tt.status, "trigger": tt.trigger}
+			if got := readPoint(t, reader, "ajs_runs_finished", labels).value; got != 1 {
+				t.Fatalf("ajs_runs_finished%v = %d, want 1", labels, got)
+			}
+			h := readPoint(t, reader, "ajs_run_duration", labels)
+			if h.count != 1 || h.sum != tt.ran.Seconds() {
+				t.Fatalf("ajs_run_duration%v = count %d sum %v, want 1, %v", labels, h.count, h.sum, tt.ran.Seconds())
+			}
+		})
+	}
+}
+
+func TestIndexScheduledRunFinishedCounts(t *testing.T) {
+	m, reader := newTestMetrics(t)
+	store := &fakeScheduledStore{}
+	a := &Activities{Scheduled: store, Metrics: m}
+	u := ScheduledRunFinish{
+		NamespaceID: testNS.String(), JobVersionID: testVersion.String(), RunID: uuid.NewString(),
+		WorkflowID: "ajs-x", Status: "failed", At: time.Now(),
+	}
+	for range 2 {
+		if err := a.IndexScheduledRunFinished(context.Background(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	labels := map[string]string{"status": "failed", "trigger": "schedule"}
+	if got := readPoint(t, reader, "ajs_runs_finished", labels).value; got != 1 {
+		t.Fatalf("ajs_runs_finished%v = %d, want 1", labels, got)
+	}
+	if h := readPoint(t, reader, "ajs_run_duration", labels); h.count != 1 || h.sum != 0 {
+		t.Fatalf("ajs_run_duration%v = count %d sum %v, want 1, 0", labels, h.count, h.sum)
+	}
+}
+
+// Without Metrics the activities record nothing and do not fail.
+func TestIndexRunFinishedWithoutMetrics(t *testing.T) {
+	a := &Activities{Index: &fakeStore{trigger: "api"}}
+	if err := a.IndexRunFinished(context.Background(), RunUpdate{
+		NamespaceID: testNS.String(), RunID: uuid.NewString(), Status: "succeeded", At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

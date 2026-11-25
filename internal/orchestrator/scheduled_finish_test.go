@@ -2,12 +2,14 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 
@@ -121,16 +123,24 @@ func TestFinishScheduledRun(t *testing.T) {
 	ctx := context.Background()
 	p := newPG(t, spec("nightly", []*ajsv1.TaskSpec{pyTask("a")}))
 	now := time.Now()
+	// finish returns 1 when the write ended the run (a row came back with
+	// its trigger), 0 when it changed nothing.
 	finish := func(id uuid.UUID, wf, status string) int64 {
 		t.Helper()
-		n, err := p.q.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
+		row, err := p.q.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
 			ID: id, NamespaceID: p.ns, JobVersionID: p.version, WorkflowID: wf, TemporalRunID: "t",
 			Status: status, Error: text("boom"), FinishedAt: now,
 		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0
+		}
 		if err != nil {
 			t.Fatalf("finish: %v", err)
 		}
-		return n
+		if row.TriggeredBy != "schedule" || !row.FinishedAt.Valid || !row.StartedAt.Valid {
+			t.Fatalf("finish row = %+v", row)
+		}
+		return 1
 	}
 	insert := func(id uuid.UUID, wf string) {
 		t.Helper()
@@ -173,11 +183,10 @@ func TestFinishScheduledRun(t *testing.T) {
 		t.Fatal("finish wrote a succeeded run")
 	}
 	// A version of another namespace writes nothing.
-	n, err := p.q.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
+	if _, err := p.q.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
 		ID: uuid.New(), NamespaceID: uuid.New(), JobVersionID: p.version, WorkflowID: "w", TemporalRunID: "t",
 		Status: runs.StatusFailed, FinishedAt: now,
-	})
-	if err != nil || n != 0 {
-		t.Fatalf("other namespace: %d rows, %v", n, err)
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatalf("other namespace: %v, want no row", err)
 	}
 }
