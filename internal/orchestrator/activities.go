@@ -54,7 +54,7 @@ type LoadStore interface {
 type IndexStore interface {
 	OrchestratorMarkRunRunning(ctx context.Context, arg db.OrchestratorMarkRunRunningParams) (int64, error)
 	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error)
-	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) error
+	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) (int64, error)
 	UpsertApproval(ctx context.Context, arg db.UpsertApprovalParams) error
 }
 
@@ -239,10 +239,15 @@ func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) 
 		}
 		p.ReusedFromRunID = &id
 	}
-	if err := a.Index.UpsertTaskRun(ctx, p); err != nil {
+	n, err := a.Index.UpsertTaskRun(ctx, p)
+	if err != nil {
 		return fmt.Errorf("index task attempt: %w", err)
 	}
-	a.Metrics.taskAttempt(ctx, u)
+	// No row changed: the attempt was already terminal (a repeated write),
+	// or its run is not indexed. Either way it is not counted again.
+	if n == 1 {
+		a.Metrics.taskAttempt(ctx, u)
+	}
 	return nil
 }
 

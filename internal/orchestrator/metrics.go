@@ -30,14 +30,17 @@ type Metrics struct {
 	llmCost      metric.Int64Counter
 }
 
-// knownErrorTypes are the error types ajs itself assigns. Any other type
+// knownErrorTypes are the error types ajs itself assigns: the
+// orchestrator's and the Python SDK's (sdk/python/src/ajs: errors.py,
+// worker.py, runtime.py, agent.py). Any other type
 // (a task's own exception class, say) is labelled "other", which keeps the
 // label's values few and keeps user class names out of metrics.
 var knownErrorTypes = map[string]bool{
 	ErrTypeBinding: true, ErrTypeIdempotencyKey: true, ErrTypeInvalidApproval: true, ErrTypeInvalidResult: true,
-	ErrTypeUnsupportedFanOut: true, ErrTypeUnsupportedKind: true, "RateLimited": true, "ProviderError": true,
+	ErrTypeUnsupportedFanOut: true, ErrTypeUnsupportedKind: true, ErrTypeRateLimited: true, "ProviderError": true,
 	"ModelRefusal": true, "AgentConfigError": true, "InvalidModelOutput": true, "InvalidToolArguments": true,
 	"ToolError": true, "ToolTimeout": true, "UnknownTool": true, "InvalidInput": true, "Timeout": true,
+	"InvalidTaskInput": true, "InvalidOutput": true, "OutputTooLarge": true, "AgentTaskError": true,
 }
 
 // errorTypeLabel is the error_type label of an attempt's error type.

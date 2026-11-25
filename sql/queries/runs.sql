@@ -161,7 +161,7 @@ WHERE namespace_id = @namespace_id AND id = @id
   AND @status::text IN ('succeeded', 'failed', 'cancelled')
 RETURNING started_at, finished_at, triggered_by;
 
--- name: UpsertTaskRun :exec
+-- name: UpsertTaskRun :execrows
 -- Records one task attempt. Repeating a write is harmless, and a terminal
 -- attempt status is never replaced. Usage is set, never added to, so a
 -- repeated write cannot count tokens or cost twice.

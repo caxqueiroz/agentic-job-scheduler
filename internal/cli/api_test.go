@@ -185,7 +185,7 @@ func (a *testAPI) finish(ns, status string) {
 		var runErr pgtype.Text
 		if status == "failed" {
 			for i, e := range []string{"rate limited by provider", "timeout after 30s"} {
-				if err := a.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
+				if _, err := a.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
 					NamespaceID: nsID, RunID: id, TaskID: "fetch", Attempt: int32(i + 1), Status: "failed",
 					StartedAt: at, FinishedAt: at, Error: pgtype.Text{String: e, Valid: true},
 				}); err != nil {

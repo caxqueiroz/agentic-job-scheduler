@@ -209,7 +209,7 @@ func (h *harness) failRun(ns, runID string) {
 	now := time.Now()
 	at := pgtype.Timestamptz{Time: now, Valid: true}
 	for i, e := range []string{"rate limited by provider", "timeout after 30s"} {
-		if err := h.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
+		if _, err := h.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
 			NamespaceID: n.ID, RunID: id, TaskID: "fetch", Attempt: int32(i + 1), Status: "failed",
 			StartedAt: at, FinishedAt: at, Error: pgtype.Text{String: e, Valid: true},
 		}); err != nil {
@@ -257,7 +257,7 @@ func (h *harness) approval(ns, runID, taskID, status, decider, comment string) {
 // taskRun records a running attempt of a task row ("fetch" or "fetch[1]").
 func (h *harness) taskRun(ns, runID, taskRowID string, attempt int32) {
 	h.t.Helper()
-	if err := h.q.UpsertTaskRun(context.Background(), db.UpsertTaskRunParams{
+	if _, err := h.q.UpsertTaskRun(context.Background(), db.UpsertTaskRunParams{
 		NamespaceID: h.namespaceID(ns), RunID: uuid.MustParse(runID), TaskID: taskRowID, Attempt: attempt,
 		Status: "running", StartedAt: pgtype.Timestamptz{Time: time.Now(), Valid: true},
 	}); err != nil {

@@ -404,7 +404,7 @@ func (r *runner) failNow(id string, err error) {
 	tr.next, tr.running = 1, 1
 	r.inflight++
 	now := workflow.Now(r.bg)
-	r.indexAttempt(r.bg, id, 1, taskFailed, &now, &now, message(err))
+	r.indexAttempt(r.bg, id, 1, taskFailed, &now, &now, message(err), errorType(err))
 	r.handle(itemResult{taskID: id, index: -1, err: err})
 }
 
@@ -474,7 +474,7 @@ func (r *runner) runItem(gctx workflow.Context, id string, index int, item any) 
 	rowID := taskRowID(id, index)
 	fail := func(err error) {
 		now := workflow.Now(bg)
-		r.indexAttempt(bg, rowID, 1, taskFailed, &now, &now, message(err))
+		r.indexAttempt(bg, rowID, 1, taskFailed, &now, &now, message(err), errorType(err))
 		r.results.Send(bg, itemResult{taskID: id, index: index, err: err})
 	}
 	args, err := r.g.Args(id, r.inputs, item, index >= 0)
@@ -636,10 +636,10 @@ func (r *runner) finish(status, msg string) (RunResult, error) {
 	return res, temporal.NewNonRetryableApplicationError(msg, ErrTypeRunFailed, nil)
 }
 
-func (r *runner) indexAttempt(ctx workflow.Context, rowID string, attempt int, status string, started, finished *time.Time, errMsg string) {
+func (r *runner) indexAttempt(ctx workflow.Context, rowID string, attempt int, status string, started, finished *time.Time, errMsg, errType string) {
 	r.local(ctx, ActivityTaskAttempt, TaskAttemptUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, TaskID: rowID, Attempt: int32(attempt), //nolint:gosec // attempts are small
-		Status: status, StartedAt: started, FinishedAt: finished, Error: errMsg,
+		Status: status, StartedAt: started, FinishedAt: finished, Error: errMsg, ErrorType: errType,
 	})
 }
 
@@ -684,7 +684,7 @@ func (r *runner) indexEnded(ctx workflow.Context, rowID string, attempt int, sta
 }
 
 func (r *runner) indexSkipped(id string) {
-	r.indexAttempt(r.bg, id, 1, taskSkipped, nil, nil, "")
+	r.indexAttempt(r.bg, id, 1, taskSkipped, nil, nil, "", "")
 }
 
 // local runs an index write. The index is not the source of truth, so a
