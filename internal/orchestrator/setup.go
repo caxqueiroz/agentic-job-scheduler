@@ -10,12 +10,15 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/interceptor"
 	temporallog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/worker"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
 
 // ServiceConfig is the orchestrator's runtime configuration, read from the
@@ -74,7 +77,7 @@ func envDuration(key string, def time.Duration) (time.Duration, error) {
 
 // Setup starts the orchestrator for app.Service: a database pool, a
 // Temporal client and a worker running RunJob on the orchestrator's task
-// queue. Temporal may not be ready when the orchestrator starts (the local
+// queue, with telemetry and tracing. Temporal may not be ready when the orchestrator starts (the local
 // stack creates its namespace after the server is up), so the worker is
 // started in the background and retried with backoff instead of failing the
 // process; /healthz is served meanwhile. The returned cleanup waits for that
@@ -84,8 +87,26 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 	if err != nil {
 		return nil, err
 	}
+	tel, err := telemetry.Setup(ctx, "ajs-orchestrator")
+	if err != nil {
+		return nil, err
+	}
+	shutdownTelemetry := func() {
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := tel.Shutdown(shutdownCtx); err != nil {
+			logger.Warn("telemetry shutdown failed", "error", err)
+		}
+	}
+	tr, err := telemetry.NewTemporalTracing(otel.GetTracerProvider())
+	if err != nil {
+		shutdownTelemetry()
+		return nil, err
+	}
+	interceptors := []interceptor.ClientInterceptor{tr}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
+		shutdownTelemetry()
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
 	q := db.New(pool)
@@ -98,7 +119,7 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		tc, w = startWorker(ctx, cfg, acts, logger)
+		tc, w = startWorker(ctx, cfg, acts, logger, interceptors, tel.TracesExported)
 	}()
 	return func() {
 		<-done
@@ -109,6 +130,7 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 			tc.Close()
 		}
 		pool.Close()
+		shutdownTelemetry()
 	}, nil
 }
 
@@ -120,14 +142,16 @@ const (
 
 // startWorker connects to Temporal and starts the worker, retrying until it
 // succeeds or ctx is done (then it returns nils).
-func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger) (client.Client, worker.Worker) {
+func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger,
+	interceptors []interceptor.ClientInterceptor, tracesExported bool,
+) (client.Client, worker.Worker) {
 	wait := startRetryInitial
 	for {
-		tc, w, err := tryStartWorker(ctx, cfg, acts, logger)
+		tc, w, err := tryStartWorker(ctx, cfg, acts, logger, interceptors)
 		if err == nil {
 			logger.Info("orchestrator ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 				"run_timeout", cfg.Activities.DefaultRunTimeout.String(),
-				"task_queue_override", cfg.Activities.TaskQueueOverride)
+				"task_queue_override", cfg.Activities.TaskQueueOverride, "traces_exported", tracesExported)
 			return tc, w
 		}
 		logger.Warn("temporal not ready, retrying", "temporal_address", cfg.TemporalAddress,
@@ -143,11 +167,15 @@ func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logge
 	}
 }
 
-func tryStartWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger) (client.Client, worker.Worker, error) {
+func tryStartWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger,
+	interceptors []interceptor.ClientInterceptor,
+) (client.Client, worker.Worker, error) {
+	// Interceptors on the client also apply to its workers.
 	tc, err := client.DialContext(ctx, client.Options{
-		HostPort:  cfg.TemporalAddress,
-		Namespace: cfg.TemporalNamespace,
-		Logger:    temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+		HostPort:     cfg.TemporalAddress,
+		Namespace:    cfg.TemporalNamespace,
+		Logger:       temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+		Interceptors: interceptors,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to temporal: %w", err)

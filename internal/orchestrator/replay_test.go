@@ -5,10 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.temporal.io/sdk/interceptor"
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
 
 // replayShapes are the histories that must exist: each graph shape the
@@ -46,13 +49,24 @@ func TestReplayRecordedHistories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The tracing interceptor the orchestrator runs with must not change
+	// what RunJob does, including for histories recorded without it.
+	tr, err := telemetry.NewTemporalTracing(sdktrace.NewTracerProvider())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range append(files, older...) {
 		rel, err := filepath.Rel(historiesDir, f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Run(rel, func(t *testing.T) {
-			r := worker.NewWorkflowReplayer()
+			r, err := worker.NewWorkflowReplayerWithOptions(worker.WorkflowReplayerOptions{
+				Interceptors: []interceptor.WorkerInterceptor{tr},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			r.RegisterWorkflowWithOptions(RunJob, workflow.RegisterOptions{Name: runs.WorkflowName})
 			r.RegisterWorkflowWithOptions(SummarizeFailure, workflow.RegisterOptions{Name: runs.SummarizeWorkflowName})
 			if err := r.ReplayWorkflowHistoryFromJSONFile(quietLogger(), f); err != nil {
