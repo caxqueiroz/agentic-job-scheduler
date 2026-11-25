@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -142,7 +143,7 @@ func TestRejectedDeployKeepsSchedule(t *testing.T) {
 		s.Msg.GetSchedule().GetSyncPending() {
 		t.Fatalf("schedule after refused deploys: %v, %v", s, err)
 	}
-	if mem.schedules[id] != before {
+	if !reflect.DeepEqual(mem.schedules[id], before) {
 		t.Fatalf("temporal changed: %+v, was %+v", mem.schedules[id], before)
 	}
 }
