@@ -11,7 +11,10 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/trace"
 	"go.temporal.io/sdk/client"
+	"go.temporal.io/sdk/interceptor"
 	temporallog "go.temporal.io/sdk/log"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
@@ -87,6 +90,22 @@ func envOr(key, def string) string {
 	return def
 }
 
+// temporalClientOptions are the API's Temporal client options. The tracing
+// interceptor carries an RPC's trace into the workflows it starts (runs,
+// retries, failure summaries).
+func temporalClientOptions(cfg Config, logger *slog.Logger, tp trace.TracerProvider) (client.Options, error) {
+	tr, err := telemetry.NewTemporalTracing(tp)
+	if err != nil {
+		return client.Options{}, err
+	}
+	return client.Options{
+		HostPort:     cfg.TemporalAddress,
+		Namespace:    cfg.TemporalNamespace,
+		Logger:       temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+		Interceptors: []interceptor.ClientInterceptor{tr},
+	}, nil
+}
+
 // Setup builds the API from the environment for app.Service: telemetry,
 // migrations (opt-in), the database pool, the Temporal client, the
 // services, the run reconciler and the metrics listener.
@@ -110,11 +129,12 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 	if err != nil {
 		return nil, fmt.Errorf("open database pool: %w", err)
 	}
-	tc, err := client.NewLazyClient(client.Options{
-		HostPort:  cfg.TemporalAddress,
-		Namespace: cfg.TemporalNamespace,
-		Logger:    temporallog.NewStructuredLogger(logger.With("component", "temporal")),
-	})
+	copts, err := temporalClientOptions(cfg, logger, otel.GetTracerProvider())
+	if err != nil {
+		pool.Close()
+		return nil, err
+	}
+	tc, err := client.NewLazyClient(copts)
 	if err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("create temporal client: %w", err)
