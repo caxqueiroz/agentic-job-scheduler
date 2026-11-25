@@ -39,6 +39,7 @@ from temporalio.client import Client as TemporalClient
 from temporalio.exceptions import ApplicationError
 from temporalio.worker import Worker
 
+from ajs import telemetry
 from ajs.errors import AgentConfigError, SafeError
 from ajs.llm import LLMConfig, LLMRequest, Message, StubProvider
 
@@ -171,9 +172,11 @@ async def serve(stop: asyncio.Event, logger: logging.Logger) -> int:
     config = LLMConfig.from_env()
     model = model_from_env(config)
     queue = os.environ.get("AJS_EXPLAIN_TASK_QUEUE") or DEFAULT_TASK_QUEUE
+    tracing = telemetry.setup_tracing("ajs-explainer")
     client = await TemporalClient.connect(
         os.environ.get("TEMPORAL_ADDRESS") or "localhost:7233",
         namespace=os.environ.get("TEMPORAL_NAMESPACE") or "default",
+        interceptors=tracing.interceptors if tracing else (),
     )
     with ThreadPoolExecutor(max_workers=4) as pool:
         worker = Worker(
@@ -188,6 +191,8 @@ async def serve(stop: asyncio.Event, logger: logging.Logger) -> int:
                 extra={"fields": {"task_queue": queue, "provider": config.provider.name}},
             )
             await stop.wait()
+    if tracing is not None:
+        await asyncio.to_thread(tracing.shutdown)
     return 0
 
 

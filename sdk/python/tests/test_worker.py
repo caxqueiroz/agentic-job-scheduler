@@ -347,8 +347,9 @@ def test_queue_groups_merge_jobs_on_one_queue() -> None:
         ),
         (
             {"AJS_API_URL": "http://api", "TEMPORAL_ADDRESS": "t:7233"},
-            {"temporal_address": "t:7233"},
+            {"temporal_address": "t:7233", "metrics_port": None},
         ),
+        ({"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "9092"}, {"metrics_port": 9092}),
     ],
 )
 def test_config_from_env(env: dict[str, str], want: dict[str, Any]) -> None:
@@ -359,7 +360,12 @@ def test_config_from_env(env: dict[str, str], want: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize(
     "env",
-    [{}, {"AJS_API_URL": "http://api", "AJS_MAX_CONCURRENT_TASKS": "0"}],
+    [
+        {},
+        {"AJS_API_URL": "http://api", "AJS_MAX_CONCURRENT_TASKS": "0"},
+        {"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "x"},
+        {"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "0"},
+    ],
 )
 def test_config_from_env_rejects(env: dict[str, str]) -> None:
     with pytest.raises(ValueError):

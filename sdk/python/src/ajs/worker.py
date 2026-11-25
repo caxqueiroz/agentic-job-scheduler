@@ -43,10 +43,12 @@ from typing import Any
 
 from temporalio import activity
 from temporalio.client import Client as TemporalClient
+from temporalio.client import Interceptor
 from temporalio.exceptions import ApplicationError
+from temporalio.runtime import Runtime
 from temporalio.worker import Worker
 
-from ajs import __version__, agent, runtime
+from ajs import __version__, agent, runtime, telemetry
 from ajs.api import APIError, Client
 from ajs.builder import jobs_in, spec_from_job
 from ajs.cli import import_job_module
@@ -107,6 +109,8 @@ class Config:
     log_flush_timeout: float = 2.0
     log_close_timeout: float = 5.0
     shutdown_timeout: float = 10.0
+    #: Serve Temporal's Prometheus metrics on this port; None: no endpoint.
+    metrics_port: int | None = None
 
     @property
     def modules(self) -> tuple[str, ...]:
@@ -140,6 +144,7 @@ class Config:
                 e, "AJS_MAX_OUTPUT_BYTES", runtime.DEFAULT_MAX_OUTPUT_BYTES
             ),
             log_flush_timeout=_seconds(e, "AJS_LOG_FLUSH_TIMEOUT", 2.0),
+            metrics_port=_positive_int(e, "AJS_METRICS_PORT", 0) or None,
         )
         if not cfg.task_queue and not cfg.api_url:
             raise ValueError("set AJS_API_URL, or pass --task-queue")
@@ -387,14 +392,24 @@ async def resolve_queues(
 
 
 async def connect_temporal(
-    cfg: Config, stop: asyncio.Event, logger: logging.Logger
+    cfg: Config,
+    stop: asyncio.Event,
+    logger: logging.Logger,
+    *,
+    interceptors: Sequence[Interceptor] = (),
+    runtime: Runtime | None = None,
 ) -> TemporalClient | None:
-    """Connect to Temporal, retrying until it answers. None when stopped first."""
+    """Connect to Temporal, retrying until it answers. None when stopped first.
+
+    Interceptors on the client (tracing) also apply to its workers."""
     backoff = 1.0
     while True:
         try:
             return await TemporalClient.connect(
-                cfg.temporal_address, namespace=cfg.temporal_namespace
+                cfg.temporal_address,
+                namespace=cfg.temporal_namespace,
+                interceptors=interceptors,
+                runtime=runtime,
             )
         except Exception as exc:
             logger.warning(
@@ -409,6 +424,7 @@ async def connect_temporal(
 async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int:
     """Run the worker until ``stop`` is set. Returns the exit code."""
     jobs = load_modules(cfg.modules)
+    tracing = telemetry.setup_tracing("ajs-worker")
     api: Client | None = None
     shipper: LogShipper | None = None
     router: TaskLogRouter | None = None
@@ -424,7 +440,13 @@ async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int
         queues = await resolve_queues(jobs, cfg, api, stop, logger)
         if queues is None:
             return 0
-        client = await connect_temporal(cfg, stop, logger)
+        client = await connect_temporal(
+            cfg,
+            stop,
+            logger,
+            interceptors=tracing.interceptors if tracing else (),
+            runtime=telemetry.runtime_with_metrics(cfg.metrics_port),
+        )
         if client is None:
             return 0
         groups = queue_groups(jobs, queues)
@@ -456,6 +478,8 @@ async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int
                         "activities": sum(len(f) for f in groups.values()),
                         "temporal_address": cfg.temporal_address,
                         "logs_to_api": shipper is not None,
+                        "traces_exported": tracing is not None,
+                        "metrics_port": cfg.metrics_port,
                     }
                 },
             )
@@ -463,6 +487,8 @@ async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int
             logger.info("stopping: waiting for running tasks")
         return 0
     finally:
+        if tracing is not None:
+            await asyncio.to_thread(tracing.shutdown)
         if router is not None:
             logging.getLogger().removeHandler(router)
         if shipper is not None:
