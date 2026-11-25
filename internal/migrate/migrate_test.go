@@ -170,6 +170,34 @@ func TestConstraints(t *testing.T) {
 			wantCode: "23503",
 		},
 		{
+			name: "schedule with cron and a business day",
+			sql: `INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, business_day_n, business_day_at)
+			      VALUES ($1, $2, $3, 's1', '0 5 * * *', 'UTC', 'skip', 1, '10:00')`,
+			args:     []any{f.ns[0], f.job[0], f.version[0]},
+			wantCode: "23514",
+		},
+		{
+			name: "schedule with neither cron nor business day",
+			sql: `INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap)
+			      VALUES ($1, $2, $3, 's2', '', 'UTC', 'skip')`,
+			args:     []any{f.ns[0], f.job[0], f.version[0]},
+			wantCode: "23514",
+		},
+		{
+			name: "schedule with business day at 24:00",
+			sql: `INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, business_day_n, business_day_at)
+			      VALUES ($1, $2, $3, 's3', '', 'UTC', 'skip', 1, '24:00')`,
+			args:     []any{f.ns[0], f.job[0], f.version[0]},
+			wantCode: "23514",
+		},
+		{
+			name: "schedule with a calendar of another namespace",
+			sql: `INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, calendar_id)
+			      VALUES ($1, $2, $3, 's4', '0 5 * * *', 'UTC', 'skip', $4)`,
+			args:     []any{f.ns[0], f.job[0], f.version[0], calB},
+			wantCode: "23503",
+		},
+		{
 			name: "job version with a job of another namespace",
 			sql: `INSERT INTO job_versions (namespace_id, job_id, version, spec, code_ref, spec_digest)
 			      VALUES ($1, $2, 2, '{}', 'image:2', $3)`,

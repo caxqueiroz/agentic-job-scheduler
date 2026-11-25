@@ -17,9 +17,13 @@ type Querier interface {
 	// attempt and seq) are left as they are, so a retried append is harmless.
 	// @lines is a JSON array of {seq, logged_at, level, message}.
 	AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) (int64, error)
+	// A calendar's weekend days or holidays changed: every current schedule
+	// naming it must be applied again.
+	BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
+	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
 	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
 	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
@@ -34,6 +38,7 @@ type Querier interface {
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
+	GetCalendarByID(ctx context.Context, arg GetCalendarByIDParams) (Calendar, error)
 	GetCalendarByName(ctx context.Context, arg GetCalendarByNameParams) (Calendar, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
@@ -72,6 +77,9 @@ type Querier interface {
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
 	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
 	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
+	// Jobs whose current schedule names the calendar, by name; one more than
+	// the 10 an error message lists, to tell whether there are more.
+	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
 	// The last @row_limit lines of one task attempt (a fan-out item when
@@ -94,7 +102,10 @@ type Querier interface {
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
 	// Locks a calendar row for the rest of the transaction, so changes to its
-	// holidays never interleave and a concurrent delete is seen.
+	// holidays never interleave and a concurrent delete is seen. NO KEY UPDATE
+	// is enough (the key never changes) and, unlike UPDATE, doesn't block the
+	// KEY SHARE lock a deploy's foreign key check takes, so deploys naming the
+	// calendar don't wait for a holiday update to finish.
 	LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error)
 	// Serialises concurrent deploys of one job inside a transaction.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
@@ -130,7 +141,8 @@ type Querier interface {
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
-	// Deploy of a version without a schedule.
+	// Deploy of a version without a schedule. The tombstone names no calendar,
+	// so it never keeps one from being deleted.
 	TombstoneSchedule(ctx context.Context, arg TombstoneScheduleParams) (int64, error)
 	TouchJobWebhook(ctx context.Context, arg TouchJobWebhookParams) error
 	// Records use at most once a minute per token.

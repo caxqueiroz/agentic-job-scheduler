@@ -53,6 +53,31 @@ func (q *Queries) DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteC
 	return err
 }
 
+const getCalendarByID = `-- name: GetCalendarByID :one
+SELECT id, namespace_id, name, weekend_days, holidays_through, created_at, updated_at FROM calendars
+WHERE namespace_id = $1 AND id = $2
+`
+
+type GetCalendarByIDParams struct {
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) GetCalendarByID(ctx context.Context, arg GetCalendarByIDParams) (Calendar, error) {
+	row := q.db.QueryRow(ctx, getCalendarByID, arg.NamespaceID, arg.ID)
+	var i Calendar
+	err := row.Scan(
+		&i.ID,
+		&i.NamespaceID,
+		&i.Name,
+		&i.WeekendDays,
+		&i.HolidaysThrough,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getCalendarByName = `-- name: GetCalendarByName :one
 SELECT id, namespace_id, name, weekend_days, holidays_through, created_at, updated_at FROM calendars
 WHERE namespace_id = $1 AND name = $2
@@ -215,7 +240,7 @@ func (q *Queries) ListCalendars(ctx context.Context, arg ListCalendarsParams) ([
 const lockCalendar = `-- name: LockCalendar :one
 SELECT id, namespace_id, name, weekend_days, holidays_through, created_at, updated_at FROM calendars
 WHERE namespace_id = $1 AND id = $2
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 type LockCalendarParams struct {
@@ -224,7 +249,10 @@ type LockCalendarParams struct {
 }
 
 // Locks a calendar row for the rest of the transaction, so changes to its
-// holidays never interleave and a concurrent delete is seen.
+// holidays never interleave and a concurrent delete is seen. NO KEY UPDATE
+// is enough (the key never changes) and, unlike UPDATE, doesn't block the
+// KEY SHARE lock a deploy's foreign key check takes, so deploys naming the
+// calendar don't wait for a holiday update to finish.
 func (q *Queries) LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error) {
 	row := q.db.QueryRow(ctx, lockCalendar, arg.NamespaceID, arg.ID)
 	var i Calendar

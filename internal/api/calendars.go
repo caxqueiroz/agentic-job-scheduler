@@ -27,7 +27,10 @@ import (
 var calendarNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // pgUniqueViolation is Postgres' unique_violation error code.
-const pgUniqueViolation = "23505"
+const (
+	pgUniqueViolation     = "23505"
+	pgForeignKeyViolation = "23503"
+)
 
 // CalendarServer implements ajs.v1.CalendarService.
 type CalendarServer struct{ *handlers }
@@ -208,14 +211,25 @@ func (s *CalendarServer) UpdateCalendar(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, err
 	}
-	c, err = s.q.UpdateCalendarWeekend(ctx, db.UpdateCalendarWeekendParams{NamespaceID: p.NamespaceID, ID: c.ID, WeekendDays: days})
+	var bumped []uuid.UUID
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		var err error
+		if c, err = q.UpdateCalendarWeekend(ctx, db.UpdateCalendarWeekendParams{NamespaceID: p.NamespaceID, ID: c.ID, WeekendDays: days}); err != nil {
+			return err
+		}
+		bumped, err = q.BumpCalendarSchedules(ctx, db.BumpCalendarSchedulesParams{NamespaceID: p.NamespaceID, CalendarID: &c.ID})
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFound("calendar")
 	}
 	if err != nil {
 		return nil, s.internalError(ctx, "update calendar failed", err)
 	}
-	s.logger.InfoContext(ctx, "calendar updated", "namespace_id", p.NamespaceID.String(), "calendar", c.Name)
+	s.syncSchedules(ctx, p.NamespaceID, bumped)
+	s.logger.InfoContext(ctx, "calendar updated", "namespace_id", p.NamespaceID.String(), "calendar", c.Name,
+		"schedules", len(bumped))
 	return connect.NewResponse(&ajsv1.UpdateCalendarResponse{Calendar: calendarToProto(c, nil)}), nil
 }
 
@@ -311,6 +325,7 @@ func (s *CalendarServer) SetHolidays(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, err
 	}
+	var bumped []uuid.UUID
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		if _, err := q.LockCalendar(ctx, db.LockCalendarParams{NamespaceID: p.NamespaceID, ID: cal.ID}); err != nil {
@@ -334,6 +349,9 @@ func (s *CalendarServer) SetHolidays(ctx context.Context, req *connect.Request[a
 		if err != nil {
 			return fmt.Errorf("set holidays_through: %w", err)
 		}
+		if bumped, err = q.BumpCalendarSchedules(ctx, db.BumpCalendarSchedulesParams{NamespaceID: p.NamespaceID, CalendarID: &cal.ID}); err != nil {
+			return fmt.Errorf("bump schedules: %w", err)
+		}
 		return nil
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -346,13 +364,14 @@ func (s *CalendarServer) SetHolidays(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, err
 	}
+	s.syncSchedules(ctx, p.NamespaceID, bumped)
 	s.logger.InfoContext(ctx, "calendar holidays set", "namespace_id", p.NamespaceID.String(), "calendar", cal.Name,
-		"from", ch.from.String(), "to", ch.to.String(), "holidays", len(ch.holidays))
+		"from", ch.from.String(), "to", ch.to.String(), "holidays", len(ch.holidays), "schedules", len(bumped))
 	return connect.NewResponse(&ajsv1.SetHolidaysResponse{Calendar: calendarToProto(cal, hs)}), nil
 }
 
-// DeleteCalendar deletes a calendar and its holidays. (Business-day
-// schedules, which come next, will refuse to delete a calendar they name.)
+// DeleteCalendar deletes a calendar and its holidays. A calendar a job's
+// current schedule names is failed_precondition.
 func (s *CalendarServer) DeleteCalendar(ctx context.Context, req *connect.Request[ajsv1.DeleteCalendarRequest]) (*connect.Response[ajsv1.DeleteCalendarResponse], error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -362,7 +381,19 @@ func (s *CalendarServer) DeleteCalendar(ctx context.Context, req *connect.Reques
 	if err != nil {
 		return nil, err
 	}
+	if err := s.calendarNotInUse(ctx, p.NamespaceID, c); err != nil {
+		return nil, err
+	}
 	n, err := s.q.DeleteCalendar(ctx, db.DeleteCalendarParams{NamespaceID: p.NamespaceID, ID: c.ID})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgForeignKeyViolation {
+		// A deploy naming the calendar landed after the check.
+		if err := s.calendarNotInUse(ctx, p.NamespaceID, c); err != nil {
+			return nil, err
+		}
+		// ...and has moved on again since.
+		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("calendar %s changed while it was being deleted; try again", c.Name))
+	}
 	if err != nil {
 		return nil, s.internalError(ctx, "delete calendar failed", err)
 	}
@@ -371,4 +402,35 @@ func (s *CalendarServer) DeleteCalendar(ctx context.Context, req *connect.Reques
 	}
 	s.logger.InfoContext(ctx, "calendar deleted", "namespace_id", p.NamespaceID.String(), "calendar", c.Name)
 	return connect.NewResponse(&ajsv1.DeleteCalendarResponse{}), nil
+}
+
+// calendarNotInUse is failed_precondition, naming the jobs, while any job's
+// current schedule names c; nil otherwise.
+func (h *handlers) calendarNotInUse(ctx context.Context, nsID uuid.UUID, c db.Calendar) error {
+	names, err := h.q.ListJobNamesUsingCalendar(ctx, db.ListJobNamesUsingCalendarParams{NamespaceID: nsID, CalendarID: &c.ID})
+	if err != nil {
+		return h.internalError(ctx, "list jobs using calendar failed", err)
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	const shown = 10
+	list := strings.Join(names[:min(len(names), shown)], ", ")
+	if len(names) > shown {
+		total, err := h.q.CountJobsUsingCalendar(ctx, db.CountJobsUsingCalendarParams{NamespaceID: nsID, CalendarID: &c.ID})
+		if err != nil {
+			return h.internalError(ctx, "count jobs using calendar failed", err)
+		}
+		list += fmt.Sprintf(" and %d more", total-shown)
+	}
+	return connect.NewError(connect.CodeFailedPrecondition,
+		fmt.Errorf("calendar %s is used by the schedules of jobs: %s; change their schedules first", c.Name, list))
+}
+
+// syncSchedules applies the given jobs' schedule rows after a calendar
+// change; failures are left to the reconciler.
+func (h *handlers) syncSchedules(ctx context.Context, nsID uuid.UUID, jobIDs []uuid.UUID) {
+	for _, id := range jobIDs {
+		h.syncSchedule(ctx, nsID, id)
+	}
 }

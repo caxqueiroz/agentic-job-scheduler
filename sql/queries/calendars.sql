@@ -44,7 +44,14 @@ VALUES (@namespace_id, @calendar_id, @date, @name);
 
 -- name: LockCalendar :one
 -- Locks a calendar row for the rest of the transaction, so changes to its
--- holidays never interleave and a concurrent delete is seen.
+-- holidays never interleave and a concurrent delete is seen. NO KEY UPDATE
+-- is enough (the key never changes) and, unlike UPDATE, doesn't block the
+-- KEY SHARE lock a deploy's foreign key check takes, so deploys naming the
+-- calendar don't wait for a holiday update to finish.
 SELECT * FROM calendars
 WHERE namespace_id = @namespace_id AND id = @id
-FOR UPDATE;
+FOR NO KEY UPDATE;
+
+-- name: GetCalendarByID :one
+SELECT * FROM calendars
+WHERE namespace_id = @namespace_id AND id = @id;

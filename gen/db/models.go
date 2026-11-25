@@ -83,6 +83,10 @@ type JobSchedule struct {
 	TombstoneCheckedAt pgtype.Timestamptz
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	CalendarID         *uuid.UUID
+	BusinessDayN       pgtype.Int2
+	BusinessDayAt      pgtype.Text
+	HorizonUntil       pgtype.Timestamptz
 }
 
 type JobVersion struct {

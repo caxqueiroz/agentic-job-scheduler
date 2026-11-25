@@ -45,7 +45,7 @@ A calendar change bumps the generation of the rows that name it. The reconciler 
 - **Next run times come from Temporal** (`ScheduleDescription.Info.NextActionTimes`), not from our own cron evaluator. The repo has a cron validator only. Temporal's day-of-month/day-of-week semantics would have to be copied exactly, and reading them back shows what will actually fire, `Skip` included. Cost: `GetSchedule` makes one Temporal call. If it fails, the response sets `next_run_times_unavailable` and the rest still answers.
 - **The spec's `Times(rule, tz, cal, from, to)` becomes `(*Calendar).NthBusinessDays(n, from, to) []Date`**, returning civil dates. Temporal entries need local wall-clock fields, not instants, and cron + calendar uses `Skip`, so no instants are needed.
 - **`job_schedules.calendar_id`** with a composite FK `ON DELETE RESTRICT` is the delete guard. A tombstone clears it, so a job redeployed without a schedule no longer blocks a delete.
-- **`LockCalendar` becomes `FOR NO KEY UPDATE`.** `FOR UPDATE` conflicts with the `KEY SHARE` lock a deploy's FK check takes. That would deadlock a deploy (holding its `job_schedules` row, waiting on the calendar) against `SetHolidays` (holding the calendar, bumping that `job_schedules` row).
+- **`LockCalendar` becomes `FOR NO KEY UPDATE`.** The calendar's key never changes, and `FOR UPDATE` would block the `KEY SHARE` lock a deploy's FK check takes, making deploys wait for holiday updates. (The plan first said `FOR UPDATE` would deadlock; Task 4 showed it doesn't.)
 - **Python field names:** `Schedule.business_day(...)` is a classmethod, so the dataclass field is `rule: BusinessDay | None`. A field named `business_day` would shadow the classmethod.
 
 ## Review Focus

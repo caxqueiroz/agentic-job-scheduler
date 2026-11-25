@@ -1,22 +1,28 @@
 -- name: PutScheduleWanted :one
 -- Deploy of a version with a schedule: the new wanted state. Pause state
 -- is kept; a tombstone comes back to life.
-INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap)
-VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap)
+INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
+    calendar_id, business_day_n, business_day_at)
+VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap,
+    sqlc.narg(calendar_id)::uuid, sqlc.narg(business_day_n)::smallint, sqlc.narg(business_day_at)::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
     timezone = EXCLUDED.timezone,
     overlap = EXCLUDED.overlap,
+    calendar_id = EXCLUDED.calendar_id,
+    business_day_n = EXCLUDED.business_day_n,
+    business_day_at = EXCLUDED.business_day_at,
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()
 RETURNING *;
 
 -- name: TombstoneSchedule :execrows
--- Deploy of a version without a schedule.
+-- Deploy of a version without a schedule. The tombstone names no calendar,
+-- so it never keeps one from being deleted.
 UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now(),
-    tombstone_checked_at = NULL
+    tombstone_checked_at = NULL, calendar_id = NULL
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND NOT deleted;
 
 -- name: SetSchedulePaused :one
@@ -70,3 +76,23 @@ LIMIT @row_limit;
 -- Leaves updated_at alone: the check window counts from the delete.
 UPDATE job_schedules SET tombstone_checked_at = now()
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND deleted;
+
+-- name: BumpCalendarSchedules :many
+-- A calendar's weekend days or holidays changed: every current schedule
+-- naming it must be applied again.
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id AND NOT deleted
+RETURNING job_id;
+
+-- name: ListJobNamesUsingCalendar :many
+-- Jobs whose current schedule names the calendar, by name; one more than
+-- the 10 an error message lists, to tell whether there are more.
+SELECT j.name FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = @namespace_id AND s.calendar_id = @calendar_id AND NOT s.deleted
+ORDER BY j.name
+LIMIT 11;
+
+-- name: CountJobsUsingCalendar :one
+SELECT count(*) FROM job_schedules
+WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id AND NOT deleted;

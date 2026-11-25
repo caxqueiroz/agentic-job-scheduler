@@ -92,6 +92,16 @@ func New(weekend []time.Weekday, holidays []Holiday) (*Calendar, error) {
 	return c, nil
 }
 
+// ISOWeekdays maps ISO weekday numbers (1 = Monday ... 7 = Sunday), as
+// stored, to time.Weekday.
+func ISOWeekdays(days []int16) []time.Weekday {
+	out := make([]time.Weekday, len(days))
+	for i, d := range days {
+		out[i] = time.Weekday(d % 7)
+	}
+	return out
+}
+
 // IsBusinessDay reports whether d is neither a weekend day nor a holiday.
 func (c *Calendar) IsBusinessDay(d Date) bool {
 	if c.weekend[d.Weekday()] {
