@@ -55,6 +55,18 @@ var (
 		{TaskId: "items", ItemIndex: ptrInt32(2), Attempt: 1, TaskRowId: "items[2]", Line: &ajsv1.LogLine{Seq: 0, Time: at(36 * time.Second), Message: "item two"}},
 		{TaskId: "fetch", Attempt: 2, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(70 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_ERROR, Message: "timeout after 30s"}},
 	}
+	goldenCalendar = &ajsv1.Calendar{
+		Name: "br", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_SATURDAY, ajsv1.Weekday_WEEKDAY_SUNDAY},
+		HolidaysThrough: "2026-12-31", CreatedAt: at(0), UpdatedAt: at(time.Hour),
+		Holidays: []*ajsv1.Holiday{
+			{Date: "2026-01-01", Name: "Synthetic New Year"},
+			{Date: "2026-12-25", Name: "Synthetic Winter Day, observed"},
+		},
+	}
+	goldenCalendarNew = &ajsv1.Calendar{
+		Name: "gulf", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_FRIDAY, ajsv1.Weekday_WEEKDAY_SATURDAY},
+		CreatedAt: at(0), UpdatedAt: at(0),
+	}
 	goldenVersion = &ajsv1.JobVersion{
 		JobName: "digest", Version: 3, CodeRef: "registry.example/jobs:3",
 		SpecDigest: "sha256:0000000000000000000000000000000000000000000000000000000000000000", CreatedAt: at(0),
@@ -119,6 +131,10 @@ func TestGoldenOutput(t *testing.T) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"calendar_show", func(b *bytes.Buffer) { writeCalendar(b, calendarFromProto(goldenCalendar), true) }, calendarFromProto(goldenCalendar)},
+		{"calendar_list", func(b *bytes.Buffer) {
+			writeCalendars(b, calendarsView{Calendars: []calendarView{calendarFromProto(goldenCalendar), calendarFromProto(goldenCalendarNew)}})
+		}, nil},
 		{"approve", func(b *bytes.Buffer) { writeDecision(b, approved) }, approved},
 		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
 		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},

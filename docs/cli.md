@@ -37,6 +37,9 @@ not used in this version.
 | `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
+| `ajs calendar list`, `ajs calendar show NAME [--year YYYY]` | Lists business calendars; shows one with its holidays | read |
+| `ajs calendar create NAME [--weekend sat,sun]`, `set-weekend NAME --weekend D,D`, `delete NAME` | Creates a calendar, changes its weekend days, deletes it | admin |
+| `ajs calendar holidays set NAME --file PATH (--year YYYY \| --from DATE --to DATE) [--through DATE]` | Replaces the holidays of a year or date range | admin |
 
 `ajs deploy` runs the Python SDK as a subprocess; `ajs` never imports job
 code. The subprocess does not get `$AJS_TOKEN`. `--code-ref` defaults to
@@ -86,6 +89,34 @@ attempt, failed ones included: `input_tokens`, `output_tokens`, `cost_pusd`
 (pico-USD, exact), `cost_usd` and `cost_complete` (false when a model had no
 price). The text output prints the total on a `Usage:` line and marks
 reused tasks.
+
+### Calendars
+
+A business calendar is weekend days plus the holidays your team enters
+(see [Calendars](api.md#calendars)). The yearly update is one command:
+
+```bash
+ajs calendar create br                       # weekend: Sat, Sun
+ajs calendar holidays set br --file 2027.csv --year 2027
+ajs calendar show br --year 2027
+```
+
+`2027.csv` has one `date,name` line per holiday; a header row, a byte order
+mark and Windows line ends (as spreadsheets export) are fine, and names with
+commas are quoted:
+
+```csv
+date,name
+2027-01-01,Synthetic New Year
+2027-12-24,"Synthetic Winter Day, observed"
+```
+
+A file ending in `.json` is read as `[{"date": "2027-01-01", "name": "..."}]`
+instead. `holidays set` replaces only the holidays inside the year (or
+`--from`..`--to`), so running it again with the same file changes nothing,
+and marks the list complete through the end of the range unless `--through`
+says otherwise. A bad line is reported by its number before anything is
+sent.
 
 ## Output and exit codes
 

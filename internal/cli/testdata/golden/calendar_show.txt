@@ -1,0 +1,6 @@
+calendar br
+  weekend: Sat, Sun
+  holidays entered through 2026-12-31
+
+  2026-01-01  Thu  Synthetic New Year
+  2026-12-25  Fri  Synthetic Winter Day, observed
