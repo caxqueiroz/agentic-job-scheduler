@@ -153,7 +153,7 @@ ajs worker my_jobs.daily
 | `AJS_LOG_FLUSH_TIMEOUT` | `2s` | How long a finished task waits for its logs to be sent |
 | `LOG_LEVEL` | `info` | Level of the worker's own logs and of task logs |
 | `AJS_METRICS_PORT` | unset | Serve Temporal's Prometheus metrics (`temporal_*`) at `/metrics` on this port, on every interface (they name task queues and task functions: on a shared host, firewall the port) |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP; needs `pip install 'ajs[otel]'` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) | unset | Export traces over OTLP; needs `pip install 'ajs[otel]'` |
 
 **Traces.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set (and the `otel` extra
 installed), each task's span joins the run's trace, and spans your task
