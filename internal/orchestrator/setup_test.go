@@ -1,9 +1,11 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -83,9 +85,13 @@ func TestSetupRunsJobs(t *testing.T) {
 	t.Setenv("AJS_TASK_QUEUE_OVERRIDE", "")
 	t.Setenv("AJS_RUN_TIMEOUT", "")
 	t.Setenv("AJS_TASK_START_TO_CLOSE", "")
+	// No OTLP endpoint: spans stay in the process.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cleanup, err := Setup(ctx, server.NewMux(), slog.New(slog.DiscardHandler))
+	var logs lockedBuffer
+	cleanup, err := Setup(ctx, server.NewMux(), slog.New(slog.NewTextHandler(&logs, nil)))
 	if err != nil {
 		t.Fatalf("Setup: %v", err)
 	}
@@ -106,6 +112,27 @@ func TestSetupRunsJobs(t *testing.T) {
 	if r := p.run(t, runID); r.Status != runs.StatusSucceeded {
 		t.Fatalf("run status %s", r.Status)
 	}
+	if out := logs.String(); !strings.Contains(out, `msg="orchestrator ready"`) || !strings.Contains(out, "traces_exported=false") {
+		t.Fatalf("ready log does not say traces stay local:\n%s", out)
+	}
+}
+
+// lockedBuffer is a bytes.Buffer safe for the worker goroutine and the test.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // Temporal may start after the orchestrator. Setup must not fail (the
