@@ -24,6 +24,9 @@ services:
   mcp:
     ports: !override
       - "127.0.0.1::8082"
+  python-worker:
+    ports: !override
+      - "127.0.0.1::9092"
   flaky-tool:
     ports: !override
       - "127.0.0.1::8099"

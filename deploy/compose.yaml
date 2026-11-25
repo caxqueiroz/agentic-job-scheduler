@@ -149,6 +149,9 @@ services:
       AJS_LLM_PROVIDER: stub
       AJS_LLM_PRICES_FILE: /app/examples/prices.json
       AJS_TOOLS_FILE: /app/examples/tools.json
+      AJS_METRICS_PORT: "9092"
+    ports:
+      - "127.0.0.1:9092:9092"
     depends_on:
       temporal:
         condition: service_started

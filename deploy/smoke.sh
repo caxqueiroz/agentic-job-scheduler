@@ -109,6 +109,7 @@ e2e_jobs() {
     return 1
   fi
   echo "ok python-worker started"
+  wait_for python-worker 9092 /metrics || return 1
 
   spec_dir="$(mktemp -d)"
   for job in e2e_ok e2e_fail; do

@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY sdk/python/pyproject.toml sdk/python/README.md ./
 COPY sdk/python/src ./src
-RUN pip install --no-cache-dir . && useradd --create-home --uid 10001 worker
+RUN pip install --no-cache-dir '.[otel]' && useradd --create-home --uid 10001 worker
 COPY sdk/python/examples ./examples
 COPY examples ./examples
 USER worker

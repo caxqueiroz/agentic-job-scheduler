@@ -152,6 +152,17 @@ ajs worker my_jobs.daily
 | `AJS_MAX_OUTPUT_BYTES` | `262144` | Largest task output (JSON bytes) |
 | `AJS_LOG_FLUSH_TIMEOUT` | `2s` | How long a finished task waits for its logs to be sent |
 | `LOG_LEVEL` | `info` | Level of the worker's own logs and of task logs |
+| `AJS_METRICS_PORT` | unset | Serve Temporal's Prometheus metrics (`temporal_*`) at `/metrics` on this port |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP; needs `pip install 'ajs[otel]'` |
+
+**Traces.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set (and the `otel` extra
+installed), each task's span joins the run's trace, and spans your task
+opens with the OpenTelemetry API nest under it. Exported spans carry only
+an error's type, never its message or stack trace: task errors may hold
+secrets. Without the endpoint nothing is exported, and without the extra the
+worker runs as before (it refuses to start only if the endpoint is set and
+the extra is missing). Per-task counts, tokens and cost are counted by the
+orchestrator, not the worker.
 
 ## Agent tasks
 
