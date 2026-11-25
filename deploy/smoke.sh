@@ -50,6 +50,7 @@ check() {
   wait_for ui 80 /
 
   wait_for api 9090 /metrics
+  wait_for orchestrator 9091 /metrics
 
   # Every API call needs a token: without one the API answers 401.
   local check status token

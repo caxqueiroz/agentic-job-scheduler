@@ -3,7 +3,10 @@ package orchestrator
 import (
 	"bytes"
 	"context"
+	"io"
 	"log/slog"
+	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -29,7 +32,7 @@ func TestServiceConfigFromEnv(t *testing.T) {
 			env:  map[string]string{"DATABASE_URL": "postgres://x"},
 			want: ServiceConfig{
 				DatabaseURL: "postgres://x", TemporalAddress: "localhost:7233", TemporalNamespace: "default",
-				TaskQueue: runs.DefaultTaskQueue, Activities: Config{DefaultStartToClose: 10 * time.Minute},
+				TaskQueue: runs.DefaultTaskQueue, MetricsPort: "9091", Activities: Config{DefaultStartToClose: 10 * time.Minute},
 			},
 		},
 		{
@@ -37,10 +40,10 @@ func TestServiceConfigFromEnv(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL": "postgres://x", "TEMPORAL_ADDRESS": "t:7233", "TEMPORAL_NAMESPACE": "ns",
 				"TEMPORAL_TASK_QUEUE": "q", "AJS_TASK_QUEUE_OVERRIDE": "dev", "AJS_RUN_TIMEOUT": "1h",
-				"AJS_TASK_START_TO_CLOSE": "5m",
+				"AJS_TASK_START_TO_CLOSE": "5m", "METRICS_PORT": "9999",
 			},
 			want: ServiceConfig{
-				DatabaseURL: "postgres://x", TemporalAddress: "t:7233", TemporalNamespace: "ns", TaskQueue: "q",
+				DatabaseURL: "postgres://x", TemporalAddress: "t:7233", TemporalNamespace: "ns", TaskQueue: "q", MetricsPort: "9999",
 				Activities: Config{TaskQueueOverride: "dev", DefaultRunTimeout: time.Hour, DefaultStartToClose: 5 * time.Minute},
 			},
 		},
@@ -49,7 +52,7 @@ func TestServiceConfigFromEnv(t *testing.T) {
 	}
 	keys := []string{
 		"DATABASE_URL", "TEMPORAL_ADDRESS", "TEMPORAL_NAMESPACE", "TEMPORAL_TASK_QUEUE",
-		"AJS_TASK_QUEUE_OVERRIDE", "AJS_RUN_TIMEOUT", "AJS_TASK_START_TO_CLOSE",
+		"AJS_TASK_QUEUE_OVERRIDE", "AJS_RUN_TIMEOUT", "AJS_TASK_START_TO_CLOSE", "METRICS_PORT",
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -88,6 +91,7 @@ func TestSetupRunsJobs(t *testing.T) {
 	// No OTLP endpoint: spans stay in the process.
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
+	t.Setenv("METRICS_PORT", "0")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var logs lockedBuffer
@@ -115,6 +119,40 @@ func TestSetupRunsJobs(t *testing.T) {
 	if out := logs.String(); !strings.Contains(out, `msg="orchestrator ready"`) || !strings.Contains(out, "traces_exported=false") {
 		t.Fatalf("ready log does not say traces stay local:\n%s", out)
 	}
+	body := getMetrics(t, logs.String())
+	if !strings.Contains(body, "temporal_") {
+		t.Fatalf("/metrics lacks Temporal worker metrics; types: %v", metricTypes(body))
+	}
+}
+
+// getMetrics reads /metrics from the address the ready log names.
+func getMetrics(t *testing.T, logs string) string {
+	t.Helper()
+	m := regexp.MustCompile(`metrics_addr=(\S+)`).FindStringSubmatch(logs)
+	if m == nil {
+		t.Fatalf("no metrics_addr logged:\n%s", logs)
+	}
+	resp, err := http.Get("http://" + m[1] + "/metrics") //nolint:noctx // test
+	if err != nil {
+		t.Fatalf("GET /metrics: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /metrics = %d, %v", resp.StatusCode, err)
+	}
+	return string(data)
+}
+
+// metricTypes lists the non-runtime metric families in a /metrics body.
+func metricTypes(body string) []string {
+	var names []string
+	for line := range strings.SplitSeq(body, "\n") {
+		if strings.HasPrefix(line, "# TYPE") && !strings.Contains(line, " go_") && !strings.Contains(line, " process_") {
+			names = append(names, line)
+		}
+	}
+	return names
 }
 
 // lockedBuffer is a bytes.Buffer safe for the worker goroutine and the test.
@@ -141,6 +179,7 @@ func (b *lockedBuffer) String() string {
 func TestSetupWaitsForTemporal(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://ajs@127.0.0.1:1/ajs?sslmode=disable") // never dialled
 	t.Setenv("TEMPORAL_ADDRESS", "127.0.0.1:1")
+	t.Setenv("METRICS_PORT", "0")
 	t.Setenv("AJS_RUN_TIMEOUT", "")
 	t.Setenv("AJS_TASK_START_TO_CLOSE", "")
 	ctx, cancel := context.WithCancel(context.Background())
