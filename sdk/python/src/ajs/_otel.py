@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable, Sequence
 
 from opentelemetry import trace
@@ -17,10 +18,20 @@ from temporalio.contrib.opentelemetry import TracingInterceptor
 # A status description is "<Type>: <message>" when an exception set it.
 _TYPE = re.compile(r"^[A-Za-z_][\w.]*$")
 
+# How long a worker waits at exit for spans to be sent.
+SHUTDOWN_TIMEOUT_S = 3.0
 
-def _kind(description: str | None) -> str:
+
+def _kind(description: str | None, exception_types: Sequence[str]) -> str:
+    """The type at the head of an error description, kept only when the
+    span recorded an exception of that type (so text a job wrote before a
+    colon, such as a user name, is never kept)."""
     head, sep, _ = (description or "").partition(": ")
-    return head if sep and _TYPE.match(head) else "error"
+    if sep and _TYPE.match(head):
+        for t in exception_types:
+            if t == head or t.endswith("." + head):
+                return head
+    return "error"
 
 
 def scrub_span(span: ReadableSpan) -> ReadableSpan:
@@ -28,7 +39,12 @@ def scrub_span(span: ReadableSpan) -> ReadableSpan:
     the error's type."""
     status = span.status
     if status.status_code == StatusCode.ERROR:
-        status = Status(StatusCode.ERROR, _kind(status.description))
+        types = [
+            str((e.attributes or {}).get("exception.type", ""))
+            for e in span.events
+            if e.name == "exception"
+        ]
+        status = Status(StatusCode.ERROR, _kind(status.description, types))
     events = [
         Event(
             "exception",
@@ -71,14 +87,29 @@ class ScrubbingSpanExporter(SpanExporter):
         return self._inner.force_flush(timeout_millis)
 
 
+def bounded(fn: Callable[[], object], timeout: float) -> Callable[[], None]:
+    """``fn`` run in a daemon thread, waited for at most ``timeout`` seconds:
+    an unreachable collector must not hold up a worker's shutdown."""
+
+    def run() -> None:
+        t = threading.Thread(target=fn, name="ajs-otel-shutdown", daemon=True)
+        t.start()
+        t.join(timeout)
+
+    return run
+
+
 def install(
     service: str, exporter: SpanExporter | None
 ) -> tuple[list[Interceptor], Callable[[], None]]:
     """Set the global tracer provider; return the Temporal interceptors."""
-    provider = TracerProvider(resource=Resource.create({SERVICE_NAME: service}))
+    # No atexit hook: it would wait for the exporter's own (10 s) timeout.
+    provider = TracerProvider(
+        resource=Resource.create({SERVICE_NAME: service}), shutdown_on_exit=False
+    )
     provider.add_span_processor(
         BatchSpanProcessor(ScrubbingSpanExporter(exporter or OTLPSpanExporter()))
     )
     trace.set_tracer_provider(provider)
     interceptor = TracingInterceptor(provider.get_tracer("ajs"))
-    return [interceptor], provider.shutdown
+    return [interceptor], bounded(provider.shutdown, SHUTDOWN_TIMEOUT_S)

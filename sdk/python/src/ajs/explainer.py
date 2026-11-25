@@ -173,6 +173,21 @@ async def serve(stop: asyncio.Event, logger: logging.Logger) -> int:
     model = model_from_env(config)
     queue = os.environ.get("AJS_EXPLAIN_TASK_QUEUE") or DEFAULT_TASK_QUEUE
     tracing = telemetry.setup_tracing("ajs-explainer")
+    try:
+        return await _serve(config, model, queue, tracing, stop, logger)
+    finally:
+        if tracing is not None:
+            await asyncio.to_thread(tracing.shutdown)
+
+
+async def _serve(
+    config: LLMConfig,
+    model: str,
+    queue: str,
+    tracing: telemetry.Tracing | None,
+    stop: asyncio.Event,
+    logger: logging.Logger,
+) -> int:
     client = await TemporalClient.connect(
         os.environ.get("TEMPORAL_ADDRESS") or "localhost:7233",
         namespace=os.environ.get("TEMPORAL_NAMESPACE") or "default",
@@ -191,8 +206,6 @@ async def serve(stop: asyncio.Event, logger: logging.Logger) -> int:
                 extra={"fields": {"task_queue": queue, "provider": config.provider.name}},
             )
             await stop.wait()
-    if tracing is not None:
-        await asyncio.to_thread(tracing.shutdown)
     return 0
 
 
@@ -209,7 +222,7 @@ def main() -> int:
 
     try:
         return asyncio.run(run())
-    except SafeError as exc:
+    except (SafeError, ValueError) as exc:
         logger.error("explainer failed to start: %s", exc)
         return 1
 

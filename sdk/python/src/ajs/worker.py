@@ -423,8 +423,22 @@ async def connect_temporal(
 
 async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int:
     """Run the worker until ``stop`` is set. Returns the exit code."""
-    jobs = load_modules(cfg.modules)
+    # Before the job modules load, so spans they open go to the scrubbing
+    # exporter (a module's own tracer provider would not replace it).
     tracing = telemetry.setup_tracing("ajs-worker")
+    try:
+        return await _serve(cfg, stop, logger, tracing)
+    finally:
+        # After task logs were sent: an unreachable collector must not cost
+        # them the container's stop grace period.
+        if tracing is not None:
+            await asyncio.to_thread(tracing.shutdown)
+
+
+async def _serve(
+    cfg: Config, stop: asyncio.Event, logger: logging.Logger, tracing: telemetry.Tracing | None
+) -> int:
+    jobs = load_modules(cfg.modules)
     api: Client | None = None
     shipper: LogShipper | None = None
     router: TaskLogRouter | None = None
@@ -487,8 +501,6 @@ async def serve(cfg: Config, stop: asyncio.Event, logger: logging.Logger) -> int
             logger.info("stopping: waiting for running tasks")
         return 0
     finally:
-        if tracing is not None:
-            await asyncio.to_thread(tracing.shutdown)
         if router is not None:
             logging.getLogger().removeHandler(router)
         if shipper is not None:

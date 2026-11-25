@@ -51,7 +51,8 @@ def _ok_with_event(tracer: Any) -> None:
     ("action", "code", "description", "exception_types"),
     [
         (_raises, StatusCode.ERROR, "ValueError", ["ValueError"]),
-        (_status_with_message, StatusCode.ERROR, "ToolError", []),
+        # No exception of that type was recorded: the head is not kept.
+        (_status_with_message, StatusCode.ERROR, "error", []),
         (_ok_with_event, StatusCode.OK, None, []),
     ],
     ids=["exception", "status message", "ok"],
@@ -81,7 +82,7 @@ def test_no_endpoint_no_tracing() -> None:
 def test_endpoint_without_extra(monkeypatch: pytest.MonkeyPatch) -> None:
     # As if the otel extra were not installed: the module cannot be imported.
     monkeypatch.setitem(sys.modules, "ajs._otel", None)
-    with pytest.raises(RuntimeError, match=r"ajs\[otel\]"):
+    with pytest.raises(ValueError, match=r"ajs\[otel\]"):
         telemetry.setup_tracing(
             "ajs-worker", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}
         )
@@ -89,3 +90,41 @@ def test_endpoint_without_extra(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_runtime_without_port() -> None:
     assert telemetry.runtime_with_metrics(None) is None
+
+
+@pytest.mark.parametrize(
+    ("description", "exception_type", "want"),
+    [
+        ("ValueError: password=synthetic", "ValueError", "ValueError"),
+        ("ApplicationError: x", "temporalio.exceptions.ApplicationError", "ApplicationError"),
+        ("password: x", None, "error"),
+        ("hunter2: wrong password", None, "error"),
+        ("AKIAIOSFODNN7EXAMPLE: denied", None, "error"),
+        ("jane.doe: denied", "ValueError", "error"),
+        ("no colon here", None, "error"),
+    ],
+)
+def test_status_keeps_only_a_recorded_type(
+    description: str, exception_type: str | None, want: str
+) -> None:
+    def action(tracer: Any) -> None:
+        with tracer.start_as_current_span("job.step") as span:
+            if exception_type:
+                span.add_event("exception", {"exception.type": exception_type})
+            span.set_status(Status(StatusCode.ERROR, description))
+
+    span = _exported(action)
+    assert span.status.description == want
+
+
+def test_bounded_returns_within_its_timeout() -> None:
+    import threading
+    import time
+
+    from ajs._otel import bounded
+
+    release = threading.Event()
+    start = time.monotonic()
+    bounded(release.wait, 0.2)()
+    assert time.monotonic() - start < 1.0
+    release.set()

@@ -4,6 +4,7 @@ import io
 import json
 import logging
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable, Sequence
@@ -434,3 +435,16 @@ def test_version_is_semver() -> None:
 def test_configure_logging_level() -> None:
     logger = worker.configure_logging("debug")
     assert logger.level == logging.DEBUG
+
+
+def test_run_without_the_otel_extra_fails_cleanly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # The endpoint is set but the extra is missing: one clear log line, exit 1.
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:1")
+    monkeypatch.setitem(sys.modules, "ajs._otel", None)
+    logger = logging.getLogger("ajs.worker.test")
+    with caplog.at_level(logging.ERROR, logger="ajs.worker.test"):
+        assert worker.run(worker.Config(module="no_such_module", task_queue="q"), logger) == 1
+    (rec,) = [r for r in caplog.records if r.getMessage() == "worker failed to start"]
+    assert "ajs[otel]" in str(getattr(rec, "fields", {}))

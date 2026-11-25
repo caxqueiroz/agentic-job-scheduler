@@ -49,7 +49,9 @@ class TracedRun:
 
 async def _start_env() -> WorkflowEnvironment:
     try:
-        return await WorkflowEnvironment.start_local()
+        # AJS_TEMPORAL_CLI: a local temporal binary, as for the Go tests.
+        path = os.environ.get("AJS_TEMPORAL_CLI")
+        return await WorkflowEnvironment.start_local(dev_server_existing_path=path)
     except Exception as exc:  # no dev server binary and no download
         if os.environ.get("AJS_REQUIRE_TEMPORAL") == "1":
             raise
