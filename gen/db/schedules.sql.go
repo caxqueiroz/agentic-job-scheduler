@@ -14,19 +14,28 @@ import (
 )
 
 const ackScheduleSync = `-- name: AckScheduleSync :execrows
-UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
-WHERE namespace_id = $2 AND job_id = $3 AND generation = $1
+UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, sync_failed_at = NULL, synced_at = now(),
+    horizon_until = $2::timestamptz
+WHERE namespace_id = $3 AND job_id = $4 AND generation = $1
 `
 
 type AckScheduleSyncParams struct {
-	Generation  int64
-	NamespaceID uuid.UUID
-	JobID       uuid.UUID
+	Generation   int64
+	HorizonUntil pgtype.Timestamptz
+	NamespaceID  uuid.UUID
+	JobID        uuid.UUID
 }
 
 // Marks a generation applied, only if the row still has that generation.
+// horizon_until is the end of the computed run times applied (NULL without
+// a calendar).
 func (q *Queries) AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error) {
-	result, err := q.db.Exec(ctx, ackScheduleSync, arg.Generation, arg.NamespaceID, arg.JobID)
+	result, err := q.db.Exec(ctx, ackScheduleSync,
+		arg.Generation,
+		arg.HorizonUntil,
+		arg.NamespaceID,
+		arg.JobID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -48,6 +57,40 @@ type BumpCalendarSchedulesParams struct {
 // naming it must be applied again.
 func (q *Queries) BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, bumpCalendarSchedules, arg.NamespaceID, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var job_id uuid.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bumpExpiringHorizons = `-- name: BumpExpiringHorizons :many
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = $1 AND calendar_id IS NOT NULL AND NOT deleted
+  AND generation = synced_generation AND horizon_until < $2::timestamptz
+RETURNING job_id
+`
+
+type BumpExpiringHorizonsParams struct {
+	NamespaceID uuid.UUID
+	Before      time.Time
+}
+
+// Synced calendar schedules whose computed run times end before @before
+// are applied again, so the horizon rolls forward without a deploy.
+func (q *Queries) BumpExpiringHorizons(ctx context.Context, arg BumpExpiringHorizonsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bumpExpiringHorizons, arg.NamespaceID, arg.Before)
 	if err != nil {
 		return nil, err
 	}

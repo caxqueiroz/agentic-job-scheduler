@@ -197,4 +197,26 @@ type Wanted struct {
 	Overlap      string
 	Paused       bool
 	Note         string
+
+	// With a calendar and a cron: the weekend days and the holidays in the
+	// horizon on which cron times are skipped (by local date).
+	Weekend   []time.Weekday
+	SkipDates []calendar.Date
+	// With a business-day rule: every run time in the horizon, as local
+	// wall-clock times in Timezone. Cron is then empty.
+	RunAt []LocalTime
 }
+
+// LocalTime is a wall-clock time on a civil date, in a schedule's zone.
+type LocalTime struct {
+	Date         calendar.Date
+	Hour, Minute int
+}
+
+// Horizon is how far ahead, in months, run times are computed for
+// schedules with a calendar; HorizonRenewBefore is how long before it ends
+// the reconciler computes them again.
+const (
+	Horizon            = 13
+	HorizonRenewBefore = 30 * 24 * time.Hour
+)

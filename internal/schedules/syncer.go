@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 )
 
 const maxSyncErrorLength = 2000
@@ -107,11 +110,16 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 		tctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 		defer cancel()
 		outcome := "applied"
+		var horizon pgtype.Timestamptz
 		if row.Deleted {
 			outcome = "deleted"
 			applyErr = s.sched.Delete(tctx, row.TemporalScheduleID)
 		} else {
-			applyErr = s.sched.Apply(tctx, wantedFrom(row))
+			var w Wanted
+			if w, horizon, err = s.wanted(ctx, q, row); err != nil {
+				return err
+			}
+			applyErr = s.sched.Apply(tctx, w)
 		}
 		if applyErr != nil {
 			s.count(ctx, "failed")
@@ -122,7 +130,7 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 			})
 		}
 		if _, err := q.AckScheduleSync(ctx, db.AckScheduleSyncParams{
-			NamespaceID: nsID, JobID: jobID, Generation: row.Generation,
+			NamespaceID: nsID, JobID: jobID, Generation: row.Generation, HorizonUntil: horizon,
 		}); err != nil {
 			return fmt.Errorf("ack schedule sync: %w", err)
 		}
@@ -135,6 +143,77 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 		return applied, fmt.Errorf("sync schedule: %w", err)
 	}
 	return applied, applyErr
+}
+
+// wanted is the full state to apply for row. A schedule with a calendar
+// gets its run times (business-day rule) or its skipped days (cron)
+// computed from the calendar, from today in the schedule's zone through
+// Horizon months ahead; horizon is when they run out (NULL without a
+// calendar). It runs under the row's lock: a calendar change bumps the
+// row's generation, so it waits for this sync and is applied next.
+func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) (w Wanted, horizon pgtype.Timestamptz, err error) {
+	w = wantedFrom(row)
+	if row.CalendarID == nil {
+		return w, horizon, nil
+	}
+	loc, err := time.LoadLocation(row.Timezone)
+	if err != nil {
+		return w, horizon, fmt.Errorf("schedule time zone: %w", err)
+	}
+	cal, err := q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: row.NamespaceID, ID: *row.CalendarID})
+	if err != nil {
+		return w, horizon, fmt.Errorf("get calendar: %w", err)
+	}
+	y, m, d := s.cfg.Now().In(loc).Date()
+	from := calendar.Date{Year: y, Month: m, Day: d}
+	to := from.AddMonths(Horizon)
+	hs, err := q.ListCalendarHolidays(ctx, db.ListCalendarHolidaysParams{
+		NamespaceID: row.NamespaceID, CalendarID: cal.ID, FromDate: pgDate(from), ToDate: pgDate(to),
+	})
+	if err != nil {
+		return w, horizon, fmt.Errorf("list holidays: %w", err)
+	}
+	weekend := calendar.ISOWeekdays(cal.WeekendDays)
+	holidays := make([]calendar.Holiday, len(hs))
+	for i, h := range hs {
+		hy, hm, hd := h.Date.Time.Date()
+		holidays[i] = calendar.Holiday{Date: calendar.Date{Year: hy, Month: hm, Day: hd}, Name: h.Name}
+	}
+	end := to.AddDays(1)
+	horizon = pgtype.Timestamptz{Time: time.Date(end.Year, end.Month, end.Day, 0, 0, 0, 0, loc), Valid: true}
+	if !row.BusinessDayN.Valid {
+		w.Weekend = weekend
+		for _, h := range holidays {
+			w.SkipDates = append(w.SkipDates, h.Date)
+		}
+		return w, horizon, nil
+	}
+	c, err := calendar.New(weekend, holidays)
+	if err != nil {
+		return w, horizon, fmt.Errorf("calendar %s: %w", cal.Name, err)
+	}
+	hour, minute, err := parseAt(row.BusinessDayAt.String)
+	if err != nil {
+		return w, horizon, err
+	}
+	for _, d := range c.NthBusinessDays(int(row.BusinessDayN.Int16), from, to) {
+		w.RunAt = append(w.RunAt, LocalTime{Date: d, Hour: hour, Minute: minute})
+	}
+	return w, horizon, nil
+}
+
+func parseAt(s string) (hour, minute int, err error) {
+	m := timeOfDay.FindStringSubmatch(s)
+	if m == nil {
+		return 0, 0, fmt.Errorf("business day at %q: want HH:MM", s)
+	}
+	hour, _ = strconv.Atoi(m[1])
+	minute, _ = strconv.Atoi(m[2])
+	return hour, minute, nil
+}
+
+func pgDate(d calendar.Date) pgtype.Date {
+	return pgtype.Date{Time: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC), Valid: true}
 }
 
 func wantedFrom(row db.JobSchedule) Wanted {
@@ -201,6 +280,11 @@ func (s *Syncer) ReconcileOnce(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, nsID := range nsIDs {
+		if _, err := q.BumpExpiringHorizons(ctx, db.BumpExpiringHorizonsParams{
+			NamespaceID: nsID, Before: s.cfg.Now().Add(HorizonRenewBefore),
+		}); err != nil {
+			return n, fmt.Errorf("renew schedule horizons: %w", err)
+		}
 		jobs, err := q.ListUnsyncedSchedules(ctx, db.ListUnsyncedSchedulesParams{NamespaceID: nsID, RowLimit: s.cfg.BatchSize})
 		if err != nil {
 			return n, fmt.Errorf("list unsynced schedules: %w", err)

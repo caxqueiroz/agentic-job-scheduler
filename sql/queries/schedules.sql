@@ -46,7 +46,10 @@ FOR UPDATE SKIP LOCKED;
 
 -- name: AckScheduleSync :execrows
 -- Marks a generation applied, only if the row still has that generation.
-UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
+-- horizon_until is the end of the computed run times applied (NULL without
+-- a calendar).
+UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, sync_failed_at = NULL, synced_at = now(),
+    horizon_until = sqlc.narg(horizon_until)::timestamptz
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND generation = @generation;
 
 -- name: RecordScheduleSyncError :exec
@@ -96,3 +99,11 @@ LIMIT 11;
 -- name: CountJobsUsingCalendar :one
 SELECT count(*) FROM job_schedules
 WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id AND NOT deleted;
+
+-- name: BumpExpiringHorizons :many
+-- Synced calendar schedules whose computed run times end before @before
+-- are applied again, so the horizon rolls forward without a deploy.
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = @namespace_id AND calendar_id IS NOT NULL AND NOT deleted
+  AND generation = synced_generation AND horizon_until < @before::timestamptz
+RETURNING job_id;

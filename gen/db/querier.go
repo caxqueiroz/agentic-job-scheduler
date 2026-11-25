@@ -12,6 +12,8 @@ import (
 
 type Querier interface {
 	// Marks a generation applied, only if the row still has that generation.
+	// horizon_until is the end of the computed run times applied (NULL without
+	// a calendar).
 	AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error)
 	// Appends log lines of one task attempt. Lines already stored (same
 	// attempt and seq) are left as they are, so a retried append is harmless.
@@ -20,6 +22,9 @@ type Querier interface {
 	// A calendar's weekend days or holidays changed: every current schedule
 	// naming it must be applied again.
 	BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error)
+	// Synced calendar schedules whose computed run times end before @before
+	// are applied again, so the horizon rolls forward without a deploy.
+	BumpExpiringHorizons(ctx context.Context, arg BumpExpiringHorizonsParams) ([]uuid.UUID, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
