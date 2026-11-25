@@ -1,0 +1,91 @@
+"""Tests for ajs.telemetry: what leaves the process in exported spans."""
+
+from __future__ import annotations
+
+import sys
+from typing import Any
+
+import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from opentelemetry.trace import Status, StatusCode
+
+from ajs import telemetry
+from ajs._otel import ScrubbingSpanExporter
+
+
+def _exported(action: Any) -> Any:
+    mem = InMemorySpanExporter()
+    tp = TracerProvider()
+    tp.add_span_processor(SimpleSpanProcessor(ScrubbingSpanExporter(mem)))
+    action(tp.get_tracer("test"))
+    tp.shutdown()
+    (span,) = mem.get_finished_spans()
+    return span
+
+
+def _text(span: Any) -> str:
+    parts = [str(span.status.description), str(dict(span.attributes or {}))]
+    parts += [f"{e.name} {dict(e.attributes or {})}" for e in span.events]
+    return " ".join(parts)
+
+
+def _raises(tracer: Any) -> None:
+    with pytest.raises(ValueError), tracer.start_as_current_span("job.step"):
+        raise ValueError("password=synthetic")
+
+
+def _status_with_message(tracer: Any) -> None:
+    with tracer.start_as_current_span("RunActivity:jobs:a") as span:
+        span.set_status(Status(StatusCode.ERROR, "ToolError: token sk-synthetic"))
+
+
+def _ok_with_event(tracer: Any) -> None:
+    with tracer.start_as_current_span("job.step") as span:
+        span.add_event("checkpoint", {"n": 1})
+        span.set_status(Status(StatusCode.OK))
+
+
+@pytest.mark.parametrize(
+    ("action", "code", "description", "exception_types"),
+    [
+        (_raises, StatusCode.ERROR, "ValueError", ["ValueError"]),
+        (_status_with_message, StatusCode.ERROR, "ToolError", []),
+        (_ok_with_event, StatusCode.OK, None, []),
+    ],
+    ids=["exception", "status message", "ok"],
+)
+def test_scrubbed_span(
+    action: Any, code: StatusCode, description: str | None, exception_types: list[str]
+) -> None:
+    span = _exported(action)
+    assert span.status.status_code == code
+    assert span.status.description == description
+    exceptions = [e for e in span.events if e.name == "exception"]
+    assert [dict(e.attributes or {}) for e in exceptions] == [
+        {"exception.type": t} for t in exception_types
+    ]
+    assert "synthetic" not in _text(span)
+
+
+def test_other_events_pass_through() -> None:
+    span = _exported(_ok_with_event)
+    assert [(e.name, dict(e.attributes or {})) for e in span.events] == [("checkpoint", {"n": 1})]
+
+
+def test_no_endpoint_no_tracing() -> None:
+    assert telemetry.setup_tracing("ajs-worker", env={}) is None
+
+
+def test_endpoint_without_extra(monkeypatch: pytest.MonkeyPatch) -> None:
+    # As if the otel extra were not installed: the module cannot be imported.
+    monkeypatch.setitem(sys.modules, "ajs._otel", None)
+    with pytest.raises(RuntimeError, match=r"ajs\[otel\]"):
+        telemetry.setup_tracing(
+            "ajs-worker", env={"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:1"}
+        )
+
+
+def test_runtime_without_port() -> None:
+    assert telemetry.runtime_with_metrics(None) is None
