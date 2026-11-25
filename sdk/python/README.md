@@ -152,7 +152,7 @@ ajs worker my_jobs.daily
 | `AJS_MAX_OUTPUT_BYTES` | `262144` | Largest task output (JSON bytes) |
 | `AJS_LOG_FLUSH_TIMEOUT` | `2s` | How long a finished task waits for its logs to be sent |
 | `LOG_LEVEL` | `info` | Level of the worker's own logs and of task logs |
-| `AJS_METRICS_PORT` | unset | Serve Temporal's Prometheus metrics (`temporal_*`) at `/metrics` on this port |
+| `AJS_METRICS_PORT` | unset | Serve Temporal's Prometheus metrics (`temporal_*`) at `/metrics` on this port, on every interface (they name task queues and task functions: on a shared host, firewall the port) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP; needs `pip install 'ajs[otel]'` |
 
 **Traces.** With `OTEL_EXPORTER_OTLP_ENDPOINT` set (and the `otel` extra

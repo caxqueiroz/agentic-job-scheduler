@@ -366,6 +366,7 @@ def test_config_from_env(env: dict[str, str], want: dict[str, Any]) -> None:
         {"AJS_API_URL": "http://api", "AJS_MAX_CONCURRENT_TASKS": "0"},
         {"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "x"},
         {"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "0"},
+        {"AJS_API_URL": "http://api", "AJS_METRICS_PORT": "70000"},
     ],
 )
 def test_config_from_env_rejects(env: dict[str, str]) -> None:

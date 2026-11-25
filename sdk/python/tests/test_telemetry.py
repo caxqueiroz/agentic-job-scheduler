@@ -6,6 +6,7 @@ import sys
 from typing import Any
 
 import pytest
+from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -128,3 +129,48 @@ def test_bounded_returns_within_its_timeout() -> None:
     bounded(release.wait, 0.2)()
     assert time.monotonic() - start < 1.0
     release.set()
+
+
+def _interceptor() -> Any:
+    # Not install(): it sets the process-wide tracer provider, which can be
+    # set only once (the integration test needs it).
+    from ajs import _otel
+
+    return _otel.tracing_interceptor(TracerProvider().get_tracer("t"))
+
+
+def test_reads_the_go_side_trace_header() -> None:
+    # The orchestrator's Go interceptor writes {"traceparent": ...} as a
+    # json/plain payload under _tracer-data.
+    from temporalio.converter import PayloadConverter
+
+    trace_id, span_id = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
+    payload = PayloadConverter.default.to_payloads([{"traceparent": f"00-{trace_id}-{span_id}-01"}])
+    ctx = _interceptor()._context_from_headers({"_tracer-data": payload[0]})
+    span_ctx = trace.get_current_span(ctx).get_span_context()
+    assert format(span_ctx.trace_id, "032x") == trace_id
+    assert format(span_ctx.span_id, "016x") == span_id
+
+
+def test_no_trace_header_no_parent() -> None:
+    assert _interceptor()._context_from_headers({}) is None
+
+
+def test_baggage_does_not_travel() -> None:
+    # As on the Go side: baggage is neither read from nor written to the
+    # Temporal headers.
+    from opentelemetry import baggage, context
+
+    i = _interceptor()
+    tracer = TracerProvider().get_tracer("t")
+    token = context.attach(baggage.set_baggage("user.email", "someone@example.com"))
+    try:
+        with tracer.start_as_current_span("rpc"):
+            carrier: dict[str, str] = {}
+            i.text_map_propagator.inject(carrier)
+    finally:
+        context.detach(token)
+    assert "traceparent" in carrier
+    assert "baggage" not in carrier
+    ctx = i.text_map_propagator.extract({"baggage": "user.email=someone%40example.com"})
+    assert baggage.get_all(ctx) == {}

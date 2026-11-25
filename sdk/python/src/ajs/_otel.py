@@ -12,6 +12,7 @@ from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import Event, ReadableSpan, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExporter, SpanExportResult
 from opentelemetry.trace import Status, StatusCode
+from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from temporalio.client import Interceptor
 from temporalio.contrib.opentelemetry import TracingInterceptor
 
@@ -99,6 +100,15 @@ def bounded(fn: Callable[[], object], timeout: float) -> Callable[[], None]:
     return run
 
 
+def tracing_interceptor(tracer: trace.Tracer) -> TracingInterceptor:
+    """Temporal's tracing interceptor carrying only the trace context. As on
+    the Go side, baggage is off: a caller's baggage would reach job code and
+    whatever it calls."""
+    interceptor = TracingInterceptor(tracer)
+    interceptor.text_map_propagator = TraceContextTextMapPropagator()
+    return interceptor
+
+
 def install(
     service: str, exporter: SpanExporter | None
 ) -> tuple[list[Interceptor], Callable[[], None]]:
@@ -111,5 +121,5 @@ def install(
         BatchSpanProcessor(ScrubbingSpanExporter(exporter or OTLPSpanExporter()))
     )
     trace.set_tracer_provider(provider)
-    interceptor = TracingInterceptor(provider.get_tracer("ajs"))
+    interceptor = tracing_interceptor(provider.get_tracer("ajs"))
     return [interceptor], bounded(provider.shutdown, SHUTDOWN_TIMEOUT_S)
