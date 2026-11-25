@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	enumspb "go.temporal.io/api/enums/v1"
+	temporalotel "go.temporal.io/sdk/contrib/opentelemetry"
 	"go.temporal.io/sdk/temporal"
 )
 
@@ -24,6 +26,8 @@ func TestErrorKind(t *testing.T) {
 		{"application error without type", temporal.NewApplicationError("boom", ""), "ApplicationError"},
 		{"wrapped application error", fmt.Errorf("wrap: %w", temporal.NewApplicationError("x", "RateLimited")), "RateLimited"},
 		{"timeout", temporal.NewTimeoutError(enumspb.TIMEOUT_TYPE_START_TO_CLOSE, nil), "Timeout"},
+		{"timeout after a failed attempt", temporal.NewTimeoutError(enumspb.TIMEOUT_TYPE_SCHEDULE_TO_CLOSE,
+			temporal.NewApplicationError("provider said no", "ProviderError")), "Timeout"},
 		{"cancelled", temporal.NewCanceledError(), "Cancelled"},
 		{"plain error", errors.New("password=synthetic"), "error"},
 	}
@@ -94,5 +98,38 @@ func TestScrubbedSpan(t *testing.T) {
 				t.Fatalf("span leaks error text: %s", s)
 			}
 		})
+	}
+}
+
+// Baggage a caller sends would be stored in the run's history and sent to
+// every worker; only the trace context may travel in Temporal headers.
+func TestTemporalTracingCarriesNoBaggage(t *testing.T) {
+	tp := sdktrace.NewTracerProvider()
+	tr, err := temporalotel.NewTracer(tracerOptions(tp))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := baggage.NewMember("user.email", "someone%40example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := baggage.New(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, span := tp.Tracer("test").Start(baggage.ContextWithBaggage(context.Background(), b), "rpc")
+	defer span.End()
+
+	header, err := tr.MarshalSpan(tr.SpanFromContext(ctx))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if header["traceparent"] == "" {
+		t.Fatalf("header = %v, want a traceparent", header)
+	}
+	for k, v := range header {
+		if k != "traceparent" && k != "tracestate" {
+			t.Fatalf("header carries %s=%q, want only the trace context", k, v)
+		}
 	}
 }
