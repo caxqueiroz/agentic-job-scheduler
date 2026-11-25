@@ -132,7 +132,7 @@ type Querier interface {
 	// Records one task attempt. Repeating a write is harmless, and a terminal
 	// attempt status is never replaced. Usage is set, never added to, so a
 	// repeated write cannot count tokens or cost twice.
-	UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error
+	UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

@@ -9,6 +9,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
 
 // newTestMetrics returns Metrics on a manual reader.
@@ -142,6 +144,10 @@ func TestErrorTypeLabel(t *testing.T) {
 		{"ToolError", "ToolError"},
 		{"Timeout", "Timeout"},
 		{"InputBindingError", "InputBindingError"},
+		{"InvalidTaskInput", "InvalidTaskInput"},
+		{"InvalidOutput", "InvalidOutput"},
+		{"OutputTooLarge", "OutputTooLarge"},
+		{"AgentTaskError", "AgentTaskError"},
 		{"", "none"},
 		{"ValueError", "other"},
 		{"MyJobsSecretThing", "other"},
@@ -218,5 +224,47 @@ func TestIndexTaskAttemptMetrics(t *testing.T) {
 				t.Errorf("cost = %d, want %d", got, tt.want.cost)
 			}
 		})
+	}
+}
+
+// A repeated write of an attempt already terminal changes no row, so the
+// attempt, its tokens and its cost are not counted again.
+func TestIndexTaskAttemptRepeatNotCounted(t *testing.T) {
+	m, reader := newTestMetrics(t)
+	store := &fakeStore{}
+	a := &Activities{Index: store, Metrics: m}
+	c := int64(5000)
+	u := TaskAttemptUpdate{
+		NamespaceID: testNS.String(), RunID: uuid.NewString(), TaskID: "a", Attempt: 1, Status: "succeeded",
+		Usage: &Usage{InputTokens: 100, OutputTokens: 20, CostPusd: &c, CostComplete: true},
+	}
+	for range 2 {
+		if err := a.IndexTaskAttempt(context.Background(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := readPoint(t, reader, "ajs_task_attempts", map[string]string{"status": "succeeded", "error_type": "none"}).value; got != 1 {
+		t.Fatalf("attempts = %d, want 1", got)
+	}
+	if got := readPoint(t, reader, "ajs_llm_cost_pusd", nil).value; got != 5000 {
+		t.Fatalf("cost = %d, want 5000", got)
+	}
+}
+
+// A task that fails before it runs (here, a fan-out over a value that is
+// not a list) is indexed with its error type, so its metric label says why.
+func TestPreRunFailureIndexesErrorType(t *testing.T) {
+	h := newHarness(t, spec("bind", []*ajsv1.TaskSpec{
+		pyTask("list", withOutputs("urls")),
+		pyTask("fetch", fanOutOver("list", "urls", "url", 2)),
+	}, edge("list", "fetch")), map[string]taskFunc{"list": succeed(map[string]any{"urls": "not a list"})})
+	_, _ = h.run()
+	rows := h.store.attemptRows("fetch")
+	if len(rows) == 0 {
+		t.Fatal("no attempt of fetch indexed")
+	}
+	last := rows[len(rows)-1]
+	if last.Status != "failed" || last.ErrorType.String != ErrTypeBinding {
+		t.Fatalf("attempt = status %s error_type %q, want failed %s", last.Status, last.ErrorType.String, ErrTypeBinding)
 	}
 }

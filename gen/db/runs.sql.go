@@ -908,7 +908,7 @@ func (q *Queries) UpsertApproval(ctx context.Context, arg UpsertApprovalParams) 
 	return err
 }
 
-const upsertTaskRun = `-- name: UpsertTaskRun :exec
+const upsertTaskRun = `-- name: UpsertTaskRun :execrows
 INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, started_at, finished_at, error, outputs,
                        error_type, input_tokens, output_tokens, cost_pusd, cost_complete, model, provider, llm_calls,
                        inputs, reused_from_run_id)
@@ -964,8 +964,8 @@ type UpsertTaskRunParams struct {
 // Records one task attempt. Repeating a write is harmless, and a terminal
 // attempt status is never replaced. Usage is set, never added to, so a
 // repeated write cannot count tokens or cost twice.
-func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) error {
-	_, err := q.db.Exec(ctx, upsertTaskRun,
+func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) (int64, error) {
+	result, err := q.db.Exec(ctx, upsertTaskRun,
 		arg.TaskID,
 		arg.Attempt,
 		arg.Status,
@@ -986,5 +986,8 @@ func (q *Queries) UpsertTaskRun(ctx context.Context, arg UpsertTaskRunParams) er
 		arg.NamespaceID,
 		arg.RunID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

@@ -195,11 +195,15 @@ slots) and these run metrics:
 was started. `error_type` is one of the error types ajs assigns
 (`ToolError`, `RateLimited`, `Timeout`, `InputBindingError`, ...), `none`
 when there is none, or `other` for any other type, such as a task's own
-exception class. No metric has a run, namespace or job label.
+exception class. No `ajs_*` metric has a run, namespace or job label (the
+`temporal_*` ones carry the Temporal namespace, task queue and the
+orchestrator's own workflow and activity types).
 
 Run metrics are recorded by the index activities, never by workflow code,
 so a replay never counts again. A run is counted by the write that ended
-it, so repeated finish writes count once. Not counted:
+it, and an attempt by the write that made it terminal, so a repeated write
+(a retry, or a local activity run again after a worker restart) counts
+nothing. Not counted:
 
 - Runs the API ends itself: a start Temporal refused, or a cancel before
   the start was confirmed.
@@ -207,10 +211,8 @@ it, so repeated finish writes count once. Not counted:
 - Skipped tasks, and attempts reused from an earlier run by a retry from a
   task.
 
-A task attempt can rarely be counted twice: when its index write succeeded
-but its result was lost and the write was retried.
-
-A scheduled run whose creation failed ends with a duration of 0.
+A scheduled run whose creation failed before its row was written ends with
+a duration of 0.
 
 ## Configuration
 

@@ -156,7 +156,7 @@ func TestIndexQueries(t *testing.T) {
 	if len(rows) != 2 || string(rows[1].Outputs) != `{"n": 1, "s": "x"}` || rows[0].Outputs != nil {
 		t.Fatalf("task rows after success %+v", rows)
 	}
-	if err := p.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
+	if _, err := p.q.UpsertTaskRun(ctx, db.UpsertTaskRunParams{
 		NamespaceID: other, RunID: runID, TaskID: "x", Attempt: 1, Status: "running",
 	}); err != nil {
 		t.Fatal(err)

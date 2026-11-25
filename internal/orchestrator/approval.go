@@ -108,7 +108,7 @@ func (r *runner) startApproval(id string, t *ajsv1.TaskSpec) {
 		w.expires = &exp
 	}
 	r.waiting = append(r.waiting, w)
-	r.indexAttempt(r.bg, id, 1, taskWaiting, &now, nil, "")
+	r.indexAttempt(r.bg, id, 1, taskWaiting, &now, nil, "", "")
 	r.indexApproval(w, runs.ApprovalWaiting, runs.Decider{}, nil, "", "")
 }
 

@@ -155,14 +155,22 @@ func (f *fakeScheduledStore) FinishScheduledRun(_ context.Context, arg db.Finish
 	return db.FinishScheduledRunRow{StartedAt: at, FinishedAt: at, TriggeredBy: "schedule"}, nil
 }
 
-func (f *fakeStore) UpsertTaskRun(_ context.Context, arg db.UpsertTaskRunParams) error {
+func (f *fakeStore) UpsertTaskRun(_ context.Context, arg db.UpsertTaskRunParams) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.skipErr != nil && arg.Status == "skipped" && arg.TaskID == f.skipErrTask {
-		return f.skipErr
+		return 0, f.skipErr
+	}
+	// Like the query: a row already terminal is not changed again.
+	for _, prev := range f.attempts {
+		if prev.RunID == arg.RunID && prev.TaskID == arg.TaskID && prev.Attempt == arg.Attempt &&
+			prev.Status != "pending" && prev.Status != "running" && prev.Status != "waiting" {
+			f.attempts = append(f.attempts, arg)
+			return 0, nil
+		}
 	}
 	f.attempts = append(f.attempts, arg)
-	return nil
+	return 1, nil
 }
 
 // UpsertApproval keeps the first non-waiting outcome, like the real query.
