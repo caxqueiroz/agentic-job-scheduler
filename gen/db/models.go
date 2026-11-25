@@ -38,6 +38,23 @@ type Approval struct {
 	RequestID        pgtype.Text
 }
 
+type Calendar struct {
+	ID              uuid.UUID
+	NamespaceID     uuid.UUID
+	Name            string
+	WeekendDays     []int16
+	HolidaysThrough pgtype.Date
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type CalendarHoliday struct {
+	NamespaceID uuid.UUID
+	CalendarID  uuid.UUID
+	Date        pgtype.Date
+	Name        string
+}
+
 type Job struct {
 	ID            uuid.UUID
 	NamespaceID   uuid.UUID

@@ -4,7 +4,7 @@
   Files are named `NNNNN_description.sql` with `-- +goose Up` and `-- +goose Down`
   sections. Each ticket that changes the schema uses the number range it is
   assigned; the skeleton (AJS-01) adds none, the API (AJS-03, range
-  00001-00019) adds 00001-00006. `sql/embed.go` embeds them so the API
+  00001-00019) adds 00001-00006; business calendars use 00060-00069. `sql/embed.go` embeds them so the API
   (`AJS_MIGRATE=up`) and tests apply them without the source tree.
 - `queries/`: query definitions for [sqlc](https://sqlc.dev). Generated Go code
   goes to `gen/db` (do not edit it). Every query on job or run data must be

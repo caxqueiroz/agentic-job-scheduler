@@ -18,7 +18,7 @@ func TestMain(m *testing.M) { testdb.Main(m) }
 
 var tables = []string{
 	"namespaces", "api_tokens", "jobs", "job_versions", "runs", "task_runs", "task_logs",
-	"job_schedules", "job_webhooks", "approvals",
+	"job_schedules", "job_webhooks", "approvals", "calendars", "calendar_holidays",
 }
 
 func tableExists(ctx context.Context, t *testing.T, conn *pgx.Conn, name string) bool {
@@ -38,8 +38,8 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if v < 50 || v > 59 {
-		t.Fatalf("schema version = %d, want within the 00050-00059 range (the highest ticket's)", v)
+	if v < 60 || v > 69 {
+		t.Fatalf("schema version = %d, want within the 00060-00069 range (the highest ticket's)", v)
 	}
 
 	conn, err := pgx.Connect(ctx, u)
@@ -135,12 +135,40 @@ func TestConstraints(t *testing.T) {
 	var jobA2 uuid.UUID
 	mustScan(ctx, t, conn, &jobA2, "INSERT INTO jobs (namespace_id, name) VALUES ($1, 'job2') RETURNING id", f.ns[0])
 
+	// A calendar in namespace B, to test a holiday pointing at it from A.
+	var calB uuid.UUID
+	mustScan(ctx, t, conn, &calB, "INSERT INTO calendars (namespace_id, name) VALUES ($1, 'br') RETURNING id", f.ns[1])
+
 	tests := []struct {
 		name     string
 		sql      string
 		args     []any
 		wantCode string
 	}{
+		{
+			name:     "calendar whose every day is a weekend day",
+			sql:      `INSERT INTO calendars (namespace_id, name, weekend_days) VALUES ($1, 'all', '{1,2,3,4,5,6,7}')`,
+			args:     []any{f.ns[0]},
+			wantCode: "23514",
+		},
+		{
+			name:     "calendar with weekday 0",
+			sql:      `INSERT INTO calendars (namespace_id, name, weekend_days) VALUES ($1, 'zero', '{0}')`,
+			args:     []any{f.ns[0]},
+			wantCode: "23514",
+		},
+		{
+			name:     "calendar with an upper-case name",
+			sql:      `INSERT INTO calendars (namespace_id, name) VALUES ($1, 'BR')`,
+			args:     []any{f.ns[0]},
+			wantCode: "23514",
+		},
+		{
+			name:     "holiday with a calendar of another namespace",
+			sql:      `INSERT INTO calendar_holidays (namespace_id, calendar_id, date, name) VALUES ($1, $2, '2026-12-25', 'Synthetic Day')`,
+			args:     []any{f.ns[0], calB},
+			wantCode: "23503",
+		},
 		{
 			name: "job version with a job of another namespace",
 			sql: `INSERT INTO job_versions (namespace_id, job_id, version, spec, code_ref, spec_digest)

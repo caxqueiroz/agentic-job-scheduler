@@ -21,6 +21,8 @@ type Querier interface {
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
+	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
+	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
@@ -32,6 +34,7 @@ type Querier interface {
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
+	GetCalendarByName(ctx context.Context, arg GetCalendarByNameParams) (Calendar, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
@@ -51,6 +54,8 @@ type Querier interface {
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
 	// another namespace is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
+	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
+	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
 	InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error)
@@ -65,6 +70,8 @@ type Querier interface {
 	// it. Repeating it (an activity retry) inserts nothing.
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
+	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
+	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
 	// The last @row_limit lines of one task attempt (a fan-out item when
@@ -117,6 +124,7 @@ type Querier interface {
 	RequestRunCancel(ctx context.Context, arg RequestRunCancelParams) (string, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
+	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
 	// Deploy of a version without a schedule.
@@ -126,6 +134,7 @@ type Querier interface {
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
 	// The reconciler's lock: a job another replica is syncing is skipped.
 	TryLockSchedule(ctx context.Context, arg TryLockScheduleParams) (JobSchedule, error)
+	UpdateCalendarWeekend(ctx context.Context, arg UpdateCalendarWeekendParams) (Calendar, error)
 	// Records an approval step. Only a waiting approval changes, so the first
 	// outcome the workflow recorded is kept and repeated writes are harmless.
 	UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error
