@@ -136,3 +136,87 @@ func TestIndexRunFinishedWithoutMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestErrorTypeLabel(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"ToolError", "ToolError"},
+		{"Timeout", "Timeout"},
+		{"InputBindingError", "InputBindingError"},
+		{"", "none"},
+		{"ValueError", "other"},
+		{"MyJobsSecretThing", "other"},
+	}
+	for _, tt := range tests {
+		if got := errorTypeLabel(tt.in); got != tt.want {
+			t.Errorf("errorTypeLabel(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestIndexTaskAttemptMetrics(t *testing.T) {
+	cost := func(v int64) *int64 { return &v }
+	usage := func(in, out int64, c *int64) *Usage {
+		return &Usage{InputTokens: in, OutputTokens: out, CostPusd: c, CostComplete: c != nil}
+	}
+	type want struct {
+		attempts map[string]string // labels of the one attempt counted; nil: none
+		in, out  int64
+		cost     int64
+	}
+	tests := []struct {
+		name string
+		u    TaskAttemptUpdate
+		want want
+	}{
+		{"succeeded with usage", TaskAttemptUpdate{Status: "succeeded", Usage: usage(100, 20, cost(5000))},
+			want{attempts: map[string]string{"status": "succeeded", "error_type": "none"}, in: 100, out: 20, cost: 5000}},
+		{"failed tool error", TaskAttemptUpdate{Status: "failed", ErrorType: "ToolError"},
+			want{attempts: map[string]string{"status": "failed", "error_type": "ToolError"}}},
+		{"failed user exception", TaskAttemptUpdate{Status: "failed", ErrorType: "ValueError"},
+			want{attempts: map[string]string{"status": "failed", "error_type": "other"}}},
+		{"cancelled", TaskAttemptUpdate{Status: "cancelled"},
+			want{attempts: map[string]string{"status": "cancelled", "error_type": "none"}}},
+		{"running", TaskAttemptUpdate{Status: "running"}, want{}},
+		{"waiting", TaskAttemptUpdate{Status: "waiting"}, want{}},
+		{"skipped", TaskAttemptUpdate{Status: "skipped"}, want{}},
+		{"reused from an earlier run", TaskAttemptUpdate{Status: "succeeded", ReusedFromRunID: uuid.NewString(),
+			Usage: usage(100, 20, cost(5000))}, want{}},
+		{"unpriced usage", TaskAttemptUpdate{Status: "succeeded", Usage: usage(7, 3, nil)},
+			want{attempts: map[string]string{"status": "succeeded", "error_type": "none"}, in: 7, out: 3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m, reader := newTestMetrics(t)
+			a := &Activities{Index: &fakeStore{}, Metrics: m}
+			now := time.Now()
+			tt.u.NamespaceID, tt.u.RunID, tt.u.TaskID, tt.u.Attempt = testNS.String(), uuid.NewString(), "a", 1
+			tt.u.StartedAt, tt.u.FinishedAt = &now, &now
+			if err := a.IndexTaskAttempt(context.Background(), tt.u); err != nil {
+				t.Fatal(err)
+			}
+			for _, labels := range []map[string]string{
+				{"status": "succeeded", "error_type": "none"}, {"status": "failed", "error_type": "ToolError"},
+				{"status": "failed", "error_type": "other"}, {"status": "cancelled", "error_type": "none"},
+				{"status": tt.u.Status, "error_type": "none"},
+			} {
+				want := int64(0)
+				if tt.want.attempts != nil && labels["status"] == tt.want.attempts["status"] &&
+					labels["error_type"] == tt.want.attempts["error_type"] {
+					want = 1
+				}
+				if got := readPoint(t, reader, "ajs_task_attempts", labels).value; got != want {
+					t.Errorf("ajs_task_attempts%v = %d, want %d", labels, got, want)
+				}
+			}
+			if got := readPoint(t, reader, "ajs_llm_tokens", map[string]string{"direction": "input"}).value; got != tt.want.in {
+				t.Errorf("input tokens = %d, want %d", got, tt.want.in)
+			}
+			if got := readPoint(t, reader, "ajs_llm_tokens", map[string]string{"direction": "output"}).value; got != tt.want.out {
+				t.Errorf("output tokens = %d, want %d", got, tt.want.out)
+			}
+			if got := readPoint(t, reader, "ajs_llm_cost_pusd", nil).value; got != tt.want.cost {
+				t.Errorf("cost = %d, want %d", got, tt.want.cost)
+			}
+		})
+	}
+}

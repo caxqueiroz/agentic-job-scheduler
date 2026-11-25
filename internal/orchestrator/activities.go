@@ -242,6 +242,7 @@ func (a *Activities) IndexTaskAttempt(ctx context.Context, u TaskAttemptUpdate) 
 	if err := a.Index.UpsertTaskRun(ctx, p); err != nil {
 		return fmt.Errorf("index task attempt: %w", err)
 	}
+	a.Metrics.taskAttempt(ctx, u)
 	return nil
 }
 
