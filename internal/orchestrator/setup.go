@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 	"go.temporal.io/sdk/client"
+	temporalotel "go.temporal.io/sdk/contrib/opentelemetry"
 	"go.temporal.io/sdk/interceptor"
 	temporallog "go.temporal.io/sdk/log"
 	"go.temporal.io/sdk/worker"
@@ -28,6 +29,7 @@ type ServiceConfig struct {
 	TemporalAddress   string // TEMPORAL_ADDRESS, default localhost:7233
 	TemporalNamespace string // TEMPORAL_NAMESPACE, default "default"
 	TaskQueue         string // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
+	MetricsPort       string // METRICS_PORT, default 9091
 	Activities        Config // AJS_TASK_QUEUE_OVERRIDE, AJS_RUN_TIMEOUT, AJS_TASK_START_TO_CLOSE
 }
 
@@ -38,6 +40,7 @@ func ServiceConfigFromEnv() (ServiceConfig, error) {
 		TemporalAddress:   envOr("TEMPORAL_ADDRESS", "localhost:7233"),
 		TemporalNamespace: envOr("TEMPORAL_NAMESPACE", "default"),
 		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
+		MetricsPort:       envOr("METRICS_PORT", "9091"),
 		Activities:        Config{TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE")},
 	}
 	if c.DatabaseURL == "" {
@@ -103,11 +106,24 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 		shutdownTelemetry()
 		return nil, err
 	}
-	interceptors := []interceptor.ClientInterceptor{tr}
 	pool, err := pgxpool.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		shutdownTelemetry()
 		return nil, fmt.Errorf("open database pool: %w", err)
+	}
+	metricsAddr, stopMetrics, err := tel.ServeMetrics(ctx, logger, cfg.MetricsPort, "9091")
+	if err != nil {
+		pool.Close()
+		shutdownTelemetry()
+		return nil, err
+	}
+	td := telemetryDeps{
+		interceptors: []interceptor.ClientInterceptor{tr},
+		metrics: temporalotel.NewMetricsHandler(temporalotel.MetricsHandlerOptions{
+			OnError: func(err error) { logger.Warn("temporal metric failed", "error", err) },
+		}),
+		tracesExported: tel.TracesExported,
+		metricsAddr:    metricsAddr,
 	}
 	q := db.New(pool)
 	acts := &Activities{Load: q, Index: q, Scheduled: q, Config: cfg.Activities}
@@ -119,7 +135,7 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		tc, w = startWorker(ctx, cfg, acts, logger, interceptors, tel.TracesExported)
+		tc, w = startWorker(ctx, cfg, acts, logger, td)
 	}()
 	return func() {
 		<-done
@@ -130,8 +146,18 @@ func Setup(ctx context.Context, _ *http.ServeMux, logger *slog.Logger) (func(), 
 			tc.Close()
 		}
 		pool.Close()
+		stopMetrics()
 		shutdownTelemetry()
 	}, nil
+}
+
+// telemetryDeps is what the worker's Temporal client needs for traces and
+// metrics, and what the ready log reports.
+type telemetryDeps struct {
+	interceptors   []interceptor.ClientInterceptor
+	metrics        client.MetricsHandler
+	tracesExported bool
+	metricsAddr    string
 }
 
 // Backoff between attempts to reach Temporal.
@@ -142,16 +168,15 @@ const (
 
 // startWorker connects to Temporal and starts the worker, retrying until it
 // succeeds or ctx is done (then it returns nils).
-func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger,
-	interceptors []interceptor.ClientInterceptor, tracesExported bool,
-) (client.Client, worker.Worker) {
+func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger, td telemetryDeps) (client.Client, worker.Worker) {
 	wait := startRetryInitial
 	for {
-		tc, w, err := tryStartWorker(ctx, cfg, acts, logger, interceptors)
+		tc, w, err := tryStartWorker(ctx, cfg, acts, logger, td)
 		if err == nil {
 			logger.Info("orchestrator ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 				"run_timeout", cfg.Activities.DefaultRunTimeout.String(),
-				"task_queue_override", cfg.Activities.TaskQueueOverride, "traces_exported", tracesExported)
+				"task_queue_override", cfg.Activities.TaskQueueOverride, "traces_exported", td.tracesExported,
+				"metrics_addr", td.metricsAddr)
 			return tc, w
 		}
 		logger.Warn("temporal not ready, retrying", "temporal_address", cfg.TemporalAddress,
@@ -167,15 +192,14 @@ func startWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logge
 	}
 }
 
-func tryStartWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger,
-	interceptors []interceptor.ClientInterceptor,
-) (client.Client, worker.Worker, error) {
+func tryStartWorker(ctx context.Context, cfg ServiceConfig, acts *Activities, logger *slog.Logger, td telemetryDeps) (client.Client, worker.Worker, error) {
 	// Interceptors on the client also apply to its workers.
 	tc, err := client.DialContext(ctx, client.Options{
-		HostPort:     cfg.TemporalAddress,
-		Namespace:    cfg.TemporalNamespace,
-		Logger:       temporallog.NewStructuredLogger(logger.With("component", "temporal")),
-		Interceptors: interceptors,
+		HostPort:       cfg.TemporalAddress,
+		Namespace:      cfg.TemporalNamespace,
+		Logger:         temporallog.NewStructuredLogger(logger.With("component", "temporal")),
+		Interceptors:   td.interceptors,
+		MetricsHandler: td.metrics,
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to temporal: %w", err)

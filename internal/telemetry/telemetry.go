@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 
@@ -20,6 +22,8 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
 )
 
 // Telemetry holds the providers and the /metrics handler.
@@ -69,6 +73,29 @@ func Setup(ctx context.Context, service string) (*Telemetry, error) {
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
 	t.shutdown = append(t.shutdown, tp.Shutdown)
 	return t, nil
+}
+
+// ServeMetrics serves /metrics, and nothing else, on its own listener
+// (port, or defaultPort when empty) until ctx is done or stop is called.
+// It returns the listening address and stop, which stops the server and
+// waits for it.
+func (t *Telemetry) ServeMetrics(ctx context.Context, logger *slog.Logger, port, defaultPort string) (addr string, stop func(), err error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", server.Addr(port, defaultPort))
+	if err != nil {
+		return "", nil, fmt.Errorf("listen for metrics: %w", err)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", t.Metrics)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := server.Run(ctx, logger.With("listener", "metrics"), ln, mux); err != nil {
+			logger.Error("metrics server stopped", "error", err)
+		}
+	}()
+	return ln.Addr().String(), func() { cancel(); <-done }, nil
 }
 
 // Shutdown flushes and stops the providers.

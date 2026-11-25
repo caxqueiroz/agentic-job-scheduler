@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"time"
@@ -21,7 +20,6 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
-	"github.com/caxqueiroz/agentic-job-scheduler/internal/server"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
 
@@ -154,22 +152,12 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		return nil, err
 	}
 
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", server.Addr(cfg.MetricsPort, "9090"))
+	metricsAddr, stopMetrics, err := tel.ServeMetrics(ctx, logger, cfg.MetricsPort, "9090")
 	if err != nil {
 		tc.Close()
 		pool.Close()
-		return nil, fmt.Errorf("listen for metrics: %w", err)
+		return nil, err
 	}
-	metricsMux := http.NewServeMux()
-	metricsMux.Handle("/metrics", tel.Metrics)
-	metricsDone := make(chan struct{})
-	go func() {
-		defer close(metricsDone)
-		if err := server.Run(ctx, logger.With("listener", "metrics"), ln, metricsMux); err != nil {
-			logger.Error("metrics server stopped", "error", err)
-		}
-	}()
 
 	reconcilerDone := make(chan struct{})
 	go func() {
@@ -182,12 +170,12 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		syncer.RunReconciler(ctx, cfg.ReconcileInterval)
 	}()
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
-		"metrics_addr", ln.Addr().String(), "traces_exported", tel.TracesExported)
+		"metrics_addr", metricsAddr, "traces_exported", tel.TracesExported)
 
 	return func() {
 		<-reconcilerDone
 		<-scheduleReconcilerDone
-		<-metricsDone
+		stopMetrics()
 		tc.Close()
 		pool.Close()
 		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
