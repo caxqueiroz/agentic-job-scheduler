@@ -189,6 +189,9 @@ func TestIndexTaskAttemptMetrics(t *testing.T) {
 			Usage: usage(100, 20, cost(5000))}, want{}},
 		{"unpriced usage", TaskAttemptUpdate{Status: "succeeded", Usage: usage(7, 3, nil)},
 			want{attempts: map[string]string{"status": "succeeded", "error_type": "none"}, in: 7, out: 3}},
+		// The index ignores implausible usage; so do the metrics.
+		{"invalid usage", TaskAttemptUpdate{Status: "succeeded", Usage: usage(-5, 3, cost(-1))},
+			want{attempts: map[string]string{"status": "succeeded", "error_type": "none"}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
