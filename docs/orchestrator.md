@@ -147,6 +147,35 @@ The `ajs.SummarizeFailure` workflow (registered next to `RunJob`) runs one
 attempt, two attempts, no retry for `AgentConfigError`. The API starts it
 only when `AJS_EXPLAIN_LLM_SUMMARY=true`.
 
+## Observability
+
+Each run is one OpenTelemetry trace. The API's and the orchestrator's
+Temporal clients carry Temporal's tracing interceptor, which passes the
+trace along in the `_tracer-data` header every Temporal SDK reads:
+
+```
+RPC (StartRun, RetryRun, ...)
+└── StartWorkflow:RunJob
+    └── RunWorkflow:RunJob
+        ├── StartActivity:ajs.LoadRun → RunActivity:ajs.LoadRun
+        └── StartActivity:<task function> → RunActivity:<task function>
+```
+
+Runs started by a schedule have no RPC, so each starts its own trace. The
+`RunActivity` span of a task is created by the worker that runs it: the
+Python worker joins the trace once it installs
+`temporalio.contrib.opentelemetry.TracingInterceptor`; until then a task
+ends at its `StartActivity` span.
+
+Failed spans record only the error's kind: an application error's type
+(`ToolError`, `RateLimited`, ...), `Timeout`, `Cancelled` or `error`. The
+message and stack never go into a span, since task errors may hold secrets
+or personal data; the run's failure view has the explanation, redacted.
+
+Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or
+`OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; the ready log line says
+`traces_exported`. The orchestrator does not export metrics yet.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -160,6 +189,7 @@ only when `AJS_EXPLAIN_LLM_SUMMARY=true`.
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Send every task to this queue (local development only) |
 | `PORT` | `8081` | `/healthz` port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP. Without it, no spans leave the process |
 
 ## Tests
 

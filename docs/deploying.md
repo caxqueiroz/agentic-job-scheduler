@@ -142,6 +142,9 @@ Rolling out new code:
 ## Operating it
 
 - **Metrics:** the API's Prometheus endpoint (`METRICS_PORT`, `/metrics`).
+- **Traces:** with `OTEL_EXPORTER_OTLP_ENDPOINT` set on the API and the
+  orchestrator, each run is one trace from the RPC through its workflow to
+  each task ([orchestrator.md](orchestrator.md#observability)).
 - **Temporal UI:** for low-level debugging of a run's workflow
   (`run-<run id>`).
 - **Failures:** the UI's failure view, `ajs explain`, or the MCP tool

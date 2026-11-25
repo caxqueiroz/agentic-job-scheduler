@@ -148,9 +148,9 @@ through Temporal rather than waiting for its cron.
 
 What's left:
 
-- Observability: OpenTelemetry traces cover the API's RPCs only, not yet
-  the orchestrator's workflows or the Python tasks, and only the API
-  exports Prometheus metrics.
+- Observability: OpenTelemetry traces cover the API's RPCs and the
+  orchestrator's workflows and activities, but not yet the Python tasks'
+  own work, and only the API exports Prometheus metrics.
 
 ## Rules
 
