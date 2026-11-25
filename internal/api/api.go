@@ -65,6 +65,7 @@ func Register(mux *http.ServeMux, d Deps) error {
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewCalendarServiceHandler(&CalendarServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },

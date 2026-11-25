@@ -1,0 +1,243 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"slices"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
+)
+
+// calendarNameRE matches the CHECK constraint on calendars.name.
+var calendarNameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+
+// pgUniqueViolation is Postgres' unique_violation error code.
+const pgUniqueViolation = "23505"
+
+// CalendarServer implements ajs.v1.CalendarService.
+type CalendarServer struct{ *handlers }
+
+var _ ajsv1connect.CalendarServiceHandler = (*CalendarServer)(nil)
+
+func validCalendarName(name string) error {
+	if !calendarNameRE.MatchString(name) {
+		return invalidArgument("calendar name must be 1-63 lower-case letters, digits or '-', starting with a letter")
+	}
+	return nil
+}
+
+// weekendDays validates proto weekdays and returns them sorted, without
+// duplicates, as stored (ISO numbers). At least one day must stay a
+// business day.
+func weekendDays(in []ajsv1.Weekday) ([]int16, error) {
+	days := make([]int16, 0, len(in))
+	weekdays := make([]time.Weekday, 0, len(in))
+	for _, w := range in {
+		if w < ajsv1.Weekday_WEEKDAY_MONDAY || w > ajsv1.Weekday_WEEKDAY_SUNDAY {
+			return nil, invalidArgument("weekend_days: invalid weekday %d", int32(w))
+		}
+		days = append(days, int16(w))
+		weekdays = append(weekdays, time.Weekday(w%7))
+	}
+	if _, err := calendar.New(weekdays, nil); err != nil {
+		return nil, invalidArgument("weekend_days: %v", err)
+	}
+	slices.Sort(days)
+	return slices.Compact(days), nil
+}
+
+func dateString(d pgtype.Date) string {
+	if !d.Valid {
+		return ""
+	}
+	return d.Time.Format(time.DateOnly)
+}
+
+func calendarToProto(c db.Calendar, hs []db.CalendarHoliday) *ajsv1.Calendar {
+	out := &ajsv1.Calendar{
+		Name:            c.Name,
+		HolidaysThrough: dateString(c.HolidaysThrough),
+		Holidays:        make([]*ajsv1.Holiday, 0, len(hs)),
+		CreatedAt:       ts(c.CreatedAt),
+		UpdatedAt:       ts(c.UpdatedAt),
+	}
+	for _, d := range c.WeekendDays {
+		out.WeekendDays = append(out.WeekendDays, ajsv1.Weekday(d))
+	}
+	for _, h := range hs {
+		out.Holidays = append(out.Holidays, &ajsv1.Holiday{Date: dateString(h.Date), Name: h.Name})
+	}
+	return out
+}
+
+// calendarByName returns a calendar of the namespace.
+func (h *handlers) calendarByName(ctx context.Context, nsID uuid.UUID, name string) (db.Calendar, error) {
+	if err := validCalendarName(name); err != nil {
+		return db.Calendar{}, err
+	}
+	c, err := h.q.GetCalendarByName(ctx, db.GetCalendarByNameParams{NamespaceID: nsID, Name: name})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return db.Calendar{}, notFound("calendar")
+	}
+	if err != nil {
+		return db.Calendar{}, h.internalError(ctx, "get calendar failed", err)
+	}
+	return c, nil
+}
+
+// holidays returns a calendar's holidays, of one year or (year 0) all.
+func (h *handlers) holidays(ctx context.Context, c db.Calendar, year int32) ([]db.CalendarHoliday, error) {
+	from, to := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	if year != 0 {
+		if year < 1 || year > 9999 {
+			return nil, invalidArgument("year must be 1-9999, or 0 for all")
+		}
+		from, to = time.Date(int(year), 1, 1, 0, 0, 0, 0, time.UTC), time.Date(int(year), 12, 31, 0, 0, 0, 0, time.UTC)
+	}
+	hs, err := h.q.ListCalendarHolidays(ctx, db.ListCalendarHolidaysParams{
+		NamespaceID: c.NamespaceID, CalendarID: c.ID,
+		FromDate: pgtype.Date{Time: from, Valid: true}, ToDate: pgtype.Date{Time: to, Valid: true},
+	})
+	if err != nil {
+		return nil, h.internalError(ctx, "list holidays failed", err)
+	}
+	return hs, nil
+}
+
+// ListCalendars lists calendars by name.
+func (s *CalendarServer) ListCalendars(ctx context.Context, req *connect.Request[ajsv1.ListCalendarsRequest]) (*connect.Response[ajsv1.ListCalendarsResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	size, err := pageSize(req.Msg.GetPageSize())
+	if err != nil {
+		return nil, err
+	}
+	c, _, err := decodeCursor(req.Msg.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListCalendars(ctx, db.ListCalendarsParams{NamespaceID: p.NamespaceID, AfterName: c.Name, RowLimit: size + 1})
+	if err != nil {
+		return nil, s.internalError(ctx, "list calendars failed", err)
+	}
+	resp := &ajsv1.ListCalendarsResponse{Calendars: []*ajsv1.Calendar{}}
+	if int32(len(rows)) > size {
+		rows = rows[:size]
+		resp.NextPageToken = encodeCursor(cursor{Name: rows[len(rows)-1].Name})
+	}
+	for _, r := range rows {
+		resp.Calendars = append(resp.Calendars, calendarToProto(r, nil))
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// GetCalendar returns a calendar with its holidays.
+func (s *CalendarServer) GetCalendar(ctx context.Context, req *connect.Request[ajsv1.GetCalendarRequest]) (*connect.Response[ajsv1.GetCalendarResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.calendarByName(ctx, p.NamespaceID, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	hs, err := s.holidays(ctx, c, req.Msg.GetYear())
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&ajsv1.GetCalendarResponse{Calendar: calendarToProto(c, hs)}), nil
+}
+
+// CreateCalendar creates a calendar with no holidays.
+func (s *CalendarServer) CreateCalendar(ctx context.Context, req *connect.Request[ajsv1.CreateCalendarRequest]) (*connect.Response[ajsv1.CreateCalendarResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := validCalendarName(req.Msg.GetName()); err != nil {
+		return nil, err
+	}
+	in := req.Msg.GetWeekendDays()
+	if len(in) == 0 {
+		in = []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_SATURDAY, ajsv1.Weekday_WEEKDAY_SUNDAY}
+	}
+	days, err := weekendDays(in)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.q.InsertCalendar(ctx, db.InsertCalendarParams{NamespaceID: p.NamespaceID, Name: req.Msg.GetName(), WeekendDays: days})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation {
+		return nil, connect.NewError(connect.CodeAlreadyExists, errors.New("calendar already exists"))
+	}
+	if err != nil {
+		return nil, s.internalError(ctx, "create calendar failed", err)
+	}
+	s.logger.InfoContext(ctx, "calendar created", "namespace_id", p.NamespaceID.String(), "calendar", c.Name)
+	return connect.NewResponse(&ajsv1.CreateCalendarResponse{Calendar: calendarToProto(c, nil)}), nil
+}
+
+// UpdateCalendar changes a calendar's weekend days.
+func (s *CalendarServer) UpdateCalendar(ctx context.Context, req *connect.Request[ajsv1.UpdateCalendarRequest]) (*connect.Response[ajsv1.UpdateCalendarResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.calendarByName(ctx, p.NamespaceID, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	days, err := weekendDays(req.Msg.GetWeekendDays())
+	if err != nil {
+		return nil, err
+	}
+	c, err = s.q.UpdateCalendarWeekend(ctx, db.UpdateCalendarWeekendParams{NamespaceID: p.NamespaceID, ID: c.ID, WeekendDays: days})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, notFound("calendar")
+	}
+	if err != nil {
+		return nil, s.internalError(ctx, "update calendar failed", err)
+	}
+	s.logger.InfoContext(ctx, "calendar updated", "namespace_id", p.NamespaceID.String(), "calendar", c.Name)
+	return connect.NewResponse(&ajsv1.UpdateCalendarResponse{Calendar: calendarToProto(c, nil)}), nil
+}
+
+// SetHolidays replaces the holidays of a date range.
+func (s *CalendarServer) SetHolidays(context.Context, *connect.Request[ajsv1.SetHolidaysRequest]) (*connect.Response[ajsv1.SetHolidaysResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("not implemented yet"))
+}
+
+// DeleteCalendar deletes a calendar and its holidays. (Business-day
+// schedules, which come next, will refuse to delete a calendar they name.)
+func (s *CalendarServer) DeleteCalendar(ctx context.Context, req *connect.Request[ajsv1.DeleteCalendarRequest]) (*connect.Response[ajsv1.DeleteCalendarResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.calendarByName(ctx, p.NamespaceID, req.Msg.GetName())
+	if err != nil {
+		return nil, err
+	}
+	n, err := s.q.DeleteCalendar(ctx, db.DeleteCalendarParams{NamespaceID: p.NamespaceID, ID: c.ID})
+	if err != nil {
+		return nil, s.internalError(ctx, "delete calendar failed", err)
+	}
+	if n == 0 {
+		return nil, notFound("calendar")
+	}
+	s.logger.InfoContext(ctx, "calendar deleted", "namespace_id", p.NamespaceID.String(), "calendar", c.Name)
+	return connect.NewResponse(&ajsv1.DeleteCalendarResponse{}), nil
+}

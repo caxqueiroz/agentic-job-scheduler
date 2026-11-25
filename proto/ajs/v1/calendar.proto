@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// CalendarService manages business calendars in the caller's namespace: which
+// weekdays are weekends, and the holidays a team enters. Reading needs scope
+// read; every change needs scope admin.
+service CalendarService {
+  // ListCalendars lists calendars by name, without their holidays.
+  rpc ListCalendars(ListCalendarsRequest) returns (ListCalendarsResponse) {}
+  // GetCalendar returns a calendar and its holidays.
+  rpc GetCalendar(GetCalendarRequest) returns (GetCalendarResponse) {}
+  // CreateCalendar creates a calendar with no holidays.
+  rpc CreateCalendar(CreateCalendarRequest) returns (CreateCalendarResponse) {}
+  // UpdateCalendar changes a calendar's weekend days. Names never change.
+  rpc UpdateCalendar(UpdateCalendarRequest) returns (UpdateCalendarResponse) {}
+  // SetHolidays replaces the holidays between from and to (inclusive) and
+  // sets holidays_through, in one transaction.
+  rpc SetHolidays(SetHolidaysRequest) returns (SetHolidaysResponse) {}
+  // DeleteCalendar deletes a calendar and its holidays.
+  rpc DeleteCalendar(DeleteCalendarRequest) returns (DeleteCalendarResponse) {}
+}
+
+// Weekday is a day of the week, numbered as in ISO 8601.
+enum Weekday {
+  WEEKDAY_UNSPECIFIED = 0;
+  WEEKDAY_MONDAY = 1;
+  WEEKDAY_TUESDAY = 2;
+  WEEKDAY_WEDNESDAY = 3;
+  WEEKDAY_THURSDAY = 4;
+  WEEKDAY_FRIDAY = 5;
+  WEEKDAY_SATURDAY = 6;
+  WEEKDAY_SUNDAY = 7;
+}
+
+// Holiday is a named non-business day.
+message Holiday {
+  // Civil date, YYYY-MM-DD, with no time zone.
+  string date = 1;
+  string name = 2;
+}
+
+// Calendar is a namespace's business calendar.
+message Calendar {
+  // Lower-case letters, digits and hyphens, starting with a letter.
+  string name = 1;
+  // Sorted, Monday first.
+  repeated Weekday weekend_days = 2;
+  // The last date the holiday list is complete for, YYYY-MM-DD. Empty when
+  // no holidays have been entered.
+  string holidays_through = 3;
+  // Sorted by date. Empty in ListCalendars.
+  repeated Holiday holidays = 4;
+  google.protobuf.Timestamp created_at = 5;
+  google.protobuf.Timestamp updated_at = 6;
+}
+
+message ListCalendarsRequest {
+  int32 page_size = 1;
+  string page_token = 2;
+}
+
+message ListCalendarsResponse {
+  repeated Calendar calendars = 1;
+  string next_page_token = 2;
+}
+
+message GetCalendarRequest {
+  string name = 1;
+  // Only holidays of this year. 0 means all.
+  int32 year = 2;
+}
+
+message GetCalendarResponse {
+  Calendar calendar = 1;
+}
+
+message CreateCalendarRequest {
+  string name = 1;
+  // Empty means Saturday and Sunday.
+  repeated Weekday weekend_days = 2;
+}
+
+message CreateCalendarResponse {
+  Calendar calendar = 1;
+}
+
+message UpdateCalendarRequest {
+  string name = 1;
+  // Empty means no weekend days.
+  repeated Weekday weekend_days = 2;
+}
+
+message UpdateCalendarResponse {
+  Calendar calendar = 1;
+}
+
+message SetHolidaysRequest {
+  string name = 1;
+  // First and last date of the range to replace, YYYY-MM-DD, inclusive.
+  string from = 2;
+  string to = 3;
+  // Every date must be within the range. At most 400.
+  repeated Holiday holidays = 4;
+  // YYYY-MM-DD. Required.
+  string holidays_through = 5;
+}
+
+message SetHolidaysResponse {
+  Calendar calendar = 1;
+}
+
+message DeleteCalendarRequest {
+  string name = 1;
+}
+
+message DeleteCalendarResponse {}

@@ -15,6 +15,7 @@ import (
 
 var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_auth_proto,
+	ajsv1.File_ajs_v1_calendar_proto,
 	ajsv1.File_ajs_v1_health_proto,
 	ajsv1.File_ajs_v1_job_proto,
 	ajsv1.File_ajs_v1_run_proto,
@@ -59,6 +60,30 @@ func TestScopeTableCoversEveryProcedure(t *testing.T) {
 type call func(ctx context.Context, c clients) error
 
 var calls = map[string]call{
+	"/ajs.v1.CalendarService/ListCalendars": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.ListCalendars(ctx, connect.NewRequest(&ajsv1.ListCalendarsRequest{}))
+		return err
+	},
+	"/ajs.v1.CalendarService/GetCalendar": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.GetCalendar(ctx, connect.NewRequest(&ajsv1.GetCalendarRequest{Name: "none"}))
+		return err
+	},
+	"/ajs.v1.CalendarService/CreateCalendar": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.CreateCalendar(ctx, connect.NewRequest(&ajsv1.CreateCalendarRequest{}))
+		return err
+	},
+	"/ajs.v1.CalendarService/UpdateCalendar": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.UpdateCalendar(ctx, connect.NewRequest(&ajsv1.UpdateCalendarRequest{Name: "none"}))
+		return err
+	},
+	"/ajs.v1.CalendarService/SetHolidays": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.SetHolidays(ctx, connect.NewRequest(&ajsv1.SetHolidaysRequest{Name: "none"}))
+		return err
+	},
+	"/ajs.v1.CalendarService/DeleteCalendar": func(ctx context.Context, c clients) error {
+		_, err := c.calendars.DeleteCalendar(ctx, connect.NewRequest(&ajsv1.DeleteCalendarRequest{Name: "none"}))
+		return err
+	},
 	"/ajs.v1.HealthService/Check": func(ctx context.Context, c clients) error {
 		_, err := c.health.Check(ctx, connect.NewRequest(&ajsv1.CheckRequest{}))
 		return err

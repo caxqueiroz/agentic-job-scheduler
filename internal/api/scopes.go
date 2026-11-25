@@ -12,6 +12,13 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.HealthServiceCheckProcedure: auth.ScopeRead,
 	ajsv1connect.AuthServiceWhoAmIProcedure:  auth.ScopeRead,
 
+	ajsv1connect.CalendarServiceListCalendarsProcedure:  auth.ScopeRead,
+	ajsv1connect.CalendarServiceGetCalendarProcedure:    auth.ScopeRead,
+	ajsv1connect.CalendarServiceCreateCalendarProcedure: auth.ScopeAdmin,
+	ajsv1connect.CalendarServiceUpdateCalendarProcedure: auth.ScopeAdmin,
+	ajsv1connect.CalendarServiceSetHolidaysProcedure:    auth.ScopeAdmin,
+	ajsv1connect.CalendarServiceDeleteCalendarProcedure: auth.ScopeAdmin,
+
 	ajsv1connect.JobServiceDeployJobVersionProcedure: auth.ScopeAdmin,
 	ajsv1connect.JobServiceListJobsProcedure:         auth.ScopeRead,
 	ajsv1connect.JobServiceGetJobProcedure:           auth.ScopeRead,
