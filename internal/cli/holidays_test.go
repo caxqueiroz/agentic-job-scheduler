@@ -27,7 +27,11 @@ func TestParseHolidays(t *testing.T) {
 			want: []string{"2026-01-01=Synthetic New Year"}},
 		{name: "json", file: "h.json", data: `[{"date":"2026-01-01","name":"Synthetic New Year"}]`,
 			want: []string{"2026-01-01=Synthetic New Year"}},
+		{name: "trailing empty column", file: "h.csv", data: "date,name,\r\n2026-01-01,Synthetic New Year,\r\n2026-12-25,Synthetic Winter Day,,\r\n",
+			want: []string{"2026-01-01=Synthetic New Year", "2026-12-25=Synthetic Winter Day"}},
 		{name: "empty file", file: "h.csv", data: "", want: nil},
+		{name: "third column with text", file: "h.csv", data: "2026-01-01,Synthetic New Year,extra\n",
+			wantErr: "line 1: expected 2 fields (date,name), got 3"},
 		{name: "bad date", file: "h.csv", data: "date,name\n2026-01-01,Synthetic New Year\n2026-02-30,Synthetic Day\n",
 			wantErr: `line 3: invalid date "2026-02-30"`},
 		{name: "wrong field count", file: "h.csv", data: "2026-01-01,Synthetic New Year\n2026-01-02\n",
@@ -55,5 +59,16 @@ func TestParseHolidays(t *testing.T) {
 				t.Fatalf("got %v, want %v", flat, tt.want)
 			}
 		})
+	}
+}
+
+// A malformed CSV line is reported with its line number once.
+func TestParseHolidaysCSVErrorNamesLineOnce(t *testing.T) {
+	_, err := parseHolidays("h.csv", []byte("2026-01-01,Synthetic New Year\n2026-01-02,Synthetic \"Day\n"))
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	if n := strings.Count(err.Error(), "line 2"); n != 1 {
+		t.Fatalf("err = %q: names line 2 %d times, want once", err, n)
 	}
 }

@@ -30,13 +30,14 @@ Reading needs scope read; every change needs scope admin. Every command
 takes --api URL and --json.
 `
 
-const calendarHolidaysUsage = `usage: ajs calendar holidays set NAME --file PATH (--year YYYY | --from DATE --to DATE) [--through DATE] [--api URL] [--json]
+const calendarHolidaysUsage = `usage: ajs calendar holidays set NAME (--file PATH | --clear) (--year YYYY | --from DATE --to DATE) [--through DATE] [--api URL] [--json]
   Replace the calendar's holidays between --from and --to (or the whole of
   --year) with the ones in --file, and mark the list complete through
   --through (default: the end of the range, or the calendar's current
   date if that is later). Holidays outside the range are
   kept. The file is CSV with date,name lines (a header row is optional), or
-  a JSON array of {"date", "name"} when it ends in .json.
+  a JSON array of {"date", "name"} when it ends in .json. A file with no
+  holidays is refused; --clear removes the range's holidays instead.
 `
 
 // calendarCmd runs ajs calendar <command>.
@@ -204,12 +205,16 @@ func calendarHolidaysSet(ctx context.Context, c *cmdEnv, args []string) int {
 	from := fs.String("from", "", "first date of the range, YYYY-MM-DD")
 	to := fs.String("to", "", "last date of the range, YYYY-MM-DD")
 	through := fs.String("through", "", "the list is complete through this date (default: the end of the range)")
+	clearRange := fs.Bool("clear", false, "remove every holiday in the range, instead of --file")
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
 		return c.parseExit
 	}
-	if *file == "" {
-		return c.usageError("--file is required")
+	switch {
+	case *file != "" && *clearRange:
+		return c.usageError("give --file or --clear, not both")
+	case *file == "" && !*clearRange:
+		return c.usageError("--file is required (or --clear to remove the range's holidays)")
 	}
 	switch {
 	case *year != "" && (*from != "" || *to != ""):
@@ -223,13 +228,20 @@ func calendarHolidaysSet(ctx context.Context, c *cmdEnv, args []string) int {
 	case *from == "" || *to == "":
 		return c.usageError("give --year, or both --from and --to")
 	}
-	data, err := os.ReadFile(*file)
-	if err != nil {
-		return c.fail(fmt.Errorf("read %s: %w", *file, err))
-	}
-	holidays, err := parseHolidays(*file, data)
-	if err != nil {
-		return c.fail(usageErr("%s: %v", *file, err))
+	var holidays []*ajsv1.Holiday
+	if !*clearRange {
+		data, err := os.ReadFile(*file)
+		if err != nil {
+			return c.fail(fmt.Errorf("read %s: %w", *file, err))
+		}
+		if holidays, err = parseHolidays(*file, data); err != nil {
+			return c.fail(usageErr("%s: %v", *file, err))
+		}
+		// An empty file would remove every holiday in the range; a wrong
+		// file must not do that by accident.
+		if len(holidays) == 0 {
+			return c.fail(usageErr("%s has no holidays: to remove the range's holidays, use --clear instead of --file", *file))
+		}
 	}
 	cl, err := c.connect()
 	if err != nil {

@@ -39,7 +39,7 @@ not used in this version.
 | `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
 | `ajs calendar list`, `ajs calendar show NAME [--year YYYY]` | Lists business calendars; shows one with its holidays | read |
 | `ajs calendar create NAME [--weekend sat,sun]`, `set-weekend NAME --weekend D,D`, `delete NAME` | Creates a calendar, changes its weekend days, deletes it | admin |
-| `ajs calendar holidays set NAME --file PATH (--year YYYY \| --from DATE --to DATE) [--through DATE]` | Replaces the holidays of a year or date range | admin |
+| `ajs calendar holidays set NAME (--file PATH \| --clear) (--year YYYY \| --from DATE --to DATE) [--through DATE]` | Replaces the holidays of a year or date range | admin |
 
 `ajs deploy` runs the Python SDK as a subprocess; `ajs` never imports job
 code. The subprocess does not get `$AJS_TOKEN`. `--code-ref` defaults to
@@ -102,7 +102,8 @@ ajs calendar show br --year 2027
 ```
 
 `2027.csv` has one `date,name` line per holiday; a header row, a byte order
-mark and Windows line ends (as spreadsheets export) are fine, and names with
+mark, Windows line ends and empty trailing columns (as spreadsheets export)
+are fine, and names with
 commas are quoted:
 
 ```csv
@@ -116,8 +117,10 @@ instead. `holidays set` replaces only the holidays inside the year (or
 `--from`..`--to`), so running it again with the same file changes nothing,
 and marks the list complete through the end of the range (never earlier than
 the calendar's current date, so fixing a past year keeps later years
-covered) unless `--through` says otherwise. A bad line is reported by its number before anything is
-sent.
+covered) unless `--through` says otherwise. A bad line is reported by its
+number before anything is sent. A file with no holidays is refused, so a
+wrong file can't wipe a year; to remove a range's holidays on purpose, pass
+`--clear` instead of `--file`.
 
 ## Output and exit codes
 

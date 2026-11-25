@@ -146,3 +146,46 @@ func TestSetWeekendNeedsFlag(t *testing.T) {
 		t.Fatalf("--weekend none: code %d, %q %q", code, stdout, stderr)
 	}
 }
+
+// An empty file is refused, so a wrong file can't wipe a year of holidays;
+// --clear removes them on purpose.
+func TestHolidaysSetEmptyFileNeedsClear(t *testing.T) {
+	a := newTestAPI(t)
+	env := a.env(map[string]string{"AJS_TOKEN": a.token("team-a", auth.ScopeAdmin)})
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	full := write("2026.csv", "2026-12-25,Synthetic Winter Day\n")
+	for _, args := range [][]string{
+		{"calendar", "create", "br"},
+		{"calendar", "holidays", "set", "br", "--file", full, "--year", "2026"},
+	} {
+		if code, _, stderr := runCLI(t, env, args...); code != exitOK {
+			t.Fatalf("%v: code %d: %s", args, code, stderr)
+		}
+	}
+	for _, body := range []string{"", "date,name\n", "\n\n"} {
+		empty := write("empty.csv", body)
+		code, _, stderr := runCLI(t, env, "calendar", "holidays", "set", "br", "--file", empty, "--year", "2026")
+		if code != exitUsage || !strings.Contains(stderr, "--clear") {
+			t.Fatalf("file %q: code %d, stderr %q; want a usage error naming --clear", body, code, stderr)
+		}
+	}
+	if _, stdout, _ := runCLI(t, env, "calendar", "show", "br", "--year", "2026"); !strings.Contains(stdout, "Synthetic Winter Day") {
+		t.Fatalf("holidays removed by an empty file: %q", stdout)
+	}
+	if code, _, _ := runCLI(t, env, "calendar", "holidays", "set", "br", "--file", full, "--clear", "--year", "2026"); code != exitUsage {
+		t.Fatalf("--file with --clear: code %d, want %d", code, exitUsage)
+	}
+	if code, _, stderr := runCLI(t, env, "calendar", "holidays", "set", "br", "--clear", "--year", "2026"); code != exitOK {
+		t.Fatalf("--clear: code %d: %s", code, stderr)
+	}
+	if _, stdout, _ := runCLI(t, env, "calendar", "show", "br", "--year", "2026"); strings.Contains(stdout, "Synthetic Winter Day") {
+		t.Fatalf("--clear kept the holidays: %q", stdout)
+	}
+}

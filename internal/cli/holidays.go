@@ -17,7 +17,8 @@ import (
 // parseHolidays reads a holiday file: a JSON array of {"date", "name"} when
 // the file name ends in .json, else CSV with the fields date,name and an
 // optional header row. Spreadsheet exports load as they are: a UTF-8 byte
-// order mark, CRLF line ends and blank lines are fine. Dates are checked
+// order mark, CRLF line ends, blank lines and empty trailing columns are
+// fine. Dates are checked
 // here so a bad line is reported by its number.
 func parseHolidays(file string, data []byte) ([]*ajsv1.Holiday, error) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
@@ -55,9 +56,13 @@ func parseHolidaysCSV(data []byte) ([]*ajsv1.Holiday, error) {
 		if errors.Is(err, io.EOF) {
 			return out, nil
 		}
-		line, _ := r.FieldPos(0)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", line, err)
+			// A csv.ParseError already names its line.
+			return nil, err
+		}
+		line, _ := r.FieldPos(0)
+		for len(rec) > 2 && rec[len(rec)-1] == "" {
+			rec = rec[:len(rec)-1]
 		}
 		if len(rec) != 2 {
 			return nil, fmt.Errorf("line %d: expected 2 fields (date,name), got %d", line, len(rec))
