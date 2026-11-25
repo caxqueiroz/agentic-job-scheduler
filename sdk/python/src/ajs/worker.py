@@ -144,7 +144,7 @@ class Config:
                 e, "AJS_MAX_OUTPUT_BYTES", runtime.DEFAULT_MAX_OUTPUT_BYTES
             ),
             log_flush_timeout=_seconds(e, "AJS_LOG_FLUSH_TIMEOUT", 2.0),
-            metrics_port=_positive_int(e, "AJS_METRICS_PORT", 0) or None,
+            metrics_port=_port(e, "AJS_METRICS_PORT"),
         )
         if not cfg.task_queue and not cfg.api_url:
             raise ValueError("set AJS_API_URL, or pass --task-queue")
@@ -162,6 +162,13 @@ def _positive_int(env: Mapping[str, str], name: str, default: int) -> int:
     if value <= 0:
         raise ValueError(f"{name} must be a positive integer, got {raw!r}")
     return value
+
+
+def _port(env: Mapping[str, str], name: str) -> int | None:
+    port = _positive_int(env, name, 0) or None
+    if port is not None and port > 65535:
+        raise ValueError(f"{name} must be a port (1-65535), got {port}")
+    return port
 
 
 def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
