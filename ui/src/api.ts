@@ -5,6 +5,7 @@ import { AuthService } from "./gen/ajs/v1/auth_pb";
 import { CalendarService } from "./gen/ajs/v1/calendar_pb";
 import { JobService } from "./gen/ajs/v1/job_pb";
 import { RunService } from "./gen/ajs/v1/run_pb";
+import { ScheduleService } from "./gen/ajs/v1/schedule_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
 
 export type Clients = {
@@ -12,6 +13,7 @@ export type Clients = {
   calendars: Client<typeof CalendarService>;
   jobs: Client<typeof JobService>;
   runs: Client<typeof RunService>;
+  schedules: Client<typeof ScheduleService>;
 };
 
 export function makeClients(transport: Transport): Clients {
@@ -20,6 +22,7 @@ export function makeClients(transport: Transport): Clients {
     calendars: createClient(CalendarService, transport),
     jobs: createClient(JobService, transport),
     runs: createClient(RunService, transport),
+    schedules: createClient(ScheduleService, transport),
   };
 }
 

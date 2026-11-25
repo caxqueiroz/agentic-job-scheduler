@@ -1,10 +1,12 @@
+import { Code, ConnectError } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 
 import { errorMessage } from "../api";
 import { ErrorBox, Facts, Loading, Section } from "../components";
-import { formatTime } from "../format";
+import { formatInZone, formatTime } from "../format";
 import type { JobVersion } from "../gen/ajs/v1/job_pb";
+import type { JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { GraphView } from "../GraphView";
 import { useClients } from "../useSession";
 import { graphOf, parseSpec, scheduleOf } from "../spec";
@@ -14,10 +16,20 @@ import { RunsTable } from "./RunsTable";
 export function JobPage() {
   const name = useParams().name ?? "";
   const [params, setParams] = useSearchParams();
-  const { jobs, runs } = useClients();
+  const { jobs, runs, schedules } = useClients();
 
   const wanted = Number(params.get("version") ?? "0") || 0;
   const version = useQuery(`version:${name}:${wanted}`, () => jobs.getJobVersion({ jobName: name, version: wanted }));
+  // A job without a schedule answers not_found: there is nothing to show.
+  const current = useQuery(`schedule:${name}`, () =>
+    schedules.getSchedule({ jobName: name }).then(
+      (r) => r.schedule ?? null,
+      (err: unknown) => {
+        if (ConnectError.from(err).code === Code.NotFound) return null;
+        throw err;
+      },
+    ),
+  );
   const recent = useQuery(`recent:${name}`, () => runs.listRuns({ jobName: name, pageSize: 10 }), {
     pollMs: () => 5000,
   });
@@ -61,6 +73,8 @@ export function JobPage() {
         </Section>
       </div>
 
+      {current.data && <ScheduleSection schedule={current.data} />}
+
       <Section title="Graph">
         {v && !spec && <p className="muted">The graph is unavailable: this version's spec could not be read.</p>}
         {graph && <GraphView graph={graph} />}
@@ -74,6 +88,36 @@ export function JobPage() {
         </p>
       </Section>
     </>
+  );
+}
+
+// ScheduleSection shows the job's current schedule: its rule, the next
+// runs in the schedule's own time zone, and the calendar's coverage warning.
+function ScheduleSection({ schedule }: { schedule: JobSchedule }) {
+  return (
+    <Section title="Schedule">
+      <p>{schedule.description}</p>
+      {schedule.paused && <p className="muted">Paused{schedule.pauseNote ? `: ${schedule.pauseNote}` : ""}</p>}
+      {schedule.coverageWarning && (
+        <p className="warning" role="alert">
+          {schedule.coverageWarning}
+        </p>
+      )}
+      {schedule.nextRunTimesUnavailable ? (
+        <p className="muted">Next runs unavailable: the scheduler could not be asked.</p>
+      ) : schedule.nextRunTimes.length === 0 ? (
+        <p className="muted">No runs in the next 13 months.</p>
+      ) : (
+        <>
+          <h3>Next runs ({schedule.timezone})</h3>
+          <ul>
+            {schedule.nextRunTimes.map((t, i) => (
+              <li key={i}>{formatInZone(t, schedule.timezone)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Section>
   );
 }
 

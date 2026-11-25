@@ -54,13 +54,30 @@ export function graphOf(spec: JobSpec): JobGraph {
 
 // scheduleOf describes a spec's schedule, or returns null when the job only
 // runs when triggered.
+// The words match Describe in internal/schedules/schedules.go.
 export function scheduleOf(spec: JobSpec | null): string | null {
-  const cron = spec?.schedule?.cron;
-  if (!cron) {
+  const s = spec?.schedule;
+  const cron = s?.cron;
+  if (!s || (!cron && !s.businessDay)) {
     return null;
   }
-  const tz = spec?.schedule?.timezone;
-  return tz ? `${cron} (${tz})` : cron;
+  if (!s.calendar) {
+    return s.timezone ? `${cron} (${s.timezone})` : (cron ?? null);
+  }
+  const where = `${s.timezone || "UTC"}, calendar ${s.calendar}`;
+  const b = s.businessDay;
+  if (!b) {
+    return `${cron} on business days, ${where}`;
+  }
+  const nth = b.n === -1 ? "last" : b.n < 0 ? `${ordinal(-b.n)} to last` : ordinal(b.n);
+  return `${nth} business day of the month at ${b.at}, ${where}`;
+}
+
+// ordinal writes n as 1st, 2nd, 3rd, 4th, ..., 11th, 12th, 13th, 21st.
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
 }
 
 export type Position = { x: number; y: number };

@@ -37,6 +37,21 @@ describe("parseSpec and graphOf", () => {
   });
 
   it.each([
+    [
+      "first business day",
+      { timezone: "America/Sao_Paulo", calendar: "br", businessDay: { n: 1, at: "10:00" } },
+      "1st business day of the month at 10:00, America/Sao_Paulo, calendar br",
+    ],
+    ["last business day", { calendar: "br", businessDay: { n: -1, at: "18:00" } }, "last business day of the month at 18:00, UTC, calendar br"],
+    ["2nd to last", { timezone: "UTC", calendar: "br", businessDay: { n: -2, at: "18:00" } }, "2nd to last business day of the month at 18:00, UTC, calendar br"],
+    ["22nd", { timezone: "UTC", calendar: "br", businessDay: { n: 22, at: "09:30" } }, "22nd business day of the month at 09:30, UTC, calendar br"],
+    ["cron on business days", { cron: "0 5 * * *", timezone: "America/Sao_Paulo", calendar: "br" }, "0 5 * * * on business days, America/Sao_Paulo, calendar br"],
+    ["plain cron", { cron: "0 5 * * *", timezone: "UTC" }, "0 5 * * * (UTC)"],
+  ])("describes a %s schedule", (_name, schedule, want) => {
+    expect(scheduleOf(parseSpec({ tasks: [{ id: "a" }], schedule }))).toBe(want);
+  });
+
+  it.each([
     ["missing spec", undefined],
     ["wrong types", { tasks: "not a list" }],
     ["wrong nested types", { tasks: [{ id: 7 }] }],

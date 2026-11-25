@@ -35,6 +35,7 @@ import {
   type TaskRun,
   type Usage,
 } from "../gen/ajs/v1/run_pb";
+import { ScheduleService, type JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 
 // Synthetic data only.
@@ -155,6 +156,8 @@ export function calendar(name: string, over: Partial<Omit<Calendar, "$typeName" 
 
 export type Backend = {
   calendars: Calendar[];
+  // The current schedule of each job, by job name; a job without one has none.
+  schedules: Record<string, JobSchedule>;
   namespace: string;
   scopes: Scope[];
   jobs: Job[];
@@ -189,6 +192,7 @@ export function backend(over: Partial<Backend> = {}): Backend {
     namespace: "team-a",
     scopes: [Scope.READ, Scope.RUN],
     calendars: [],
+    schedules: {},
     jobs: [job("digest")],
     versions: [version("digest", 2), version("digest", 1)],
     runs: [run()],
@@ -324,6 +328,20 @@ export function transportFor(b: Backend) {
             throw new ConnectError("not in tests", Code.Unimplemented);
           },
           deleteCalendar() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+        });
+        router.service(ScheduleService, {
+          getSchedule(req, ctx) {
+            authed(ctx.requestHeader);
+            const s = b.schedules[req.jobName];
+            if (!s) throw notFound("schedule");
+            return { schedule: s };
+          },
+          pauseSchedule() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+          resumeSchedule() {
             throw new ConnectError("not in tests", Code.Unimplemented);
           },
         });

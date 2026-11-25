@@ -64,6 +64,28 @@ export function formatTime(t: Timestamp | undefined): string {
   return new Date(timestampMs(t)).toLocaleString();
 }
 
+// formatInZone renders a time as wall-clock time in an IANA time zone, e.g.
+// "Tue, Dec 1, 2026, 10:00", whatever the browser's zone.
+export function formatInZone(t: Timestamp | undefined, timeZone: string): string {
+  if (!t) {
+    return none;
+  }
+  const opts: Intl.DateTimeFormatOptions = {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  };
+  try {
+    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(timestampMs(t));
+  } catch {
+    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(timestampMs(t));
+  }
+}
+
 // formatDuration renders milliseconds as e.g. "850ms", "12.3s", "4m 05s", "2h 03m".
 export function formatDuration(ms: number): string {
   if (ms < 0) {
