@@ -506,3 +506,10 @@ label.check {
     margin-left: 0;
   }
 }
+
+.warning {
+  color: var(--warn);
+  background: var(--warn-bg);
+  padding: 0.5rem 0.75rem;
+  border-radius: 6px;
+}

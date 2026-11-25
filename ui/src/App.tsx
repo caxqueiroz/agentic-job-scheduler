@@ -3,6 +3,8 @@ import { useState, type FormEvent } from "react";
 import { Navigate, NavLink, Route, Routes } from "react-router";
 
 import { webTransport } from "./api";
+import { CalendarPage } from "./pages/CalendarPage";
+import { CalendarsPage } from "./pages/CalendarsPage";
 import { JobPage } from "./pages/JobPage";
 import { JobsPage } from "./pages/JobsPage";
 import { RunPage } from "./pages/RunPage";
@@ -38,6 +40,7 @@ function Shell({ session }: { session: Session }) {
         <nav>
           <NavLink to="/jobs">Jobs</NavLink>
           <NavLink to="/runs">Runs</NavLink>
+          <NavLink to="/calendars">Calendars</NavLink>
         </nav>
         <span className="namespace" title="Namespace of your token">
           Namespace: <strong>{session.namespace}</strong>
@@ -54,6 +57,8 @@ function Shell({ session }: { session: Session }) {
           <Route path="/runs" element={<RunsPage />} />
           <Route path="/runs/:id" element={<RunPage />} />
           <Route path="/runs/:id/tasks/:taskId" element={<TaskPage />} />
+          <Route path="/calendars" element={<CalendarsPage />} />
+          <Route path="/calendars/:name" element={<CalendarPage />} />
           <Route path="*" element={<p>Page not found.</p>} />
         </Routes>
       </main>

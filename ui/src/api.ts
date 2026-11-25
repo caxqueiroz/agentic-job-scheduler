@@ -2,12 +2,14 @@ import { Code, ConnectError, createClient, type Client, type Interceptor, type T
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 import { AuthService } from "./gen/ajs/v1/auth_pb";
+import { CalendarService } from "./gen/ajs/v1/calendar_pb";
 import { JobService } from "./gen/ajs/v1/job_pb";
 import { RunService } from "./gen/ajs/v1/run_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
 
 export type Clients = {
   auth: Client<typeof AuthService>;
+  calendars: Client<typeof CalendarService>;
   jobs: Client<typeof JobService>;
   runs: Client<typeof RunService>;
 };
@@ -15,6 +17,7 @@ export type Clients = {
 export function makeClients(transport: Transport): Clients {
   return {
     auth: createClient(AuthService, transport),
+    calendars: createClient(CalendarService, transport),
     jobs: createClient(JobService, transport),
     runs: createClient(RunService, transport),
   };

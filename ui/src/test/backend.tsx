@@ -7,6 +7,7 @@ import { vi } from "vitest";
 
 import { App } from "../App";
 import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
+import { CalendarSchema, CalendarService, HolidaySchema, Weekday, type Calendar } from "../gen/ajs/v1/calendar_pb";
 import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } from "../gen/ajs/v1/job_pb";
 import {
   ApprovalSchema,
@@ -135,7 +136,25 @@ export function logLine(taskRowId: string, attempt: number, seq: number, message
   });
 }
 
+// calendar is a business calendar with two synthetic 2026 holidays, complete
+// through the end of 2026.
+export function calendar(name: string, over: Partial<Omit<Calendar, "$typeName" | "$unknown">> = {}): Calendar {
+  return create(CalendarSchema, {
+    name,
+    weekendDays: [Weekday.SATURDAY, Weekday.SUNDAY],
+    holidaysThrough: "2026-12-31",
+    holidays: [
+      create(HolidaySchema, { date: "2026-01-01", name: "Synthetic New Year" }),
+      create(HolidaySchema, { date: "2026-12-25", name: "Synthetic Winter Day" }),
+    ],
+    createdAt: timestampFromMs(t0),
+    updatedAt: timestampFromMs(t0),
+    ...over,
+  });
+}
+
 export type Backend = {
+  calendars: Calendar[];
   namespace: string;
   scopes: Scope[];
   jobs: Job[];
@@ -169,6 +188,7 @@ export function backend(over: Partial<Backend> = {}): Backend {
   return {
     namespace: "team-a",
     scopes: [Scope.READ, Scope.RUN],
+    calendars: [],
     jobs: [job("digest")],
     versions: [version("digest", 2), version("digest", 1)],
     runs: [run()],
@@ -280,6 +300,31 @@ export function transportFor(b: Backend) {
           whoAmI(_req, ctx) {
             authed(ctx.requestHeader);
             return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1" });
+          },
+        });
+        router.service(CalendarService, {
+          listCalendars(_req, ctx) {
+            authed(ctx.requestHeader);
+            return { calendars: b.calendars.map((c) => ({ ...c, holidays: [] })) };
+          },
+          getCalendar(req, ctx) {
+            authed(ctx.requestHeader);
+            const c = b.calendars.find((x) => x.name === req.name);
+            if (!c) throw notFound("calendar");
+            const holidays = req.year === 0 ? c.holidays : c.holidays.filter((h) => h.date.startsWith(`${req.year}-`));
+            return { calendar: { ...c, holidays } };
+          },
+          createCalendar() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+          updateCalendar() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+          setHolidays() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
+          },
+          deleteCalendar() {
+            throw new ConnectError("not in tests", Code.Unimplemented);
           },
         });
         router.service(JobService, {
