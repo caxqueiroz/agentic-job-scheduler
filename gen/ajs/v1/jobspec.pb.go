@@ -403,7 +403,14 @@ type Schedule struct {
 	Timezone string `protobuf:"bytes,2,opt,name=timezone,proto3" json:"timezone,omitempty"`
 	// What happens when a run is due while the previous one is still running.
 	// Unset means skip.
-	Overlap       OverlapPolicy `protobuf:"varint,3,opt,name=overlap,proto3,enum=ajs.v1.OverlapPolicy" json:"overlap,omitempty"`
+	Overlap OverlapPolicy `protobuf:"varint,3,opt,name=overlap,proto3,enum=ajs.v1.OverlapPolicy" json:"overlap,omitempty"`
+	// Name of a calendar in the job's namespace. With cron, a run happens at
+	// every cron time whose local date is a business day. Empty means every
+	// cron time.
+	Calendar string `protobuf:"bytes,4,opt,name=calendar,proto3" json:"calendar,omitempty"`
+	// Run on the Nth business day of each month instead of on cron times.
+	// Exclusive with cron; requires calendar.
+	BusinessDay   *BusinessDay `protobuf:"bytes,5,opt,name=business_day,json=businessDay,proto3" json:"business_day,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -459,6 +466,76 @@ func (x *Schedule) GetOverlap() OverlapPolicy {
 	return OverlapPolicy_OVERLAP_POLICY_UNSPECIFIED
 }
 
+func (x *Schedule) GetCalendar() string {
+	if x != nil {
+		return x.Calendar
+	}
+	return ""
+}
+
+func (x *Schedule) GetBusinessDay() *BusinessDay {
+	if x != nil {
+		return x.BusinessDay
+	}
+	return nil
+}
+
+// BusinessDay is the rule "the Nth business day of the month at a time".
+type BusinessDay struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 1..23 from the start of the month, -1..-23 from its end (-1 is the
+	// last business day). Months without that many business days are skipped.
+	N int32 `protobuf:"varint,1,opt,name=n,proto3" json:"n,omitempty"`
+	// Time of day, HH:MM, in the schedule's time zone.
+	At            string `protobuf:"bytes,2,opt,name=at,proto3" json:"at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BusinessDay) Reset() {
+	*x = BusinessDay{}
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BusinessDay) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BusinessDay) ProtoMessage() {}
+
+func (x *BusinessDay) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BusinessDay.ProtoReflect.Descriptor instead.
+func (*BusinessDay) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *BusinessDay) GetN() int32 {
+	if x != nil {
+		return x.N
+	}
+	return 0
+}
+
+func (x *BusinessDay) GetAt() string {
+	if x != nil {
+		return x.At
+	}
+	return ""
+}
+
 // TaskSpec is one node of the job graph.
 type TaskSpec struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -487,7 +564,7 @@ type TaskSpec struct {
 
 func (x *TaskSpec) Reset() {
 	*x = TaskSpec{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[2]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -499,7 +576,7 @@ func (x *TaskSpec) String() string {
 func (*TaskSpec) ProtoMessage() {}
 
 func (x *TaskSpec) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[2]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -512,7 +589,7 @@ func (x *TaskSpec) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskSpec.ProtoReflect.Descriptor instead.
 func (*TaskSpec) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{2}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *TaskSpec) GetId() string {
@@ -608,7 +685,7 @@ type InputBinding struct {
 
 func (x *InputBinding) Reset() {
 	*x = InputBinding{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[3]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -620,7 +697,7 @@ func (x *InputBinding) String() string {
 func (*InputBinding) ProtoMessage() {}
 
 func (x *InputBinding) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[3]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -633,7 +710,7 @@ func (x *InputBinding) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InputBinding.ProtoReflect.Descriptor instead.
 func (*InputBinding) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{3}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *InputBinding) GetSource() isInputBinding_Source {
@@ -721,7 +798,7 @@ type JobInputRef struct {
 
 func (x *JobInputRef) Reset() {
 	*x = JobInputRef{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[4]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -733,7 +810,7 @@ func (x *JobInputRef) String() string {
 func (*JobInputRef) ProtoMessage() {}
 
 func (x *JobInputRef) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[4]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -746,7 +823,7 @@ func (x *JobInputRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInputRef.ProtoReflect.Descriptor instead.
 func (*JobInputRef) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{4}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *JobInputRef) GetField() string {
@@ -767,7 +844,7 @@ type TaskOutputRef struct {
 
 func (x *TaskOutputRef) Reset() {
 	*x = TaskOutputRef{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[5]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -779,7 +856,7 @@ func (x *TaskOutputRef) String() string {
 func (*TaskOutputRef) ProtoMessage() {}
 
 func (x *TaskOutputRef) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[5]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -792,7 +869,7 @@ func (x *TaskOutputRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskOutputRef.ProtoReflect.Descriptor instead.
 func (*TaskOutputRef) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{5}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *TaskOutputRef) GetTask() string {
@@ -818,7 +895,7 @@ type FanOutItem struct {
 
 func (x *FanOutItem) Reset() {
 	*x = FanOutItem{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[6]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +907,7 @@ func (x *FanOutItem) String() string {
 func (*FanOutItem) ProtoMessage() {}
 
 func (x *FanOutItem) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[6]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +920,7 @@ func (x *FanOutItem) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FanOutItem.ProtoReflect.Descriptor instead.
 func (*FanOutItem) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{6}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{7}
 }
 
 // FanOut runs a task once per item of a list.
@@ -861,7 +938,7 @@ type FanOut struct {
 
 func (x *FanOut) Reset() {
 	*x = FanOut{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[7]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -873,7 +950,7 @@ func (x *FanOut) String() string {
 func (*FanOut) ProtoMessage() {}
 
 func (x *FanOut) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[7]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -886,7 +963,7 @@ func (x *FanOut) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FanOut.ProtoReflect.Descriptor instead.
 func (*FanOut) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{7}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FanOut) GetItems() *InputBinding {
@@ -926,7 +1003,7 @@ type RetryPolicy struct {
 
 func (x *RetryPolicy) Reset() {
 	*x = RetryPolicy{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[8]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -938,7 +1015,7 @@ func (x *RetryPolicy) String() string {
 func (*RetryPolicy) ProtoMessage() {}
 
 func (x *RetryPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[8]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -951,7 +1028,7 @@ func (x *RetryPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryPolicy.ProtoReflect.Descriptor instead.
 func (*RetryPolicy) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{8}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *RetryPolicy) GetMaximumAttempts() uint32 {
@@ -1002,7 +1079,7 @@ type Timeouts struct {
 
 func (x *Timeouts) Reset() {
 	*x = Timeouts{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[9]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1014,7 +1091,7 @@ func (x *Timeouts) String() string {
 func (*Timeouts) ProtoMessage() {}
 
 func (x *Timeouts) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[9]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1027,7 +1104,7 @@ func (x *Timeouts) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Timeouts.ProtoReflect.Descriptor instead.
 func (*Timeouts) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{9}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *Timeouts) GetStartToClose() *durationpb.Duration {
@@ -1064,7 +1141,7 @@ type Idempotency struct {
 
 func (x *Idempotency) Reset() {
 	*x = Idempotency{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[10]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1076,7 +1153,7 @@ func (x *Idempotency) String() string {
 func (*Idempotency) ProtoMessage() {}
 
 func (x *Idempotency) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[10]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1089,7 +1166,7 @@ func (x *Idempotency) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Idempotency.ProtoReflect.Descriptor instead.
 func (*Idempotency) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{10}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Idempotency) GetMode() IdempotencyMode {
@@ -1118,7 +1195,7 @@ type TaskOutput struct {
 
 func (x *TaskOutput) Reset() {
 	*x = TaskOutput{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[11]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1130,7 +1207,7 @@ func (x *TaskOutput) String() string {
 func (*TaskOutput) ProtoMessage() {}
 
 func (x *TaskOutput) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[11]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1143,7 +1220,7 @@ func (x *TaskOutput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TaskOutput.ProtoReflect.Descriptor instead.
 func (*TaskOutput) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{11}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TaskOutput) GetName() string {
@@ -1173,7 +1250,7 @@ type Edge struct {
 
 func (x *Edge) Reset() {
 	*x = Edge{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[12]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1185,7 +1262,7 @@ func (x *Edge) String() string {
 func (*Edge) ProtoMessage() {}
 
 func (x *Edge) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[12]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1198,7 +1275,7 @@ func (x *Edge) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Edge.ProtoReflect.Descriptor instead.
 func (*Edge) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{12}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Edge) GetFrom() string {
@@ -1235,7 +1312,7 @@ type Condition struct {
 
 func (x *Condition) Reset() {
 	*x = Condition{}
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[13]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1247,7 +1324,7 @@ func (x *Condition) String() string {
 func (*Condition) ProtoMessage() {}
 
 func (x *Condition) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_jobspec_proto_msgTypes[13]
+	mi := &file_ajs_v1_jobspec_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1260,7 +1337,7 @@ func (x *Condition) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Condition.ProtoReflect.Descriptor instead.
 func (*Condition) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{13}
+	return file_ajs_v1_jobspec_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Condition) GetOutput() string {
@@ -1300,11 +1377,16 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\x05edges\x18\a \x03(\v2\f.ajs.v1.EdgeR\x05edges\x12\x18\n" +
 	"\aversion\x18\b \x01(\tR\aversion\x12:\n" +
 	"\vrun_timeout\x18\t \x01(\v2\x19.google.protobuf.DurationR\n" +
-	"runTimeout\"k\n" +
+	"runTimeout\"\xbf\x01\n" +
 	"\bSchedule\x12\x12\n" +
 	"\x04cron\x18\x01 \x01(\tR\x04cron\x12\x1a\n" +
 	"\btimezone\x18\x02 \x01(\tR\btimezone\x12/\n" +
-	"\aoverlap\x18\x03 \x01(\x0e2\x15.ajs.v1.OverlapPolicyR\aoverlap\"\x97\x04\n" +
+	"\aoverlap\x18\x03 \x01(\x0e2\x15.ajs.v1.OverlapPolicyR\aoverlap\x12\x1a\n" +
+	"\bcalendar\x18\x04 \x01(\tR\bcalendar\x126\n" +
+	"\fbusiness_day\x18\x05 \x01(\v2\x13.ajs.v1.BusinessDayR\vbusinessDay\"+\n" +
+	"\vBusinessDay\x12\f\n" +
+	"\x01n\x18\x01 \x01(\x05R\x01n\x12\x0e\n" +
+	"\x02at\x18\x02 \x01(\tR\x02at\"\x97\x04\n" +
 	"\bTaskSpec\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12$\n" +
 	"\x04kind\x18\x02 \x01(\x0e2\x10.ajs.v1.TaskKindR\x04kind\x12\x1a\n" +
@@ -1402,7 +1484,7 @@ func file_ajs_v1_jobspec_proto_rawDescGZIP() []byte {
 }
 
 var file_ajs_v1_jobspec_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_ajs_v1_jobspec_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_ajs_v1_jobspec_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_ajs_v1_jobspec_proto_goTypes = []any{
 	(OverlapPolicy)(0),          // 0: ajs.v1.OverlapPolicy
 	(TaskKind)(0),               // 1: ajs.v1.TaskKind
@@ -1410,59 +1492,61 @@ var file_ajs_v1_jobspec_proto_goTypes = []any{
 	(ConditionOp)(0),            // 3: ajs.v1.ConditionOp
 	(*JobSpec)(nil),             // 4: ajs.v1.JobSpec
 	(*Schedule)(nil),            // 5: ajs.v1.Schedule
-	(*TaskSpec)(nil),            // 6: ajs.v1.TaskSpec
-	(*InputBinding)(nil),        // 7: ajs.v1.InputBinding
-	(*JobInputRef)(nil),         // 8: ajs.v1.JobInputRef
-	(*TaskOutputRef)(nil),       // 9: ajs.v1.TaskOutputRef
-	(*FanOutItem)(nil),          // 10: ajs.v1.FanOutItem
-	(*FanOut)(nil),              // 11: ajs.v1.FanOut
-	(*RetryPolicy)(nil),         // 12: ajs.v1.RetryPolicy
-	(*Timeouts)(nil),            // 13: ajs.v1.Timeouts
-	(*Idempotency)(nil),         // 14: ajs.v1.Idempotency
-	(*TaskOutput)(nil),          // 15: ajs.v1.TaskOutput
-	(*Edge)(nil),                // 16: ajs.v1.Edge
-	(*Condition)(nil),           // 17: ajs.v1.Condition
-	nil,                         // 18: ajs.v1.TaskSpec.InputsEntry
-	(*structpb.Struct)(nil),     // 19: google.protobuf.Struct
-	(*durationpb.Duration)(nil), // 20: google.protobuf.Duration
-	(*structpb.Value)(nil),      // 21: google.protobuf.Value
+	(*BusinessDay)(nil),         // 6: ajs.v1.BusinessDay
+	(*TaskSpec)(nil),            // 7: ajs.v1.TaskSpec
+	(*InputBinding)(nil),        // 8: ajs.v1.InputBinding
+	(*JobInputRef)(nil),         // 9: ajs.v1.JobInputRef
+	(*TaskOutputRef)(nil),       // 10: ajs.v1.TaskOutputRef
+	(*FanOutItem)(nil),          // 11: ajs.v1.FanOutItem
+	(*FanOut)(nil),              // 12: ajs.v1.FanOut
+	(*RetryPolicy)(nil),         // 13: ajs.v1.RetryPolicy
+	(*Timeouts)(nil),            // 14: ajs.v1.Timeouts
+	(*Idempotency)(nil),         // 15: ajs.v1.Idempotency
+	(*TaskOutput)(nil),          // 16: ajs.v1.TaskOutput
+	(*Edge)(nil),                // 17: ajs.v1.Edge
+	(*Condition)(nil),           // 18: ajs.v1.Condition
+	nil,                         // 19: ajs.v1.TaskSpec.InputsEntry
+	(*structpb.Struct)(nil),     // 20: google.protobuf.Struct
+	(*durationpb.Duration)(nil), // 21: google.protobuf.Duration
+	(*structpb.Value)(nil),      // 22: google.protobuf.Value
 }
 var file_ajs_v1_jobspec_proto_depIdxs = []int32{
-	19, // 0: ajs.v1.JobSpec.input_schema:type_name -> google.protobuf.Struct
+	20, // 0: ajs.v1.JobSpec.input_schema:type_name -> google.protobuf.Struct
 	5,  // 1: ajs.v1.JobSpec.schedule:type_name -> ajs.v1.Schedule
-	6,  // 2: ajs.v1.JobSpec.tasks:type_name -> ajs.v1.TaskSpec
-	16, // 3: ajs.v1.JobSpec.edges:type_name -> ajs.v1.Edge
-	20, // 4: ajs.v1.JobSpec.run_timeout:type_name -> google.protobuf.Duration
+	7,  // 2: ajs.v1.JobSpec.tasks:type_name -> ajs.v1.TaskSpec
+	17, // 3: ajs.v1.JobSpec.edges:type_name -> ajs.v1.Edge
+	21, // 4: ajs.v1.JobSpec.run_timeout:type_name -> google.protobuf.Duration
 	0,  // 5: ajs.v1.Schedule.overlap:type_name -> ajs.v1.OverlapPolicy
-	1,  // 6: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
-	18, // 7: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
-	11, // 8: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
-	12, // 9: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
-	13, // 10: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
-	14, // 11: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
-	15, // 12: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
-	19, // 13: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
-	8,  // 14: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
-	21, // 15: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
-	9,  // 16: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
-	10, // 17: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
-	7,  // 18: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
-	20, // 19: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
-	20, // 20: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
-	20, // 21: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
-	20, // 22: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
-	20, // 23: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
-	2,  // 24: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
-	19, // 25: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
-	17, // 26: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
-	3,  // 27: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
-	21, // 28: ajs.v1.Condition.value:type_name -> google.protobuf.Value
-	7,  // 29: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
-	30, // [30:30] is the sub-list for method output_type
-	30, // [30:30] is the sub-list for method input_type
-	30, // [30:30] is the sub-list for extension type_name
-	30, // [30:30] is the sub-list for extension extendee
-	0,  // [0:30] is the sub-list for field type_name
+	6,  // 6: ajs.v1.Schedule.business_day:type_name -> ajs.v1.BusinessDay
+	1,  // 7: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
+	19, // 8: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
+	12, // 9: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
+	13, // 10: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
+	14, // 11: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
+	15, // 12: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
+	16, // 13: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
+	20, // 14: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
+	9,  // 15: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
+	22, // 16: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
+	10, // 17: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
+	11, // 18: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
+	8,  // 19: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
+	21, // 20: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
+	21, // 21: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
+	21, // 22: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
+	21, // 23: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
+	21, // 24: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
+	2,  // 25: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
+	20, // 26: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
+	18, // 27: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
+	3,  // 28: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
+	22, // 29: ajs.v1.Condition.value:type_name -> google.protobuf.Value
+	8,  // 30: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
+	31, // [31:31] is the sub-list for method output_type
+	31, // [31:31] is the sub-list for method input_type
+	31, // [31:31] is the sub-list for extension type_name
+	31, // [31:31] is the sub-list for extension extendee
+	0,  // [0:31] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_jobspec_proto_init() }
@@ -1470,7 +1554,7 @@ func file_ajs_v1_jobspec_proto_init() {
 	if File_ajs_v1_jobspec_proto != nil {
 		return
 	}
-	file_ajs_v1_jobspec_proto_msgTypes[3].OneofWrappers = []any{
+	file_ajs_v1_jobspec_proto_msgTypes[4].OneofWrappers = []any{
 		(*InputBinding_JobInput)(nil),
 		(*InputBinding_Literal)(nil),
 		(*InputBinding_TaskOutput)(nil),
@@ -1482,7 +1566,7 @@ func file_ajs_v1_jobspec_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_jobspec_proto_rawDesc), len(file_ajs_v1_jobspec_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   15,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

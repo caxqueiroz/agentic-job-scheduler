@@ -57,6 +57,22 @@ message Schedule {
   // What happens when a run is due while the previous one is still running.
   // Unset means skip.
   OverlapPolicy overlap = 3;
+  // Name of a calendar in the job's namespace. With cron, a run happens at
+  // every cron time whose local date is a business day. Empty means every
+  // cron time.
+  string calendar = 4;
+  // Run on the Nth business day of each month instead of on cron times.
+  // Exclusive with cron; requires calendar.
+  BusinessDay business_day = 5;
+}
+
+// BusinessDay is the rule "the Nth business day of the month at a time".
+message BusinessDay {
+  // 1..23 from the start of the month, -1..-23 from its end (-1 is the
+  // last business day). Months without that many business days are skipped.
+  int32 n = 1;
+  // Time of day, HH:MM, in the schedule's time zone.
+  string at = 2;
 }
 
 // OverlapPolicy says what a schedule does when a run is due while an earlier

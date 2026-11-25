@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	enumspb "go.temporal.io/api/enums/v1"
@@ -76,5 +77,77 @@ func TestOverlapMapping(t *testing.T) {
 	}
 	if _, err := OverlapToTemporal("queue"); err == nil {
 		t.Error("unknown policy mapped")
+	}
+}
+
+func TestFromSpecBusinessDay(t *testing.T) {
+	tests := []struct {
+		name    string
+		sched   string
+		want    Spec
+		wantBD  *BusinessDay
+		wantErr string
+	}{
+		{name: "cron and calendar", sched: `{"cron":"0 5 * * *","timezone":"America/Sao_Paulo","calendar":"br"}`,
+			want: Spec{Cron: "0 5 * * *", Timezone: "America/Sao_Paulo", Calendar: "br", Overlap: OverlapSkip}},
+		{name: "business day", sched: `{"timezone":"America/Sao_Paulo","calendar":"br","businessDay":{"n":1,"at":"10:00"}}`,
+			want: Spec{Timezone: "America/Sao_Paulo", Calendar: "br", Overlap: OverlapSkip}, wantBD: &BusinessDay{N: 1, Hour: 10}},
+		{name: "last, default zone", sched: `{"calendar":"br","businessDay":{"n":-1,"at":"23:59"}}`,
+			want: Spec{Timezone: "UTC", Calendar: "br", Overlap: OverlapSkip}, wantBD: &BusinessDay{N: -1, Hour: 23, Minute: 59}},
+		{name: "both", sched: `{"cron":"0 5 * * *","calendar":"br","businessDay":{"n":1,"at":"10:00"}}`, wantErr: "cron or businessDay, not both"},
+		{name: "no calendar", sched: `{"businessDay":{"n":1,"at":"10:00"}}`, wantErr: "businessDay needs a calendar"},
+		{name: "neither", sched: `{}`, wantErr: "cron"},
+		{name: "n 0", sched: `{"calendar":"br","businessDay":{"n":0,"at":"10:00"}}`, wantErr: "business day 0 out of range"},
+		{name: "n 24", sched: `{"calendar":"br","businessDay":{"n":24,"at":"10:00"}}`, wantErr: "business day 24 out of range"},
+		{name: "n -24", sched: `{"calendar":"br","businessDay":{"n":-24,"at":"10:00"}}`, wantErr: "business day -24 out of range"},
+		{name: "at 24:00", sched: `{"calendar":"br","businessDay":{"n":1,"at":"24:00"}}`, wantErr: "at must be HH:MM"},
+		{name: "at 9:00", sched: `{"calendar":"br","businessDay":{"n":1,"at":"9:00"}}`, wantErr: "at must be HH:MM"},
+		{name: "at seconds", sched: `{"calendar":"br","businessDay":{"n":1,"at":"10:00:00"}}`, wantErr: "at must be HH:MM"},
+		{name: "at empty", sched: `{"calendar":"br","businessDay":{"n":1}}`, wantErr: "at must be HH:MM"},
+		{name: "calendar name", sched: `{"cron":"0 5 * * *","calendar":"BR"}`, wantErr: `invalid calendar name "BR"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok, err := FromSpec([]byte(`{"schedule":` + tt.sched + `}`))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !ok {
+				t.Fatalf("FromSpec: %v, ok %v", err, ok)
+			}
+			bd := got.BusinessDay
+			got.BusinessDay = nil
+			if got != tt.want {
+				t.Fatalf("FromSpec = %+v, want %+v", got, tt.want)
+			}
+			if (bd == nil) != (tt.wantBD == nil) || (bd != nil && *bd != *tt.wantBD) {
+				t.Fatalf("BusinessDay = %+v, want %+v", bd, tt.wantBD)
+			}
+		})
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	tests := []struct {
+		spec Spec
+		want string
+	}{
+		{Spec{Timezone: "America/Sao_Paulo", Calendar: "br", BusinessDay: &BusinessDay{N: 1, Hour: 10}},
+			"1st business day of the month at 10:00, America/Sao_Paulo, calendar br"},
+		{Spec{Timezone: "UTC", Calendar: "br", BusinessDay: &BusinessDay{N: -1, Hour: 18}},
+			"last business day of the month at 18:00, UTC, calendar br"},
+		{Spec{Timezone: "UTC", Calendar: "br", BusinessDay: &BusinessDay{N: -2, Hour: 18}},
+			"2nd to last business day of the month at 18:00, UTC, calendar br"},
+		{Spec{Cron: "0 5 * * *", Timezone: "America/Sao_Paulo", Calendar: "br"},
+			"0 5 * * * on business days, America/Sao_Paulo, calendar br"},
+		{Spec{Cron: "0 5 * * *", Timezone: "UTC"}, "0 5 * * *, UTC"},
+	}
+	for _, tt := range tests {
+		if got := Describe(tt.spec); got != tt.want {
+			t.Errorf("Describe = %q, want %q", got, tt.want)
+		}
 	}
 }

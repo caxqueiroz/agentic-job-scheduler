@@ -12,6 +12,8 @@ package schedules
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +21,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 )
 
 // Overlap policies stored in job_schedules.overlap.
@@ -34,11 +37,66 @@ func ScheduleID(nsID, jobID uuid.UUID) string {
 	return "ajs-" + nsID.String() + "-" + jobID.String()
 }
 
-// Spec is a job spec's schedule, validated.
+// Spec is a job spec's schedule, validated. Exactly one of Cron and
+// BusinessDay is set; BusinessDay needs a Calendar.
 type Spec struct {
 	Cron     string
 	Timezone string
 	Overlap  string // OverlapSkip, OverlapBufferOne or OverlapAllowAll
+	// Calendar names a calendar in the job's namespace; empty means none.
+	Calendar    string
+	BusinessDay *BusinessDay
+}
+
+// BusinessDay is the rule "the Nth business day of the month at
+// Hour:Minute" in the schedule's time zone.
+type BusinessDay struct {
+	N            int
+	Hour, Minute int
+}
+
+// At is the time of day as HH:MM.
+func (b BusinessDay) At() string { return fmt.Sprintf("%02d:%02d", b.Hour, b.Minute) }
+
+var (
+	calendarName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	timeOfDay    = regexp.MustCompile(`^([01][0-9]|2[0-3]):([0-5][0-9])$`)
+)
+
+func businessDayFrom(pb *ajsv1.BusinessDay) (*BusinessDay, error) {
+	if err := calendar.ValidN(int(pb.GetN())); err != nil {
+		return nil, fmt.Errorf("schedule: businessDay: %w", err)
+	}
+	m := timeOfDay.FindStringSubmatch(pb.GetAt())
+	if m == nil {
+		return nil, fmt.Errorf("schedule: businessDay: at must be HH:MM (00:00 to 23:59), not %q", pb.GetAt())
+	}
+	// The pattern admits only two-digit numbers in range.
+	h, _ := strconv.Atoi(m[1])
+	mi, _ := strconv.Atoi(m[2])
+	return &BusinessDay{N: int(pb.GetN()), Hour: h, Minute: mi}, nil
+}
+
+// Describe writes the schedule's rule in words, e.g. "1st business day of
+// the month at 10:00, America/Sao_Paulo, calendar br".
+func Describe(s Spec) string {
+	if s.Calendar == "" {
+		return s.Cron + ", " + s.Timezone
+	}
+	rule := s.Cron + " on business days"
+	if b := s.BusinessDay; b != nil {
+		var nth string
+		switch {
+		case b.N == -1:
+			nth = "last"
+		case b.N < 0:
+			nth = calendar.Ordinal(-b.N) + " to last"
+		default:
+			nth = calendar.Ordinal(b.N)
+		}
+		rule = nth + " business day of the month at " + b.At()
+	}
+	return rule + ", " + s.Timezone + ", calendar " + s.Calendar
 }
 
 // FromSpec reads the schedule of a job spec (proto3 JSON). ok is false when
@@ -56,9 +114,24 @@ func FromSpec(specJSON []byte) (s Spec, ok bool, err error) {
 	if err := protojson.Unmarshal(raw, &pb); err != nil {
 		return Spec{}, false, fmt.Errorf("schedule: %w", err)
 	}
-	cron, err := ValidateCron(pb.GetCron())
-	if err != nil {
-		return Spec{}, false, fmt.Errorf("schedule: %w", err)
+	out := Spec{Calendar: pb.GetCalendar()}
+	if out.Calendar != "" && !calendarName.MatchString(out.Calendar) {
+		return Spec{}, false, fmt.Errorf("schedule: invalid calendar name %q: use lower-case letters, digits and hyphens, starting with a letter", out.Calendar)
+	}
+	switch {
+	case pb.GetBusinessDay() != nil && pb.GetCron() != "":
+		return Spec{}, false, fmt.Errorf("schedule: give cron or businessDay, not both")
+	case pb.GetBusinessDay() != nil:
+		if out.Calendar == "" {
+			return Spec{}, false, fmt.Errorf("schedule: businessDay needs a calendar")
+		}
+		if out.BusinessDay, err = businessDayFrom(pb.GetBusinessDay()); err != nil {
+			return Spec{}, false, err
+		}
+	default:
+		if out.Cron, err = ValidateCron(pb.GetCron()); err != nil {
+			return Spec{}, false, fmt.Errorf("schedule: %w", err)
+		}
 	}
 	tz := pb.GetTimezone()
 	if tz == "" {
@@ -71,7 +144,8 @@ func FromSpec(specJSON []byte) (s Spec, ok bool, err error) {
 	if err != nil {
 		return Spec{}, false, err
 	}
-	return Spec{Cron: cron, Timezone: tz, Overlap: overlap}, true, nil
+	out.Timezone, out.Overlap = tz, overlap
+	return out, true, nil
 }
 
 func overlapName(p ajsv1.OverlapPolicy) (string, error) {
