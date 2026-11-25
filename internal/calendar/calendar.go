@@ -47,6 +47,9 @@ func (d Date) Weekday() time.Weekday { return d.utc().Weekday() }
 // AddDays returns d moved by n days.
 func (d Date) AddDays(n int) Date { return dateOf(d.utc().AddDate(0, 0, n)) }
 
+// AddMonths returns d moved by n months, normalised like time.AddDate.
+func (d Date) AddMonths(n int) Date { return dateOf(d.utc().AddDate(0, n, 0)) }
+
 // Before reports whether d is earlier than o.
 func (d Date) Before(o Date) bool { return d.utc().Before(o.utc()) }
 
@@ -132,6 +135,51 @@ func (c *Calendar) NthBusinessDay(year int, month time.Month, n int) (Date, bool
 		d = d.AddDays(step)
 	}
 	return Date{}, false
+}
+
+// NthBusinessDays returns the nth business day of each month that falls
+// within [from, to], in order. Months without one are skipped.
+func (c *Calendar) NthBusinessDays(n int, from, to Date) []Date {
+	var out []Date
+	y, m := from.Year, from.Month
+	for y < to.Year || (y == to.Year && m <= to.Month) {
+		if d, ok := c.NthBusinessDay(y, m, n); ok && !d.Before(from) && !to.Before(d) {
+			out = append(out, d)
+		}
+		if m++; m > time.December {
+			y, m = y+1, time.January
+		}
+	}
+	return out
+}
+
+// MaxBusinessDaysInMonth is the most business days any month can have,
+// holidays aside: k open weekdays occur 4 times each, and a 31-day month
+// adds 3 more days, all open when k >= 3.
+func (c *Calendar) MaxBusinessDaysInMonth() int {
+	k := 0
+	for _, w := range c.weekend {
+		if !w {
+			k++
+		}
+	}
+	return 4*k + min(3, k)
+}
+
+// Ordinal writes n as 1st, 2nd, 3rd, 4th, ..., 11th, 12th, 13th, 21st.
+func Ordinal(n int) string {
+	suffix := "th"
+	if n%100 < 11 || n%100 > 13 {
+		switch n % 10 {
+		case 1:
+			suffix = "st"
+		case 2:
+			suffix = "nd"
+		case 3:
+			suffix = "rd"
+		}
+	}
+	return fmt.Sprintf("%d%s", n, suffix)
 }
 
 func daysIn(year int, month time.Month) int {

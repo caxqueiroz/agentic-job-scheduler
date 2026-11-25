@@ -188,3 +188,75 @@ func TestParseWeekday(t *testing.T) {
 		}
 	}
 }
+
+func TestNthBusinessDays(t *testing.T) {
+	cal, err := New(satSun(), []Holiday{{Date: Date{2027, time.January, 1}, Name: "Synthetic New Year"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name     string
+		n        int
+		from, to string
+		want     []string
+	}{
+		{"first, from mid-month", 1, "2026-12-15", "2027-03-31", []string{"2027-01-04", "2027-02-01", "2027-03-01"}},
+		{"last", -1, "2027-01-01", "2027-02-28", []string{"2027-01-29", "2027-02-26"}},
+		{"23rd skips short months", 23, "2027-01-01", "2027-12-31", []string{"2027-03-31", "2027-12-31"}},
+		{"from after to", 1, "2027-02-01", "2027-01-01", nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, d := range cal.NthBusinessDays(tt.n, mustDate(t, tt.from), mustDate(t, tt.to)) {
+				got = append(got, d.String())
+			}
+			if len(got) != len(tt.want) {
+				t.Fatalf("got %v, want %v", got, tt.want)
+			}
+			for i := range got {
+				if got[i] != tt.want[i] {
+					t.Fatalf("got %v, want %v", got, tt.want)
+				}
+			}
+		})
+	}
+}
+
+func TestMaxBusinessDaysInMonth(t *testing.T) {
+	tests := []struct {
+		name    string
+		weekend []time.Weekday
+		want    int
+	}{
+		{"sat sun", satSun(), 23},
+		{"fri sat", []time.Weekday{time.Friday, time.Saturday}, 23},
+		{"monday only", []time.Weekday{time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}, 5},
+		{"no weekend", nil, 31},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cal, err := New(tt.weekend, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := cal.MaxBusinessDaysInMonth(); got != tt.want {
+				t.Fatalf("got %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestOrdinal(t *testing.T) {
+	for n, want := range map[int]string{1: "1st", 2: "2nd", 3: "3rd", 4: "4th", 11: "11th", 12: "12th", 13: "13th", 21: "21st", 22: "22nd", 23: "23rd"} {
+		if got := Ordinal(n); got != want {
+			t.Errorf("Ordinal(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+func TestAddMonths(t *testing.T) {
+	if got := mustDate(t, "2026-11-25").AddMonths(13).String(); got != "2027-12-25" {
+		t.Fatalf("got %s", got)
+	}
+}
