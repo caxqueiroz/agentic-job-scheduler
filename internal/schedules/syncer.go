@@ -202,6 +202,7 @@ func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) 
 	return w, horizon, nil
 }
 
+// ParseAt parses a business-day time of day, HH:MM.
 func ParseAt(s string) (hour, minute int, err error) {
 	m := timeOfDay.FindStringSubmatch(s)
 	if m == nil {
