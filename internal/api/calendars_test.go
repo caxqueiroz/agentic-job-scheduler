@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -327,5 +328,57 @@ func TestSetHolidaysOnWeekend(t *testing.T) {
 	}
 	if !slices.Equal(holidayDates(got), []string{"2026-02-07 Synthetic Saturday Holiday"}) {
 		t.Fatalf("holidays = %v", holidayDates(got))
+	}
+}
+
+// Concurrent replacements of the same range all succeed, one after another.
+func TestSetHolidaysConcurrent(t *testing.T) {
+	h := newHarness(t)
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	createCalendar(t, admin, "br")
+	const n = 10
+	errs := make(chan error, n)
+	for range n {
+		go func() {
+			_, err := setHolidays(admin, year2026())
+			errs <- err
+		}()
+	}
+	for range n {
+		if err := <-errs; err != nil {
+			t.Errorf("concurrent SetHolidays: %v", err)
+		}
+	}
+	got, err := getCalendar(admin, "br", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.GetHolidays()) != 2 {
+		t.Fatalf("holidays = %v", holidayDates(got))
+	}
+}
+
+// A calendar deleted while its holidays are being set answers not_found.
+func TestSetHolidaysRacingDelete(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	for i := range 10 {
+		name := fmt.Sprintf("br-%d", i)
+		createCalendar(t, admin, name)
+		req := year2026()
+		req.Name = name
+		done := make(chan error, 1)
+		go func() {
+			_, err := admin.calendars.DeleteCalendar(ctx, connect.NewRequest(&ajsv1.DeleteCalendarRequest{Name: name}))
+			done <- err
+		}()
+		_, err := setHolidays(admin, req)
+		if err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			t.Fatalf("SetHolidays racing a delete: %v (code %v), want success or not_found", err, connect.CodeOf(err))
+		}
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }

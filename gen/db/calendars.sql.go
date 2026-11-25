@@ -212,6 +212,34 @@ func (q *Queries) ListCalendars(ctx context.Context, arg ListCalendarsParams) ([
 	return items, nil
 }
 
+const lockCalendar = `-- name: LockCalendar :one
+SELECT id, namespace_id, name, weekend_days, holidays_through, created_at, updated_at FROM calendars
+WHERE namespace_id = $1 AND id = $2
+FOR UPDATE
+`
+
+type LockCalendarParams struct {
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Locks a calendar row for the rest of the transaction, so changes to its
+// holidays never interleave and a concurrent delete is seen.
+func (q *Queries) LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error) {
+	row := q.db.QueryRow(ctx, lockCalendar, arg.NamespaceID, arg.ID)
+	var i Calendar
+	err := row.Scan(
+		&i.ID,
+		&i.NamespaceID,
+		&i.Name,
+		&i.WeekendDays,
+		&i.HolidaysThrough,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setCalendarHolidaysThrough = `-- name: SetCalendarHolidaysThrough :one
 UPDATE calendars SET holidays_through = $1, updated_at = now()
 WHERE namespace_id = $2 AND id = $3

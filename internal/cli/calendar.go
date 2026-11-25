@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -20,7 +21,7 @@ commands:
   create NAME [--weekend sat,sun]   create a calendar (default weekend: sat,sun)
   list                              list the namespace's calendars
   show NAME [--year YYYY]           show a calendar and its holidays
-  set-weekend NAME --weekend D,D    change a calendar's weekend days
+  set-weekend NAME --weekend D,D    change a calendar's weekend days (none: no weekend)
   holidays set NAME --file PATH (--year YYYY | --from DATE --to DATE) [--through DATE]
                                     replace the holidays of a year or range
   delete NAME                       delete a calendar
@@ -32,7 +33,8 @@ takes --api URL and --json.
 const calendarHolidaysUsage = `usage: ajs calendar holidays set NAME --file PATH (--year YYYY | --from DATE --to DATE) [--through DATE] [--api URL] [--json]
   Replace the calendar's holidays between --from and --to (or the whole of
   --year) with the ones in --file, and mark the list complete through
-  --through (default: the end of the range). Holidays outside the range are
+  --through (default: the end of the range, or the calendar's current
+  date if that is later). Holidays outside the range are
   kept. The file is CSV with date,name lines (a header row is optional), or
   a JSON array of {"date", "name"} when it ends in .json.
 `
@@ -115,10 +117,18 @@ func calendarCreate(ctx context.Context, c *cmdEnv, args []string) int {
 
 func calendarSetWeekend(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(calendarUsage)
-	weekend := fs.String("weekend", "", "weekend days, e.g. fri,sat (empty: none)")
+	weekend := fs.String("weekend", "", "weekend days, e.g. fri,sat, or none")
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
 		return c.parseExit
+	}
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "weekend" })
+	if !given {
+		return c.usageError("--weekend is required (use --weekend none for no weekend days)")
+	}
+	if strings.EqualFold(strings.TrimSpace(*weekend), "none") {
+		*weekend = ""
 	}
 	days, err := parseWeekend(*weekend)
 	if err != nil {
@@ -213,9 +223,6 @@ func calendarHolidaysSet(ctx context.Context, c *cmdEnv, args []string) int {
 	case *from == "" || *to == "":
 		return c.usageError("give --year, or both --from and --to")
 	}
-	if *through == "" {
-		*through = *to
-	}
 	data, err := os.ReadFile(*file)
 	if err != nil {
 		return c.fail(fmt.Errorf("read %s: %w", *file, err))
@@ -227,6 +234,19 @@ func calendarHolidaysSet(ctx context.Context, c *cmdEnv, args []string) int {
 	cl, err := c.connect()
 	if err != nil {
 		return c.fail(err)
+	}
+	if *through == "" {
+		// Default: the end of the range, but never earlier than what the
+		// calendar already says, so fixing a past year keeps later coverage.
+		cur, err := cl.calendars.GetCalendar(ctx, connect.NewRequest(&ajsv1.GetCalendarRequest{Name: pos[0], Year: 1}))
+		if err != nil {
+			return c.fail(err)
+		}
+		*through = *to
+		// YYYY-MM-DD strings compare in date order.
+		if t := cur.Msg.GetCalendar().GetHolidaysThrough(); t > *through {
+			*through = t
+		}
 	}
 	resp, err := cl.calendars.SetHolidays(ctx, connect.NewRequest(&ajsv1.SetHolidaysRequest{
 		Name: pos[0], From: *from, To: *to, Holidays: holidays, HolidaysThrough: *through,

@@ -89,3 +89,60 @@ func TestCalendarUsage(t *testing.T) {
 		})
 	}
 }
+
+// Fixing an older year must not move the coverage date back.
+func TestHolidaysSetKeepsLaterCoverage(t *testing.T) {
+	a := newTestAPI(t)
+	env := a.env(map[string]string{"AJS_TOKEN": a.token("team-a", auth.ScopeAdmin)})
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	y2026 := write("2026.csv", "2026-12-25,Synthetic Winter Day\n")
+	y2027 := write("2027.csv", "2027-01-01,Synthetic New Year\n")
+	for _, args := range [][]string{
+		{"calendar", "create", "br"},
+		{"calendar", "holidays", "set", "br", "--file", y2026, "--year", "2026"},
+		{"calendar", "holidays", "set", "br", "--file", y2027, "--year", "2027"},
+		{"calendar", "holidays", "set", "br", "--file", y2026, "--year", "2026"},
+	} {
+		if code, _, stderr := runCLI(t, env, args...); code != exitOK {
+			t.Fatalf("%v: code %d: %s", args, code, stderr)
+		}
+	}
+	_, stdout, _ := runCLI(t, env, "calendar", "show", "br")
+	if !strings.Contains(stdout, "holidays entered through 2027-12-31") {
+		t.Fatalf("coverage moved back: %q", stdout)
+	}
+	// An explicit --through still sets it.
+	if code, _, stderr := runCLI(t, env, "calendar", "holidays", "set", "br", "--file", y2026, "--year", "2026", "--through", "2026-12-31"); code != exitOK {
+		t.Fatal(stderr)
+	}
+	_, stdout, _ = runCLI(t, env, "calendar", "show", "br")
+	if !strings.Contains(stdout, "holidays entered through 2026-12-31") {
+		t.Fatalf("explicit --through ignored: %q", stdout)
+	}
+}
+
+// set-weekend without --weekend is a usage error, not "no weekend".
+func TestSetWeekendNeedsFlag(t *testing.T) {
+	a := newTestAPI(t)
+	env := a.env(map[string]string{"AJS_TOKEN": a.token("team-a", auth.ScopeAdmin)})
+	if code, _, stderr := runCLI(t, env, "calendar", "create", "br"); code != exitOK {
+		t.Fatal(stderr)
+	}
+	if code, _, _ := runCLI(t, env, "calendar", "set-weekend", "br"); code != exitUsage {
+		t.Fatalf("set-weekend without --weekend: code %d, want %d", code, exitUsage)
+	}
+	_, stdout, _ := runCLI(t, env, "calendar", "show", "br")
+	if !strings.Contains(stdout, "weekend: Sat, Sun") {
+		t.Fatalf("weekend changed: %q", stdout)
+	}
+	if code, stdout, stderr := runCLI(t, env, "calendar", "set-weekend", "br", "--weekend", "none"); code != exitOK || !strings.Contains(stdout, "weekend: none") {
+		t.Fatalf("--weekend none: code %d, %q %q", code, stdout, stderr)
+	}
+}

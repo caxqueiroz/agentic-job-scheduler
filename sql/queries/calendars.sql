@@ -41,3 +41,10 @@ WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id
 -- name: InsertCalendarHoliday :exec
 INSERT INTO calendar_holidays (namespace_id, calendar_id, date, name)
 VALUES (@namespace_id, @calendar_id, @date, @name);
+
+-- name: LockCalendar :one
+-- Locks a calendar row for the rest of the transaction, so changes to its
+-- holidays never interleave and a concurrent delete is seen.
+SELECT * FROM calendars
+WHERE namespace_id = @namespace_id AND id = @id
+FOR UPDATE;

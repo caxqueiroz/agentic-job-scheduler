@@ -313,6 +313,9 @@ func (s *CalendarServer) SetHolidays(ctx context.Context, req *connect.Request[a
 	}
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
+		if _, err := q.LockCalendar(ctx, db.LockCalendarParams{NamespaceID: p.NamespaceID, ID: cal.ID}); err != nil {
+			return fmt.Errorf("lock calendar: %w", err)
+		}
 		if err := q.DeleteCalendarHolidaysInRange(ctx, db.DeleteCalendarHolidaysInRangeParams{
 			NamespaceID: p.NamespaceID, CalendarID: cal.ID, FromDate: pgDate(ch.from), ToDate: pgDate(ch.to),
 		}); err != nil {

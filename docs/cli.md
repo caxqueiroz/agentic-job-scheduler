@@ -114,8 +114,9 @@ date,name
 A file ending in `.json` is read as `[{"date": "2027-01-01", "name": "..."}]`
 instead. `holidays set` replaces only the holidays inside the year (or
 `--from`..`--to`), so running it again with the same file changes nothing,
-and marks the list complete through the end of the range unless `--through`
-says otherwise. A bad line is reported by its number before anything is
+and marks the list complete through the end of the range (never earlier than
+the calendar's current date, so fixing a past year keeps later years
+covered) unless `--through` says otherwise. A bad line is reported by its number before anything is
 sent.
 
 ## Output and exit codes

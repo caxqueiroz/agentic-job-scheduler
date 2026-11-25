@@ -93,6 +93,9 @@ type Querier interface {
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
+	// Locks a calendar row for the rest of the transaction, so changes to its
+	// holidays never interleave and a concurrent delete is seen.
+	LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error)
 	// Serialises concurrent deploys of one job inside a transaction.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
 	// Held while the row is applied to Temporal: syncs of one job never overlap
