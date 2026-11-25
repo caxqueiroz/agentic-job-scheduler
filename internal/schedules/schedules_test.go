@@ -151,3 +151,18 @@ func TestDescribe(t *testing.T) {
 		}
 	}
 }
+
+// The SDK's business-day fixture reads back as the rule it was written with.
+func TestFromSpecSDKFixture(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/jobspec/business_day.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := FromSpec(data)
+	if err != nil || !ok {
+		t.Fatalf("FromSpec: %v, ok %v", err, ok)
+	}
+	if got.Calendar != "br" || got.BusinessDay == nil || *got.BusinessDay != (BusinessDay{N: 1, Hour: 10}) || got.Timezone != "America/Sao_Paulo" {
+		t.Fatalf("FromSpec = %+v (%+v)", got, got.BusinessDay)
+	}
+}

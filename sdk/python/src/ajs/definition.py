@@ -59,6 +59,19 @@ class RetryPolicy:
 
 
 @dataclass(frozen=True)
+class BusinessDay:
+    """The ``n``-th business day of the month at ``at`` (``HH:MM``).
+
+    ``n`` is 1..23 from the start of the month or -1..-23 from its end
+    (-1 is the last business day). Months without that many business days
+    are skipped.
+    """
+
+    n: int
+    at: str
+
+
+@dataclass(frozen=True)
 class Schedule:
     """A cron schedule, evaluated in ``timezone``.
 
@@ -66,11 +79,31 @@ class Schedule:
     scheduled run is still running: ``"skip"`` it (the default), start it
     when the running one ends (``"buffer_one"``, at most one waiting), or
     start it at once (``"allow_all"``).
+
+    ``calendar`` names a business calendar of the job's namespace: the job
+    then runs only at cron times whose local date is a business day. Use
+    :meth:`business_day` to run on the Nth business day of each month
+    instead.
     """
 
-    cron: str
+    cron: str = ""
     timezone: str = "UTC"
     overlap: OverlapPolicy = "skip"
+    calendar: str | None = None
+    rule: BusinessDay | None = None
+
+    @classmethod
+    def business_day(
+        cls,
+        n: int,
+        *,
+        at: str,
+        calendar: str,
+        timezone: str = "UTC",
+        overlap: OverlapPolicy = "skip",
+    ) -> Schedule:
+        """Run at ``at`` on the ``n``-th business day of each month of ``calendar``."""
+        return cls(timezone=timezone, overlap=overlap, calendar=calendar, rule=BusinessDay(n, at))
 
 
 @dataclass(frozen=True)

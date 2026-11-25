@@ -146,6 +146,32 @@ happens when a run is due while the last one still runs: `skip`,
 `ScheduleService/PauseSchedule` and `ResumeSchedule`. See
 [`scheduled.py`](../examples/scheduled.py).
 
+### Business days
+
+A schedule can name a business calendar of the job's namespace (weekend
+days plus the holidays your team enters; see
+[Calendars](cli.md#calendars)). With a cron expression, the job runs only
+at cron times whose local date, in `timezone`, is a business day:
+
+```python
+@ajs.job(schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br"))
+def catalogue(): ...
+```
+
+Or run on the Nth business day of each month at a time of day. `n` is 1..23
+from the start of the month or -1..-23 from its end (`-1` is the last
+business day), and a month without that many business days is skipped:
+
+```python
+@ajs.job(schedule=ajs.Schedule.business_day(1, at="10:00",
+                                            timezone="America/Sao_Paulo", calendar="br"))
+def client_reports(): ...
+```
+
+Deploying fails if the calendar doesn't exist. After the holidays a calendar
+lists through (`holidays_through`), runs skip only weekends; the schedule
+warns about this from 60 days before.
+
 ## Logs and context
 
 Inside a task, `ajs.current_task()` has the run id, task id, fan-out item,

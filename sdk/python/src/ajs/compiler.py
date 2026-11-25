@@ -20,6 +20,7 @@ from typing import Final, TypeGuard
 from ajs.definition import (
     APPROVAL_OUTPUTS,
     KINDS,
+    BusinessDay,
     ConditionDef,
     Definition,
     EdgeDef,
@@ -221,6 +222,33 @@ def _cron_item_problem(item: str, low: int, high: int, names: Mapping[str, int])
     return None
 
 
+#: Calendar names; mirrors calendarName in internal/schedules/schedules.go.
+_CALENDAR_NAME: Final = re.compile(r"[a-z][a-z0-9-]{0,62}")
+#: HH:MM, 00:00 to 23:59; mirrors timeOfDay in internal/schedules/schedules.go.
+_TIME_OF_DAY: Final = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+#: Mirrors calendar.MaxN in internal/calendar/calendar.go.
+_MAX_BUSINESS_DAY: Final = 23
+
+
+def _business_day(rule: object, problems: _Problems) -> JSONObject | None:
+    if not isinstance(rule, BusinessDay):
+        problems.add("schedule", "rule must be an ajs.BusinessDay(n, at)")
+        return None
+    n, at = rule.n, rule.at
+    ok = True
+    if isinstance(n, bool) or not isinstance(n, int) or n == 0 or abs(n) > _MAX_BUSINESS_DAY:
+        problems.add(
+            "schedule",
+            f"businessDay: business day {n} out of range: use 1..{_MAX_BUSINESS_DAY}, "
+            f"or -1..-{_MAX_BUSINESS_DAY} from the end of the month",
+        )
+        ok = False
+    if not isinstance(at, str) or not _TIME_OF_DAY.fullmatch(at):
+        problems.add("schedule", f"businessDay: at must be HH:MM (00:00 to 23:59), not {at!r}")
+        ok = False
+    return {"n": n, "at": at} if ok else None
+
+
 def _schedule(value: object, problems: _Problems) -> JSONObject | None:
     if value is None:
         return None
@@ -232,15 +260,38 @@ def _schedule(value: object, problems: _Problems) -> JSONObject | None:
     if not isinstance(value.cron, str) or not isinstance(value.timezone, str):
         problems.add("schedule", "cron and timezone must be strings")
         return None
-    for problem in cron_problems(value.cron):
-        problems.add("schedule", problem)
+    out: JSONObject = {}
+    business_day: JSONObject | None = None
+    calendar = value.calendar
+    if calendar is not None and (
+        not isinstance(calendar, str) or not _CALENDAR_NAME.fullmatch(calendar)
+    ):
+        problems.add(
+            "schedule",
+            f'invalid calendar name "{calendar}": use lower-case letters, digits and '
+            "hyphens, starting with a letter",
+        )
+    if value.rule is not None and value.cron:
+        problems.add("schedule", "give cron or businessDay, not both")
+    elif value.rule is not None:
+        if not calendar:
+            problems.add("schedule", "businessDay needs a calendar")
+        business_day = _business_day(value.rule, problems)
+    else:
+        for problem in cron_problems(value.cron):
+            problems.add("schedule", problem)
+        out["cron"] = " ".join(value.cron.split())
     try:
         zoneinfo.ZoneInfo(value.timezone)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
         problems.add(
             "schedule", f"unknown time zone {value.timezone!r}; use an IANA name like 'UTC'"
         )
-    out: JSONObject = {"cron": " ".join(value.cron.split()), "timezone": value.timezone}
+    out["timezone"] = value.timezone
+    if calendar:
+        out["calendar"] = calendar
+    if business_day is not None:
+        out["businessDay"] = business_day
     overlap = _OVERLAP.get(value.overlap) if isinstance(value.overlap, str) else None
     if overlap is None:
         names = ", ".join(map(repr, _OVERLAP))

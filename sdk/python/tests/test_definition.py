@@ -406,6 +406,33 @@ def test_schedule_overlap(overlap: ajs.OverlapPolicy, want: str | None) -> None:
     assert ajs.compute_version(spec) == spec["version"]
 
 
+def test_schedule_with_calendar() -> None:
+    spec = build(
+        lambda: a(), schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br")
+    )
+    assert spec["schedule"] == {
+        "cron": "0 5 * * *",
+        "timezone": "America/Sao_Paulo",
+        "calendar": "br",
+    }
+
+
+def test_schedule_business_day() -> None:
+    schedule = ajs.Schedule.business_day(1, at="10:00", timezone="America/Sao_Paulo", calendar="br")
+    assert schedule.rule == ajs.BusinessDay(1, "10:00")
+    spec = build(lambda: a(), schedule=schedule)
+    assert spec["schedule"] == {
+        "timezone": "America/Sao_Paulo",
+        "calendar": "br",
+        "businessDay": {"n": 1, "at": "10:00"},
+    }
+
+
+def test_schedule_without_calendar_unchanged() -> None:
+    spec = build(lambda: a(), schedule=ajs.Schedule("0 5 * * *"))
+    assert spec["schedule"] == {"cron": "0 5 * * *", "timezone": "UTC"}
+
+
 def test_overlap_version_matches_go() -> None:
     # Same spec and version as internal/jobspec/overlap_test.go.
     spec = {

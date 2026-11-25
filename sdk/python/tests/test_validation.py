@@ -552,6 +552,43 @@ JOB_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = [
         {"schedule": ajs.Schedule("0 0 * * *", overlap="queue")},  # type: ignore[arg-type]
         "overlap must be one of 'skip', 'buffer_one', 'allow_all', not 'queue'",
     ),
+    *(
+        (
+            f"business day n {n}",
+            noop,
+            {"schedule": ajs.Schedule.business_day(n, at="10:00", calendar="br")},
+            f"business day {n} out of range",
+        )
+        for n in (0, 24, -24)
+    ),
+    *(
+        (
+            f"business day at {at!r}",
+            noop,
+            {"schedule": ajs.Schedule.business_day(1, at=at, calendar="br")},
+            "at must be HH:MM",
+        )
+        for at in ("24:00", "9:00")
+    ),
+    (
+        "calendar name",
+        noop,
+        {"schedule": ajs.Schedule("0 5 * * *", calendar="BR")},
+        'invalid calendar name "BR"',
+    ),
+    (
+        "cron and business day",
+        noop,
+        {"schedule": ajs.Schedule("0 5 * * *", calendar="br", rule=ajs.BusinessDay(1, "10:00"))},
+        "cron or businessDay, not both",
+    ),
+    (
+        "business day without calendar",
+        noop,
+        {"schedule": ajs.Schedule(rule=ajs.BusinessDay(1, "10:00"))},
+        "businessDay needs a calendar",
+    ),
+    ("neither cron nor business day", noop, {"schedule": ajs.Schedule()}, "must have 5 fields"),
     ("input schema of type string", noop, {"input_schema": {"type": "string"}}, '"type": "object"'),
     ("input schema not a mapping", noop, {"input_schema": ["x"]}, "must be a JSON Schema object"),
     (

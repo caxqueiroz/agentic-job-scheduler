@@ -30,6 +30,7 @@ JOB_MODULES = {
     "conditional": "conditional",
     "approval": "approval",
     "edge_numbers": "edge_numbers",
+    "business_day": "business_day",
 }
 
 

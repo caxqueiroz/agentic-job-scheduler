@@ -201,6 +201,15 @@ func TestDecodePythonFixtures(t *testing.T) {
 				}
 			},
 		},
+		{
+			file: "business_day.json", name: "business-day", tasks: 1, edges: 0,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				s := spec.GetSchedule()
+				if s.GetCalendar() != "br" || s.GetBusinessDay().GetN() != 1 || s.GetBusinessDay().GetAt() != "10:00" || s.GetCron() != "" {
+					t.Errorf("schedule = %v", s)
+				}
+			},
+		},
 		{file: "explicit_defaults.json", name: "linear", tasks: 3, edges: 2},
 	}
 	for _, tt := range tests {

@@ -8,6 +8,7 @@ runs a task, ``ajs.current_task()`` gives its context.
 from ajs.builder import build, build_all, jobs_in, spec_from_job
 from ajs.definition import (
     Branch,
+    BusinessDay,
     Job,
     JobInput,
     OutputRef,
@@ -30,6 +31,7 @@ from ajs.spec import JobSpec, compute_version
 
 __all__ = [
     "Branch",
+    "BusinessDay",
     "Job",
     "JobInput",
     "JobSpec",
