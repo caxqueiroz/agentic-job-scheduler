@@ -174,7 +174,43 @@ or personal data; the run's failure view has the explanation, redacted.
 
 Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`) is set; the ready log line says
-`traces_exported`. The orchestrator does not export metrics yet.
+`traces_exported`.
+
+### Metrics
+
+The orchestrator serves Prometheus metrics at `/metrics` on `METRICS_PORT`
+(default 9091; the ready log line says `metrics_addr`): Temporal's worker
+metrics (`temporal_*`: workflow task latency, activity failures, pollers and
+slots) and these run metrics:
+
+| Metric | Kind | Labels | Counts |
+|--------|------|--------|--------|
+| `ajs_runs_finished_total` | counter | `status`, `trigger` | Runs that ended |
+| `ajs_run_duration_seconds` | histogram | `status`, `trigger` | Start to end of each run that ended (1 s to 7 days buckets) |
+| `ajs_task_attempts_total` | counter | `status`, `error_type` | Task attempts that ran and ended |
+| `ajs_llm_tokens_total` | counter | `direction` (`input`, `output`) | Tokens of those attempts |
+| `ajs_llm_cost_pusd_total` | counter | none | Cost of their priced calls, in pico-USD |
+
+`status` is `succeeded`, `failed` or `cancelled`; `trigger` is how the run
+was started. `error_type` is one of the error types ajs assigns
+(`ToolError`, `RateLimited`, `Timeout`, `InputBindingError`, ...), `none`
+when there is none, or `other` for any other type, such as a task's own
+exception class. No metric has a run, namespace or job label.
+
+Run metrics are recorded by the index activities, never by workflow code,
+so a replay never counts again. A run is counted by the write that ended
+it, so repeated finish writes count once. Not counted:
+
+- Runs the API ends itself: a start Temporal refused, or a cancel before
+  the start was confirmed.
+- An index write that still fails after its retries (it is logged).
+- Skipped tasks, and attempts reused from an earlier run by a retry from a
+  task.
+
+A task attempt can rarely be counted twice: when its index write succeeded
+but its result was lost and the write was retried.
+
+A scheduled run whose creation failed ends with a duration of 0.
 
 ## Configuration
 
@@ -188,6 +224,7 @@ Spans leave the process only when `OTEL_EXPORTER_OTLP_ENDPOINT` (or
 | `AJS_TASK_START_TO_CLOSE` | `10m` | Start-to-close timeout for tasks without one |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Send every task to this queue (local development only) |
 | `PORT` | `8081` | `/healthz` port |
+| `METRICS_PORT` | `9091` | Prometheus `/metrics` port |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Export traces over OTLP. Without it, no spans leave the process |
 
