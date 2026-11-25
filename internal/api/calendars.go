@@ -218,9 +218,16 @@ func (s *CalendarServer) UpdateCalendar(ctx context.Context, req *connect.Reques
 		if c, err = q.UpdateCalendarWeekend(ctx, db.UpdateCalendarWeekendParams{NamespaceID: p.NamespaceID, ID: c.ID, WeekendDays: days}); err != nil {
 			return err
 		}
+		if err := businessDaysReachable(ctx, q, c); err != nil {
+			return err
+		}
 		bumped, err = q.BumpCalendarSchedules(ctx, db.BumpCalendarSchedulesParams{NamespaceID: p.NamespaceID, CalendarID: &c.ID})
 		return err
 	})
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		return nil, ce
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, notFound("calendar")
 	}
@@ -433,4 +440,27 @@ func (h *handlers) syncSchedules(ctx context.Context, nsID uuid.UUID, jobIDs []u
 	for _, id := range jobIDs {
 		h.syncSchedule(ctx, nsID, id)
 	}
+}
+
+// businessDaysReachable is failed_precondition when c's weekend days (as
+// just updated) leave a business-day schedule on c without its Nth business
+// day in every month: the job would never run.
+func businessDaysReachable(ctx context.Context, q *db.Queries, c db.Calendar) error {
+	scheds, err := q.ListBusinessDaySchedulesOnCalendar(ctx, db.ListBusinessDaySchedulesOnCalendarParams{NamespaceID: c.NamespaceID, CalendarID: &c.ID})
+	if err != nil || len(scheds) == 0 {
+		return err
+	}
+	cal, err := calendar.New(calendar.ISOWeekdays(c.WeekendDays), nil)
+	if err != nil {
+		return fmt.Errorf("calendar %s: %w", c.Name, err)
+	}
+	// Sorted by |n|, largest first.
+	worst := scheds[0]
+	n := int(max(worst.BusinessDayN.Int16, -worst.BusinessDayN.Int16))
+	if n <= cal.MaxBusinessDaysInMonth() {
+		return nil
+	}
+	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+		"calendar %s: job %s runs on the %s business day, which these weekend days leave no month with (at most %d); change its schedule first",
+		c.Name, worst.Name, calendar.Ordinal(n), cal.MaxBusinessDaysInMonth()))
 }

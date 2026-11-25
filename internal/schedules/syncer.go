@@ -116,10 +116,9 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 			applyErr = s.sched.Delete(tctx, row.TemporalScheduleID)
 		} else {
 			var w Wanted
-			if w, horizon, err = s.wanted(ctx, q, row); err != nil {
-				return err
+			if w, horizon, applyErr = s.wanted(ctx, q, row); applyErr == nil {
+				applyErr = s.sched.Apply(tctx, w)
 			}
-			applyErr = s.sched.Apply(tctx, w)
 		}
 		if applyErr != nil {
 			s.count(ctx, "failed")

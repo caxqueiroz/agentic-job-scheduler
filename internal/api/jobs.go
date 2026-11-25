@@ -332,7 +332,7 @@ func scheduleCalendar(ctx context.Context, q *db.Queries, nsID uuid.UUID, sched 
 	if sched.Calendar == "" {
 		return nil
 	}
-	cal, err := q.GetCalendarByName(ctx, db.GetCalendarByNameParams{NamespaceID: nsID, Name: sched.Calendar})
+	cal, err := q.ShareCalendarByName(ctx, db.ShareCalendarByNameParams{NamespaceID: nsID, Name: sched.Calendar})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return invalidArgument("spec: schedule: calendar %q does not exist in this namespace", sched.Calendar)
 	}

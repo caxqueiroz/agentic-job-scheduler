@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -351,5 +352,50 @@ func TestSyncerCalendarChangeResyncs(t *testing.T) {
 	w, _ := f.get(e.id)
 	if !slices.Contains(w.SkipDates, calendar.Date{Year: 2027, Month: time.March, Day: 1}) {
 		t.Fatalf("skip dates = %v, want 2027-03-01 among them", w.SkipDates)
+	}
+}
+
+// A failure computing the wanted state is recorded in the row, like a
+// Temporal failure, so the schedule shows why it is pending.
+func TestSyncerRecordsWantedErrors(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	f := newFakeScheduler()
+	cal := e.calendar(t, "br")
+	e.putCalendar(t, cal, "0 5 * * *", 0)
+	if _, err := e.pool.Exec(ctx, "UPDATE job_schedules SET timezone = 'Mars/Olympus' WHERE job_id = $1", e.job); err != nil {
+		t.Fatal(err)
+	}
+	if err := newCalendarSyncer(e, f).Sync(ctx, e.ns, e.job); err == nil {
+		t.Fatal("sync succeeded with an unknown time zone")
+	}
+	if r := e.row(t); !r.SyncError.Valid || !strings.Contains(r.SyncError.String, "Mars/Olympus") || r.SyncedGeneration == r.Generation {
+		t.Fatalf("row after a failed sync: sync_error %v, generation %d synced %d", r.SyncError, r.Generation, r.SyncedGeneration)
+	}
+}
+
+// A business-day schedule with no run in the horizon still applies: Temporal
+// keeps a schedule that never fires, on create and on update.
+func TestApplyBusinessDayWithoutRuns(t *testing.T) {
+	c := testtemporal.Client(t)
+	s := NewTemporalScheduler(c, "orch-test")
+	w := Wanted{ScheduleID: "ajs-test-" + uuid.NewString(), NamespaceID: uuid.New(), JobVersionID: uuid.New(), Timezone: "UTC", Overlap: OverlapSkip}
+	t.Cleanup(func() { _ = s.Delete(context.Background(), w.ScheduleID) })
+	if err := s.Apply(context.Background(), w); err != nil {
+		t.Fatalf("create with no runs: %v", err)
+	}
+	if next := describe(t, c, w.ScheduleID).Info.NextActionTimes; len(next) != 0 {
+		t.Fatalf("next = %v, want none", next)
+	}
+	w.RunAt = []LocalTime{{Date: dateOfTime(time.Now()).AddDays(5), Hour: 10}}
+	if err := s.Apply(context.Background(), w); err != nil {
+		t.Fatal(err)
+	}
+	w.RunAt = nil
+	if err := s.Apply(context.Background(), w); err != nil {
+		t.Fatalf("update to no runs: %v", err)
+	}
+	if next := describe(t, c, w.ScheduleID).Info.NextActionTimes; len(next) != 0 {
+		t.Fatalf("next after update = %v, want none", next)
 	}
 }

@@ -80,6 +80,9 @@ type Querier interface {
 	// it. Repeating it (an activity retry) inserts nothing.
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
+	// Current business-day schedules naming the calendar, for checking that a
+	// weekend change leaves their Nth business day reachable.
+	ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error)
 	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
 	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
 	// Jobs whose current schedule names the calendar, by name; one more than
@@ -146,6 +149,12 @@ type Querier interface {
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
+	// A deploy naming the calendar holds this until it commits: it waits for a
+	// weekend or holiday change in progress (which holds NO KEY UPDATE), so the
+	// deploy's first sync reads the changed calendar; that change's bump can't
+	// see a row the deploy hasn't committed. A delete in progress makes it see
+	// no calendar.
+	ShareCalendarByName(ctx context.Context, arg ShareCalendarByNameParams) (Calendar, error)
 	// Deploy of a version without a schedule. The tombstone names no calendar,
 	// so it never keeps one from being deleted.
 	TombstoneSchedule(ctx context.Context, arg TombstoneScheduleParams) (int64, error)

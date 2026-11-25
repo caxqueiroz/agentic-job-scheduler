@@ -295,6 +295,37 @@ func (q *Queries) SetCalendarHolidaysThrough(ctx context.Context, arg SetCalenda
 	return i, err
 }
 
+const shareCalendarByName = `-- name: ShareCalendarByName :one
+SELECT id, namespace_id, name, weekend_days, holidays_through, created_at, updated_at FROM calendars
+WHERE namespace_id = $1 AND name = $2
+FOR SHARE
+`
+
+type ShareCalendarByNameParams struct {
+	NamespaceID uuid.UUID
+	Name        string
+}
+
+// A deploy naming the calendar holds this until it commits: it waits for a
+// weekend or holiday change in progress (which holds NO KEY UPDATE), so the
+// deploy's first sync reads the changed calendar; that change's bump can't
+// see a row the deploy hasn't committed. A delete in progress makes it see
+// no calendar.
+func (q *Queries) ShareCalendarByName(ctx context.Context, arg ShareCalendarByNameParams) (Calendar, error) {
+	row := q.db.QueryRow(ctx, shareCalendarByName, arg.NamespaceID, arg.Name)
+	var i Calendar
+	err := row.Scan(
+		&i.ID,
+		&i.NamespaceID,
+		&i.Name,
+		&i.WeekendDays,
+		&i.HolidaysThrough,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const updateCalendarWeekend = `-- name: UpdateCalendarWeekend :one
 UPDATE calendars SET weekend_days = $1, updated_at = now()
 WHERE namespace_id = $2 AND id = $3

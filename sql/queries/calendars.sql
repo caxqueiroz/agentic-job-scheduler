@@ -55,3 +55,13 @@ FOR NO KEY UPDATE;
 -- name: GetCalendarByID :one
 SELECT * FROM calendars
 WHERE namespace_id = @namespace_id AND id = @id;
+
+-- name: ShareCalendarByName :one
+-- A deploy naming the calendar holds this until it commits: it waits for a
+-- weekend or holiday change in progress (which holds NO KEY UPDATE), so the
+-- deploy's first sync reads the changed calendar; that change's bump can't
+-- see a row the deploy hasn't committed. A delete in progress makes it see
+-- no calendar.
+SELECT * FROM calendars
+WHERE namespace_id = @namespace_id AND name = @name
+FOR SHARE;

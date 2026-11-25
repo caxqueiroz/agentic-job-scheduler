@@ -286,3 +286,65 @@ func TestGetScheduleWithoutCalendar(t *testing.T) {
 		t.Fatalf("schedule = %v", s)
 	}
 }
+
+// A job's first deploy onto a calendar waits for a calendar change in
+// progress, so its first sync reads the new holidays: the change's bump
+// can't see the deploy's row yet.
+func TestFirstDeployWaitsForCalendarChange(t *testing.T) {
+	h := newSchedHarness(t)
+	ctx := context.Background()
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	createCalendar(t, a, "br")
+
+	tx, err := h.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// What SetHolidays and UpdateCalendar hold until they commit.
+	if _, err := tx.Exec(ctx, `SELECT id FROM calendars WHERE name = 'br' FOR NO KEY UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := deploySpec(t, a, "catalogue", scheduledSpec(t, cronOnCalendar(t, "br")))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("the deploy did not wait for the calendar change in progress (err %v)", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("deploy after the change committed: %v", err)
+	}
+}
+
+// A weekend change that would leave a business-day schedule on the
+// calendar without its Nth business day is refused.
+func TestUpdateCalendarKeepsBusinessDaysReachable(t *testing.T) {
+	h := newSchedHarness(t)
+	ctx := context.Background()
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	createCalendar(t, a, "br")
+	mustDeploy(t, a, "reports", scheduledSpec(t, businessDay("br", 20)))
+	monOnly := []ajsv1.Weekday{
+		ajsv1.Weekday_WEEKDAY_TUESDAY, ajsv1.Weekday_WEEKDAY_WEDNESDAY, ajsv1.Weekday_WEEKDAY_THURSDAY,
+		ajsv1.Weekday_WEEKDAY_FRIDAY, ajsv1.Weekday_WEEKDAY_SATURDAY, ajsv1.Weekday_WEEKDAY_SUNDAY,
+	}
+	_, err := a.calendars.UpdateCalendar(ctx, connect.NewRequest(&ajsv1.UpdateCalendarRequest{Name: "br", WeekendDays: monOnly}))
+	wantCode(t, err, connect.CodeFailedPrecondition)
+	if want := "job reports runs on the 20th business day"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want it to contain %q", err, want)
+	}
+	if cal, err := getCalendar(a, "br", 0); err != nil || len(cal.GetWeekendDays()) != 2 {
+		t.Fatalf("weekend changed anyway: %v, %v", cal, err)
+	}
+	// A change that keeps the 20th business day reachable is fine.
+	if _, err := a.calendars.UpdateCalendar(ctx, connect.NewRequest(&ajsv1.UpdateCalendarRequest{Name: "br", WeekendDays: friSat})); err != nil {
+		t.Fatal(err)
+	}
+}

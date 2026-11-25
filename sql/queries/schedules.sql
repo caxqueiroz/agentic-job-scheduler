@@ -107,3 +107,12 @@ UPDATE job_schedules SET generation = generation + 1, updated_at = now()
 WHERE namespace_id = @namespace_id AND calendar_id IS NOT NULL AND NOT deleted
   AND generation = synced_generation AND horizon_until < @before::timestamptz
 RETURNING job_id;
+
+-- name: ListBusinessDaySchedulesOnCalendar :many
+-- Current business-day schedules naming the calendar, for checking that a
+-- weekend change leaves their Nth business day reachable.
+SELECT j.name, s.business_day_n FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = @namespace_id AND s.calendar_id = @calendar_id AND NOT s.deleted
+  AND s.business_day_n IS NOT NULL
+ORDER BY abs(s.business_day_n) DESC, j.name;

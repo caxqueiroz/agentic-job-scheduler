@@ -165,6 +165,46 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSc
 	return i, err
 }
 
+const listBusinessDaySchedulesOnCalendar = `-- name: ListBusinessDaySchedulesOnCalendar :many
+SELECT j.name, s.business_day_n FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = $1 AND s.calendar_id = $2 AND NOT s.deleted
+  AND s.business_day_n IS NOT NULL
+ORDER BY abs(s.business_day_n) DESC, j.name
+`
+
+type ListBusinessDaySchedulesOnCalendarParams struct {
+	NamespaceID uuid.UUID
+	CalendarID  *uuid.UUID
+}
+
+type ListBusinessDaySchedulesOnCalendarRow struct {
+	Name         string
+	BusinessDayN pgtype.Int2
+}
+
+// Current business-day schedules naming the calendar, for checking that a
+// weekend change leaves their Nth business day reachable.
+func (q *Queries) ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error) {
+	rows, err := q.db.Query(ctx, listBusinessDaySchedulesOnCalendar, arg.NamespaceID, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBusinessDaySchedulesOnCalendarRow{}
+	for rows.Next() {
+		var i ListBusinessDaySchedulesOnCalendarRow
+		if err := rows.Scan(&i.Name, &i.BusinessDayN); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobNamesUsingCalendar = `-- name: ListJobNamesUsingCalendar :many
 SELECT j.name FROM job_schedules s
 JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
