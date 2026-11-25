@@ -6,8 +6,10 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
+	temporalotel "go.temporal.io/sdk/contrib/opentelemetry"
 )
 
 // Temporal's SDK times its work in seconds, mostly well under one: its
@@ -21,11 +23,10 @@ func TestTemporalLatencyBuckets(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = tel.Shutdown(context.Background()) })
 
-	h, err := otel.Meter(TemporalMeterName).Float64Histogram("temporal_activity_execution_latency")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Record(context.Background(), 0.004)
+	// Through Temporal's own handler (its default meter), as the orchestrator
+	// records: a renamed meter would lose the buckets and fail here.
+	temporalotel.NewMetricsHandler(temporalotel.MetricsHandlerOptions{}).
+		Timer("temporal_activity_execution_latency").Record(4 * time.Millisecond)
 	other, err := otel.Meter("other").Float64Histogram("other_latency")
 	if err != nil {
 		t.Fatal(err)
@@ -36,8 +37,9 @@ func TestTemporalLatencyBuckets(t *testing.T) {
 	tel.Metrics.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), "GET", "/metrics", nil))
 	body, _ := io.ReadAll(rec.Body)
 	text := string(body)
-	if !strings.Contains(text, `temporal_activity_execution_latency_bucket{`) || !strings.Contains(text, `le="0.005"`) {
-		t.Fatalf("temporal histogram lacks sub-second buckets:\n%s", grepLines(text, "temporal_activity_execution_latency_bucket"))
+	lines := grepLines(text, "temporal_activity_execution_latency_seconds_bucket")
+	if !strings.Contains(lines, `le="0.005"`) {
+		t.Fatalf("temporal histogram lacks sub-second buckets:\n%s", lines)
 	}
 	if strings.Contains(grepLines(text, "other_latency_bucket"), `le="0.005"`) {
 		t.Fatalf("other histograms got Temporal's buckets:\n%s", grepLines(text, "other_latency_bucket"))

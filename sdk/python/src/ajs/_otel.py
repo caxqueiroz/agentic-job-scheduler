@@ -103,7 +103,8 @@ def bounded(fn: Callable[[], object], timeout: float) -> Callable[[], None]:
 def tracing_interceptor(tracer: trace.Tracer) -> TracingInterceptor:
     """Temporal's tracing interceptor carrying only the trace context. As on
     the Go side, baggage is off: a caller's baggage would reach job code and
-    whatever it calls."""
+    whatever it calls. This covers the client and activities, all the Python
+    workers run; Temporal's workflow interceptor keeps its own propagator."""
     interceptor = TracingInterceptor(tracer)
     interceptor.text_map_propagator = TraceContextTextMapPropagator()
     return interceptor
