@@ -75,15 +75,15 @@ type DescribeJobInput struct {
 
 // DescribeJobOutput is the output of describe_job.
 type DescribeJobOutput struct {
-	JobName       string         `json:"job_name"`
-	Version       int32          `json:"version" jsonschema:"the version described"`
-	LatestVersion int32          `json:"latest_version" jsonschema:"highest deployed version of the job"`
-	InputSchema   any            `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match, exactly as deployed: an object, or the boolean schemas true (any input) or false (no input passes); absent when the job declares no input schema"`
-	Tasks         []TaskSummary  `json:"tasks" jsonschema:"the tasks of the job graph"`
-	Spec          map[string]any `json:"spec" jsonschema:"the full job spec: tasks, edges, settings and schedule"`
-	CodeRef       string         `json:"code_ref" jsonschema:"container image or package holding the job code"`
-	SpecDigest    string         `json:"spec_digest" jsonschema:"hex SHA-256 of the canonical spec"`
-	CreatedAt     string         `json:"created_at,omitempty" jsonschema:"when this version was deployed (RFC 3339)"`
+	JobName       string           `json:"job_name"`
+	Version       int32            `json:"version" jsonschema:"the version described"`
+	LatestVersion int32            `json:"latest_version" jsonschema:"highest deployed version of the job"`
+	InputSchema   any              `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match, exactly as deployed: an object, or the boolean schemas true (any input) or false (no input passes); absent when the job declares no input schema"`
+	Tasks         []TaskSummary    `json:"tasks" jsonschema:"the tasks of the job graph"`
+	Spec          map[string]any   `json:"spec" jsonschema:"the full job spec: tasks, edges, settings and schedule"`
+	CodeRef       string           `json:"code_ref" jsonschema:"container image or package holding the job code"`
+	SpecDigest    string           `json:"spec_digest" jsonschema:"hex SHA-256 of the canonical spec"`
+	CreatedAt     string           `json:"created_at,omitempty" jsonschema:"when this version was deployed (RFC 3339)"`
 	Schedule      *ScheduleSummary `json:"schedule,omitempty" jsonschema:"the job's current schedule; absent when it runs only when started"`
 }
 
