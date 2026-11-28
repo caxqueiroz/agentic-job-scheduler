@@ -21,6 +21,9 @@ import ajs
 
 @ajs.task(outputs={"report": {"type": "string"}})
 def build_reports(period: dict[str, str]) -> dict[str, str]:
+    # The event body is whatever the sender posted: nothing at all arrives as null.
+    if not isinstance(period, dict) or "period" not in period:
+        raise ValueError('event month_end_close body must be an object with "period"')
     ajs.current_task().logger.info("building the client reports")
     return {"report": f"Client reports for {period['period']}"}
 

@@ -101,7 +101,8 @@ so a lost row never turns into a silent timeout. On timeout it fails with
 `EventNotReceived` and the message `event month_end_close was not received
 within 10h (waited since 2026-12-01T10:00:00Z)`. Its outputs are `event_id`,
 `received_at` and `body`. Fan-out, retries, `optional`, `start_to_close` and
-`heartbeat` are refused for event tasks, at deploy and again at run time.
+`heartbeat` are refused for event tasks at deploy. At run time the workflow
+checks only fan-out, the event name and `accept_since`, and the timeout.
 
 ## Retries and timeouts
 

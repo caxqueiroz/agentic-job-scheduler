@@ -192,3 +192,10 @@ def test_tool_refuses_bad_requests(
     tool_url: str, path: str, body: dict[str, Any], key: str | None
 ) -> None:
     assert post(f"{tool_url}{path}", body, key)[0] in (400, 404)
+
+
+def test_client_reports_needs_an_event_body_with_a_period() -> None:
+    build = importlib.import_module("examples.client_reports").build_reports
+    for body in (None, "2026-11", {"month": "2026-11"}):
+        with pytest.raises(ValueError, match='event month_end_close body must be an object with "period"'):
+            build(period=body)

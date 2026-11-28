@@ -159,9 +159,10 @@ Without an event before `timeout`, the task fails with `EventNotReceived`
 (`event month_end_close was not received within 10h (waited since
 2026-12-01T10:00:00Z)`) and the run's failure class is `event_not_received`.
 Fan-out, retries, `optional`, `start_to_close` and `heartbeat` are not
-allowed on an event step. While it waits, `GetRun`, `ajs status`, the UI and
-`get_run` show `waiting for event month_end_close since 10:00, times out at
-20:00`. See [`client_reports.py`](../examples/client_reports.py), which runs
+allowed on an event step. While it waits, `GetRun` returns the wait as
+structured fields (`event_waits`: task, event name, status, window start and
+deadline); `ajs status`, the UI and the MCP tool `get_run` show it as
+`waiting for event month_end_close since 10:00, times out at 20:00`. See [`client_reports.py`](../examples/client_reports.py), which runs
 on the first business day of each month.
 
 ## Schedules

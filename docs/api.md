@@ -91,7 +91,9 @@ signalled; it is empty when none was waiting, and the event still counts for
 waits that start within their `accept_since`. The name matches
 `^[a-z][a-z0-9_]{0,62}$`. The body is any JSON value of at most 64 KiB
 (larger is `invalid_argument`, `event body is larger than 64 KiB`); unset is
-`null`. The order is fixed: store the event, list the open waits, signal
+`null`. The body goes through `google.protobuf.Value`: integers above 2^53
+lose precision (they become doubles) and object keys are stored sorted, not
+in the sender's order. The order is fixed: store the event, list the open waits, signal
 them, so a wait that opens in between finds the stored event. A run that
 finished between the listing and the signal is left out without an error.
 `GetRun` returns the run's `event_waits` (task, event name, status

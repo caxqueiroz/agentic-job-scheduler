@@ -55,7 +55,7 @@ bearer header.
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
 | `retry_run` | Start a new run that retries a failed or cancelled run with the same job version and inputs: the whole job, or from `from_task_id`, reusing the tasks that succeeded upstream of it. The new run has `retry_of_run_id` (and `retry_from_task_id`) and `trigger: "agent"`. Not idempotent: each call starts a run | run |
-| `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
+| `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `event_not_received`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
 | `get_task_logs` | Log lines of one task attempt, oldest first, paged | read |
 | `send_event` | Send a named event, with an optional JSON body, to the runs of a job that wait for it. Returns the stored `event_id` and `delivered_to`, the IDs of the runs that got it (empty when none was waiting) | run |
 | `approve` | Approve a waiting approval step, with an optional comment | approve |
