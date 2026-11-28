@@ -51,12 +51,13 @@ bearer header.
 | `list_jobs` | Jobs in the namespace with their latest version, paged | read |
 | `describe_job` | One job version: tasks and dependencies, full spec, `input_schema`, and the job's current schedule | read |
 | `start_run` | Start a run with inputs checked against the input schema. Not idempotent: each call starts a run | run |
-| `get_run` | A run with its status, trigger, inputs and error; every task attempt with its status, error, outputs, model and token use and cost (and `reused_from_run_id` for a task reused by a retry); the run's total `usage`; and its approval steps (status, who decided, when, comment) | read |
+| `get_run` | A run with its status, trigger, inputs and error; every task attempt with its status, error, outputs, model and token use and cost (and `reused_from_run_id` for a task reused by a retry); the run's total `usage`; its approval steps (status, who decided, when, comment) and its event waits (`event_waits`: task, event name, status, window start, deadline, and the event's ID and time once received, plus the text `waiting for event month_end_close since 10:00, times out at 20:00` while waiting) | read |
 | `list_runs` | Runs, newest first, filtered by job, status and creation time, paged | read |
 | `cancel_run` | Ask for a run to be cancelled | run |
 | `retry_run` | Start a new run that retries a failed or cancelled run with the same job version and inputs: the whole job, or from `from_task_id`, reusing the tasks that succeeded upstream of it. The new run has `retry_of_run_id` (and `retry_from_task_id`) and `trigger: "agent"`. Not idempotent: each call starts a run | run |
 | `explain_failure` | Run error, plus each failed task's classified error (`timeout`, `rate_limit`, `tool_error`, `model_refusal`, `invalid_output`, `code_exception`, `cancelled`), attempt history and suggested next steps, with secrets redacted. `source` is `classified` | read |
 | `get_task_logs` | Log lines of one task attempt, oldest first, paged | read |
+| `send_event` | Send a named event, with an optional JSON body, to the runs of a job that wait for it. Returns the stored `event_id` and `delivered_to`, the IDs of the runs that got it (empty when none was waiting) | run |
 | `approve` | Approve a waiting approval step, with an optional comment | approve |
 | `reject` | Reject a waiting approval step with a reason | approve |
 
@@ -73,6 +74,19 @@ When `next_page_token` is present, call again with the same `run_id` and
 first page used. If a retry starts between calls, the next pages still come
 from that attempt, so no lines are skipped. Passing a different `attempt`
 together with a token gets `invalid_argument`.
+
+### Event waits
+
+A run that waits for an event (`ajs.wait_for_event`) shows it in `get_run`
+under `event_waits`, with status `waiting` until the event arrives, the
+deadline passes (`timed_out`) or the run stops (`cancelled`). `send_event`
+`{"job_name": "client_reports", "name": "month_end_close", "body":
+{"period": "2026-11"}}` stores the event and signals every run of that job
+that is waiting for the name; the waiting task gets `event_id`,
+`received_at` and `body`. The name matches `^[a-z][a-z0-9_]{0,62}$` and the
+body is any JSON value of at most 64 KiB. With no run waiting, the event is
+still stored and counts for waits that accept it (`accept_since`). The tool
+is not idempotent: each call stores a new event.
 
 ### Approvals
 

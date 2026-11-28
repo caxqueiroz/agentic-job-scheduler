@@ -51,7 +51,7 @@ AJS_API_TOKEN="$AJS_TOKEN" docker compose -f deploy/compose.yaml up -d python-wo
 ```
 
 It serves every example module (`examples.research`,
-`examples.approval_pipeline`, `examples.scheduled`, `examples.flaky` and the
+`examples.approval_pipeline`, `examples.scheduled`, `examples.flaky`, `examples.client_reports` and the
 SDK's `examples.e2e`), with the stub language model provider and the
 synthetic prices in `examples/prices.json`.
 

@@ -131,6 +131,39 @@ decision.when("approved", is_false=True) >> notify(comment=decision.output("comm
 Without a decision before `wait`, `on_timeout` (default `"reject"`) applies.
 See [`approval_pipeline.py`](../examples/approval_pipeline.py).
 
+## Waiting for an event
+
+`ajs.wait_for_event("month_end_close", timeout=timedelta(hours=10),
+accept_since=timedelta(days=5))` makes the run wait until something sends an
+event of that name to the job: `ajs event send JOB NAME [--body JSON]`, the
+MCP tool `send_event`, `RunService.SendEvent` (scope `run`) or the job's
+event webhook (see [api.md](api.md#event-webhooks)). `timeout` is required.
+An event stored up to `accept_since` before the step starts also counts
+(default 0, at most 20 days), so a sender that finished early does not
+leave the run waiting. The name matches `^[a-z][a-z0-9_]{0,62}$`.
+
+Its outputs are `event_id`, `received_at` and `body`, the event's JSON body
+(any JSON value of at most 64 KiB). Call the step to get a node and bind
+what you need:
+
+```python
+month_end_close = ajs.wait_for_event(
+    "month_end_close", timeout=timedelta(hours=10), accept_since=timedelta(days=5)
+)
+
+close = month_end_close()
+close >> build_reports(period=close.output("body"))
+```
+
+Without an event before `timeout`, the task fails with `EventNotReceived`
+(`event month_end_close was not received within 10h (waited since
+2026-12-01T10:00:00Z)`) and the run's failure class is `event_not_received`.
+Fan-out, retries, `optional`, `start_to_close` and `heartbeat` are not
+allowed on an event step. While it waits, `GetRun`, `ajs status`, the UI and
+`get_run` show `waiting for event month_end_close since 10:00, times out at
+20:00`. See [`client_reports.py`](../examples/client_reports.py), which runs
+on the first business day of each month.
+
 ## Schedules
 
 ```python

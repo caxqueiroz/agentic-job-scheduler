@@ -141,6 +141,7 @@ services:
       - examples.approval_pipeline
       - examples.scheduled
       - examples.flaky
+      - examples.client_reports
     environment:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233

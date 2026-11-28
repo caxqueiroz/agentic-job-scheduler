@@ -36,6 +36,7 @@ not used in this version.
 | `ajs retry RUN [--from TASK] [--wait] [--poll D] [--timeout D]` | Starts a new run that retries a failed or cancelled run; `--from` reuses the tasks that succeeded upstream of TASK | run (and read for `--wait`) |
 | `ajs approve RUN TASK [--comment TEXT]` | Approves a waiting approval step and prints who decided | approve (and read for the outcome) |
 | `ajs reject RUN TASK --reason TEXT` | Rejects a waiting approval step and prints who decided | approve (and read for the outcome) |
+| `ajs event send JOB NAME [--body JSON \| --body-file PATH]` | Sends an event to the runs of JOB that wait for NAME and prints the event ID and the runs it reached. With no run waiting it says so: the event is stored and counts for waits that accept it (`accept_since`). Without a body flag the body is `null`; a body is any JSON value of at most 64 KiB | run |
 | `ajs explain RUN` | Explains why a run failed (same answer as the MCP tool `explain_failure`) | read |
 | `ajs calendar list`, `ajs calendar show NAME [--year YYYY]` | Lists business calendars; shows one with its holidays | read |
 | `ajs calendar create NAME [--weekend sat,sun]`, `set-weekend NAME --weekend D,D`, `delete NAME` | Creates a calendar, changes its weekend days, deletes it | admin |
@@ -58,6 +59,9 @@ Warning:  calendar br has holidays only through 2026-12-31; runs after that igno
 
 `--input` takes an inline JSON object (`--input '{"topic":"x"}'`), a file
 holding one, or `-` for stdin.
+
+`ajs status` lists a run's event waits, with `waiting for event NAME since
+10:00, times out at 20:00` while one waits.
 
 `ajs approve` and `ajs reject` send the decision, then read the run (for
 up to 30 seconds) until the approval shows an outcome. The run applies the

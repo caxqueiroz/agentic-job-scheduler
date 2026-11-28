@@ -87,7 +87,21 @@ key is the same on every attempt. If a fan-out task's template has no
 when two items have the same value. An unknown placeholder or a missing input fails the
 task without running it.
 
-Approval tasks are not supported yet (AJS-07): they fail the run.
+**Approval and event tasks.** These run in the workflow itself, not on a
+worker. An approval records its wait, then waits for the `ajs.approval`
+signal or its timeout. An event task (`ajs.wait_for_event`) takes three steps,
+always in this order: (1) it writes the `event_waits` index row, with the
+window `since = step start - accept_since` (the step start is `workflow.Now`)
+and the deadline; (2) it looks up the newest event stored for the job and
+name with `received_at >= since`; (3) if there is none, it waits for the
+`ajs.event` signal or its timeout, whichever is first. An event it gets by
+signal is accepted without a second window check. If the index write or the
+lookup still fails after retries, the task fails with `EventWaitUnavailable`,
+so a lost row never turns into a silent timeout. On timeout it fails with
+`EventNotReceived` and the message `event month_end_close was not received
+within 10h (waited since 2026-12-01T10:00:00Z)`. Its outputs are `event_id`,
+`received_at` and `body`. Fan-out, retries, `optional`, `start_to_close` and
+`heartbeat` are refused for event tasks, at deploy and again at run time.
 
 ## Retries and timeouts
 

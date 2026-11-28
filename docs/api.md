@@ -22,9 +22,9 @@ A request without a token, or with an unknown or revoked token, gets
 | Scope | Methods |
 |-------|---------|
 | `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
-| `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
+| `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `RunService.SendEvent`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*`, and every other scope |
+| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks), and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -83,6 +83,21 @@ orchestrator recorded them, with secrets redacted the same way as in
 attempt, seq) order, optionally for one task, item or attempt. Each line has
 a `task_row_id` that matches the task attempt in `GetRun` (`fetch[2]` for item
 2 of a fan-out task).
+
+`SendEvent` (scope `run`; request `{job_name, name, body}`) stores an event
+for a job and signals every run of that job that is waiting for an event of
+this name. The answer is `{event_id, delivered_to}`, the IDs of the runs
+signalled; it is empty when none was waiting, and the event still counts for
+waits that start within their `accept_since`. The name matches
+`^[a-z][a-z0-9_]{0,62}$`. The body is any JSON value of at most 64 KiB
+(larger is `invalid_argument`, `event body is larger than 64 KiB`); unset is
+`null`. The order is fixed: store the event, list the open waits, signal
+them, so a wait that opens in between finds the stored event. A run that
+finished between the listing and the signal is left out without an error.
+`GetRun` returns the run's `event_waits` (task, event name, status
+`waiting`, `received`, `timed_out` or `cancelled`, the window start, the
+deadline and, once received, the event's ID and time). Event bodies are
+never logged.
 
 Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
 `cancelled`.
@@ -334,6 +349,16 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
   that event name; `deliveredTo` lists the runs signalled.
 - A run webhook's ID is refused on the events path and an event webhook's ID
   on the run path, with the same `401` answer as a wrong secret.
+- Managing them (admin), with `curl`; there is no CLI command:
+
+  ```bash
+  curl -X POST "$AJS_API/ajs.v1.WebhookService/CreateEventWebhook" \
+    -H "Authorization: Bearer $AJS_TOKEN" -H "Content-Type: application/json" \
+    -d '{"jobName": "client_reports", "eventName": "month_end_close"}'
+  # {"webhook": {"id": "...", "path": "/webhooks/v1/team-a/events/<id>", ...}, "secret": "ajsw_..."}
+  ```
+
+  Creating again for the same job and event name rotates the secret.
 - The alias of the Connect RPC `WebhookIngestService.DeliverEvent`. Event
   bodies are never logged.
 

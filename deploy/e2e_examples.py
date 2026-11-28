@@ -805,6 +805,143 @@ def webhook_cells(c: Checks, api: API, cli: CLI, mcp: MCP, base: str, namespace:
     c.expect(cell, status == 401, f"a deleted webhook is refused with 401 ({status})")
 
 
+# ---- event waits: a run waits for the month-end close, a webhook delivers it --
+
+CLOSE_EVENT = "month_end_close"
+
+
+def event_wait(api: API, run_id: str) -> dict[str, Any]:
+    """The run's event wait step (the example has exactly one)."""
+    waits = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id}).get("eventWaits", [])
+    return dict(waits[0]) if waits else {}
+
+
+def wait_event_waiting(api: API, run_id: str) -> dict[str, Any]:
+    def waiting() -> dict[str, Any] | None:
+        wait = event_wait(api, run_id)
+        if short(wait.get("status")) == "waiting":
+            return wait
+        run = api.get(run_id)
+        if run.view.status in TERMINAL:
+            raise RuntimeError(f"run {run_id} ended before its event wait: {run.view.status}")
+        return None
+
+    return wait_until(f"event wait of {run_id}", waiting, RUN_TIMEOUT)
+
+
+def check_reports(c: Checks, cell: str, run: Run, period: str) -> None:
+    c.expect(cell, run.view.status == "succeeded", f"the run succeeded ({run.view.status})")
+    reports = run.last("build_reports")
+    c.expect(
+        cell,
+        reports is not None
+        and reports.status == "succeeded"
+        and reports.outputs == {"report": f"Client reports for {period}"},
+        f"build_reports received the event body ({reports})",
+    )
+    close = run.last(CLOSE_EVENT)
+    c.expect(
+        cell,
+        close is not None
+        and close.status == "succeeded"
+        and isinstance(close.outputs.get("body"), dict)
+        and close.outputs["body"] == {"period": period}
+        and bool(close.outputs.get("event_id"))
+        and bool(close.outputs.get("received_at")),
+        f"the event step has event_id, received_at and the body ({close})",
+    )
+
+
+def event_cells(
+    c: Checks, api: API, cli: CLI, mcp: MCP, base: str, namespace: str, spec_dir: Path
+) -> None:
+    cell = "events/api"
+    # The schedule of client_reports names calendar br, so it must exist to deploy.
+    api.c.call("ajs.v1.CalendarService/CreateCalendar", {"name": "br"})
+    api.deploy("client_reports", spec_dir / "client_reports.json")
+    period = "2026-11"
+
+    run_id = api.start("client_reports", {})
+    wait = wait_event_waiting(api, run_id)
+    c.expect(cell, wait.get("name") == CLOSE_EVENT, f"the run waits for {CLOSE_EVENT} ({wait})")
+    c.expect(cell, bool(wait.get("deadline")), "the wait shows its deadline")
+
+    created = api.c.call(
+        "ajs.v1.WebhookService/CreateEventWebhook",
+        {"jobName": "client_reports", "eventName": CLOSE_EVENT},
+    )
+    hook, secret = created["webhook"], str(created.get("secret") or "")
+    path = str(hook.get("path") or "")
+    c.expect(
+        cell,
+        path == f"/webhooks/v1/{namespace}/events/{hook.get('id')}",
+        f"the event webhook path names the namespace and the webhook ({path})",
+    )
+    url = base.rstrip("/") + path
+    status, _ = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": "ajsw_not-the-secret"})
+    c.expect(cell, status == 401, f"a wrong secret is refused with 401 ({status})")
+    status, out = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": secret})
+    c.expect(cell, status == 200, f"the secret delivers the event ({status} {out})")
+    c.expect(
+        cell,
+        run_id in out.get("deliveredTo", []),
+        f"deliveredTo holds the waiting run ({out})",
+    )
+    event_id = str(out.get("eventId") or "")
+
+    run = api.wait(run_id)
+    check_reports(c, cell, run, period)
+    received = event_wait(api, run_id)
+    c.expect(
+        cell,
+        short(received.get("status")) == "received" and received.get("eventId") == event_id,
+        f"the wait is received with the event's ID ({received})",
+    )
+
+    # The event is stored now, so a run that starts later takes it at once.
+    second = api.start("client_reports", {})
+    run2 = api.wait(second)
+    check_reports(c, "events/accept_since", run2, period)
+    again = event_wait(api, second)
+    c.expect(
+        "events/accept_since",
+        short(again.get("status")) == "received" and again.get("eventId") == event_id,
+        f"the stored event answered the wait ({again})",
+    )
+
+    # No run waits now: ajs says the event is stored for later waits.
+    proc = subprocess.run(
+        [
+            cli.ajs,
+            "event",
+            "send",
+            "client_reports",
+            CLOSE_EVENT,
+            "--body",
+            '{"period": "2026-12"}',
+        ],
+        cwd=cli.repo,
+        env=cli.env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    c.expect(
+        "events/cli",
+        proc.returncode == 0 and "no run is waiting for it" in proc.stdout,
+        f"ajs event send with no waiting run says so ({proc.returncode} {proc.stdout!r} "
+        f"{proc.stderr!r})",
+    )
+
+    api.c.call(
+        "ajs.v1.WebhookService/DeleteEventWebhook",
+        {"jobName": "client_reports", "eventName": CLOSE_EVENT},
+    )
+    status, _ = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": secret})
+    c.expect(cell, status == 401, f"a deleted event webhook is refused with 401 ({status})")
+
+
 # ---- the schedule: a real scheduled run, read through every interface --------
 
 
@@ -941,6 +1078,10 @@ def main() -> int:
         ("digest/mcp", lambda: mcp_digest(c, mcp)),
         ("flaky_tool/mcp", lambda: mcp_flaky(c, mcp, tool)),
         ("webhook", lambda: webhook_cells(c, api, cli, mcp, args.api, args.namespace)),
+        (
+            "events",
+            lambda: event_cells(c, api, cli, mcp, args.api, args.namespace, spec_dir),
+        ),
         ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, args.temporal)),
     ]
     for name, fn in groups:
