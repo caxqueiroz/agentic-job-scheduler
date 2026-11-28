@@ -49,7 +49,7 @@ func (s *RunServer) StartRun(ctx context.Context, req *connect.Request[ajsv1.Sta
 	if err != nil {
 		return nil, err
 	}
-	out, err := runToProto(run)
+	out, err := runToProto(run, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}
@@ -91,7 +91,7 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 	}
 	params := db.ListRunsParams{
 		NamespaceID: p.NamespaceID, Statuses: []string{}, Triggers: []string{}, RowLimit: size + 1,
-		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID,
+		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID, LateOnly: m.GetLate(),
 	}
 	if m.GetJobName() != "" {
 		j, err := s.job(ctx, p.NamespaceID, m.GetJobName())
@@ -131,7 +131,7 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 		resp.NextPageToken = encodeCursor(cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	for _, r := range rows {
-		out, err := runToProto(fromListRow(r))
+		out, err := runToProto(fromListRow(r), s.now())
 		if err != nil {
 			return nil, s.internalError(ctx, "encode run failed", err)
 		}
@@ -158,7 +158,7 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	if err != nil {
 		return nil, s.internalError(ctx, "list task runs failed", err)
 	}
-	out, err := runToProto(r)
+	out, err := runToProto(r, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}
@@ -204,7 +204,7 @@ func (s *RunServer) CancelRun(ctx context.Context, req *connect.Request[ajsv1.Ca
 		return nil, err
 	}
 	s.logger.InfoContext(ctx, "run cancel requested", "namespace_id", p.NamespaceID.String(), "run_id", id.String())
-	out, err := runToProto(r)
+	out, err := runToProto(r, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}

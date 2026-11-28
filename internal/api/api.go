@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
@@ -37,6 +38,8 @@ type Deps struct {
 	// Summaries turns on language model summaries of failure explanations.
 	// The zero value leaves them off.
 	Summaries SummaryConfig
+	// Now is the clock for late_by on runs still going. Nil means time.Now.
+	Now func() time.Time
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -58,9 +61,13 @@ func Register(mux *http.ServeMux, d Deps) error {
 	if d.Summaries.Enabled && d.Summaries.Summarizer == nil {
 		return errors.New("failure summaries are enabled without a summarizer")
 	}
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
 	h := &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
-		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries,
+		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
 	}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
@@ -106,6 +113,8 @@ type handlers struct {
 	// taskQueueOverride replaces every job's task queue when set.
 	taskQueueOverride string
 	summaries         SummaryConfig
+	// now is the clock for late_by.
+	now func() time.Time
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

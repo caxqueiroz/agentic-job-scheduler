@@ -64,7 +64,7 @@ func (s *RunServer) ExplainFailure(ctx context.Context, req *connect.Request[ajs
 	if err != nil {
 		return nil, s.internalError(ctx, "list task runs failed", err)
 	}
-	run, err := runToProto(r)
+	run, err := runToProto(r, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}
@@ -264,7 +264,7 @@ func (s *RunServer) RetryRun(ctx context.Context, req *connect.Request[ajsv1.Ret
 		return nil, connect.NewError(connect.CodeFailedPrecondition,
 			errors.New("Temporal rejected the workflow start; run "+id.String()+" is marked failed"))
 	}
-	out, err := runToProto(run)
+	out, err := runToProto(run, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}

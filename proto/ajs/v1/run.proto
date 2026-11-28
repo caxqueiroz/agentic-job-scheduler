@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package ajs.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -214,6 +215,12 @@ message Run {
   string retry_of_run_id = 13;
   // Set when the retry started from a task: that task's id.
   string retry_from_task_id = 14;
+  // Set only on a run that went past its job's late_after: the time it was
+  // due to be done (its reference time plus late_after).
+  google.protobuf.Timestamp late_at = 15;
+  // Set with late_at: how late the run is. For a run still going it is the
+  // time since late_at; for a finished run it is finished_at - late_at.
+  google.protobuf.Duration late_by = 16;
 }
 
 // TaskRun is one attempt of one task of a run.
@@ -269,6 +276,8 @@ message ListRunsRequest {
   string page_token = 6;
   // Only runs with one of these triggers.
   repeated RunTrigger triggers = 7;
+  // Only runs that went past their job's late_after.
+  bool late = 8;
 }
 
 message ListRunsResponse {
