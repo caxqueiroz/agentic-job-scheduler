@@ -144,6 +144,9 @@ type Querier interface {
 	// its status, so a repeated write never changes the outcome. Returns the
 	// row only for the write that ended the run, so it is counted once.
 	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error)
+	// Flags a run that went past its late_after. late_at is the due time. No row
+	// means the run was already late or already over, so it is not counted.
+	OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error)
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)

@@ -54,6 +54,7 @@ WHERE r.namespace_id = @namespace_id
   AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
   AND (cardinality(@statuses::text[]) = 0 OR r.status = ANY(@statuses::text[]))
   AND (cardinality(@triggers::text[]) = 0 OR r.triggered_by = ANY(@triggers::text[]))
+  AND (NOT @late_only::boolean OR r.late_at IS NOT NULL)
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
@@ -160,6 +161,15 @@ WHERE namespace_id = @namespace_id AND id = @id
   AND status NOT IN ('succeeded', 'failed', 'cancelled')
   AND @status::text IN ('succeeded', 'failed', 'cancelled')
 RETURNING started_at, finished_at, triggered_by;
+
+-- name: OrchestratorMarkRunLate :one
+-- Flags a run that went past its late_after. late_at is the due time. No row
+-- means the run was already late or already over, so it is not counted.
+UPDATE runs SET late_at = @late_at::timestamptz
+WHERE namespace_id = @namespace_id AND id = @id
+  AND late_at IS NULL
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+RETURNING triggered_by;
 
 -- name: UpsertTaskRun :execrows
 -- Records one task attempt. Repeating a write is harmless, and a terminal

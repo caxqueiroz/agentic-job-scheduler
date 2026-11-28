@@ -163,6 +163,7 @@ type Run struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
 }
 
 type RunFailureSummary struct {

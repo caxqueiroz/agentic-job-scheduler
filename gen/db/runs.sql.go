@@ -25,7 +25,7 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED
 )
 AND namespace_id = $1
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type ClaimRunsToReconcileParams struct {
@@ -66,6 +66,7 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 			&i.RetryOfRunID,
 			&i.RetryFromTaskID,
 			&i.Reuse,
+			&i.LateAt,
 		); err != nil {
 			return nil, err
 		}
@@ -193,7 +194,7 @@ func (q *Queries) GetFailureSummary(ctx context.Context, arg GetFailureSummaryPa
 }
 
 const getRun = `-- name: GetRun :one
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -226,6 +227,7 @@ type GetRunRow struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
 	JobName            string
 	JobVersion         int32
 }
@@ -254,6 +256,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 		&i.JobName,
 		&i.JobVersion,
 	)
@@ -331,7 +334,7 @@ SELECT $1, s.namespace_id, s.job_id, s.job_version_id, s.inputs, $2, $3,
        s.id, $4::text, $5::jsonb
 FROM runs s
 WHERE s.namespace_id = $6 AND s.id = $7
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type InsertRetryRunParams struct {
@@ -378,6 +381,7 @@ func (q *Queries) InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) 
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 	)
 	return i, err
 }
@@ -385,7 +389,7 @@ func (q *Queries) InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) 
 const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type InsertRunParams struct {
@@ -432,6 +436,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 	)
 	return i, err
 }
@@ -519,7 +524,7 @@ func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -527,11 +532,12 @@ WHERE r.namespace_id = $1
   AND ($2::uuid IS NULL OR r.job_id = $2::uuid)
   AND (cardinality($3::text[]) = 0 OR r.status = ANY($3::text[]))
   AND (cardinality($4::text[]) = 0 OR r.triggered_by = ANY($4::text[]))
-  AND ($5::timestamptz IS NULL OR r.created_at >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR r.created_at < $6::timestamptz)
-  AND (NOT $7::boolean OR (r.created_at, r.id) < ($8::timestamptz, $9::uuid))
+  AND (NOT $5::boolean OR r.late_at IS NOT NULL)
+  AND ($6::timestamptz IS NULL OR r.created_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
+  AND (NOT $8::boolean OR (r.created_at, r.id) < ($9::timestamptz, $10::uuid))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $10
+LIMIT $11
 `
 
 type ListRunsParams struct {
@@ -539,6 +545,7 @@ type ListRunsParams struct {
 	JobID           *uuid.UUID
 	Statuses        []string
 	Triggers        []string
+	LateOnly        bool
 	CreatedAfter    pgtype.Timestamptz
 	CreatedBefore   pgtype.Timestamptz
 	HasCursor       bool
@@ -568,6 +575,7 @@ type ListRunsRow struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
 	JobName            string
 	JobVersion         int32
 }
@@ -578,6 +586,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.JobID,
 		arg.Statuses,
 		arg.Triggers,
+		arg.LateOnly,
 		arg.CreatedAfter,
 		arg.CreatedBefore,
 		arg.HasCursor,
@@ -613,6 +622,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.RetryOfRunID,
 			&i.RetryFromTaskID,
 			&i.Reuse,
+			&i.LateAt,
 			&i.JobName,
 			&i.JobVersion,
 		); err != nil {
@@ -784,6 +794,29 @@ func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFin
 	var i OrchestratorFinishRunRow
 	err := row.Scan(&i.StartedAt, &i.FinishedAt, &i.TriggeredBy)
 	return i, err
+}
+
+const orchestratorMarkRunLate = `-- name: OrchestratorMarkRunLate :one
+UPDATE runs SET late_at = $1::timestamptz
+WHERE namespace_id = $2 AND id = $3
+  AND late_at IS NULL
+  AND status NOT IN ('succeeded', 'failed', 'cancelled')
+RETURNING triggered_by
+`
+
+type OrchestratorMarkRunLateParams struct {
+	LateAt      time.Time
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Flags a run that went past its late_after. late_at is the due time. No row
+// means the run was already late or already over, so it is not counted.
+func (q *Queries) OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error) {
+	row := q.db.QueryRow(ctx, orchestratorMarkRunLate, arg.LateAt, arg.NamespaceID, arg.ID)
+	var triggered_by string
+	err := row.Scan(&triggered_by)
+	return triggered_by, err
 }
 
 const orchestratorMarkRunRunning = `-- name: OrchestratorMarkRunRunning :execrows
