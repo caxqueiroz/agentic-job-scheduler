@@ -243,3 +243,34 @@ func TestSendEventBodyIsNotHTMLEscaped(t *testing.T) {
 		t.Fatalf("SendEvent with a compact body of 20 KB: %v", err)
 	}
 }
+
+func TestGetRunFinishedRunNeverShowsWaiting(t *testing.T) {
+	h := newHarness(t)
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	h.deploy(admin, "a")
+	ctx := context.Background()
+	for _, status := range []string{"succeeded", "failed", "cancelled"} {
+		t.Run(status, func(t *testing.T) {
+			run := h.start(admin, "a", map[string]any{"topic": status})
+			h.eventWaitRow(run.GetId(), "close", "month_end_close", "waiting")
+			if _, err := h.pool.Exec(ctx, "UPDATE runs SET status = $2 WHERE id = $1", run.GetId(), status); err != nil {
+				t.Fatal(err)
+			}
+			got, err := admin.runs.GetRun(ctx, connect.NewRequest(&ajsv1.GetRunRequest{RunId: run.GetId()}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ws := got.Msg.GetEventWaits()
+			if len(ws) != 1 || ws[0].GetStatus() != ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_CANCELLED {
+				t.Fatalf("waits of a %s run: %v", status, ws)
+			}
+		})
+	}
+	// A running run keeps its waiting wait.
+	run := h.start(admin, "a", map[string]any{"topic": "live"})
+	h.eventWaitRow(run.GetId(), "close", "month_end_close", "waiting")
+	got, err := admin.runs.GetRun(ctx, connect.NewRequest(&ajsv1.GetRunRequest{RunId: run.GetId()}))
+	if err != nil || got.Msg.GetEventWaits()[0].GetStatus() != ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING {
+		t.Fatalf("running run: %v, %v", got.Msg.GetEventWaits(), err)
+	}
+}

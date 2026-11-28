@@ -79,14 +79,19 @@ func (s *handlers) eventDeliveryError(ctx context.Context, got runs.DeliveredEve
 	}
 }
 
-// runEventWaits reads a run's event wait steps.
-func (s *RunServer) runEventWaits(ctx context.Context, nsID, runID uuid.UUID) ([]*ajsv1.EventWait, error) {
+// runEventWaits reads a run's event wait steps. A wait still marked waiting
+// on a finished run (its closing write was lost) is reported as cancelled.
+func (s *RunServer) runEventWaits(ctx context.Context, nsID, runID uuid.UUID, runStatus string) ([]*ajsv1.EventWait, error) {
+	finished := runStatus == "succeeded" || runStatus == "failed" || runStatus == "cancelled"
 	list, err := s.q.ListRunEventWaits(ctx, db.ListRunEventWaitsParams{NamespaceID: nsID, RunID: runID})
 	if err != nil {
 		return nil, s.internalError(ctx, "list event waits failed", err)
 	}
 	out := make([]*ajsv1.EventWait, 0, len(list))
 	for _, w := range list {
+		if finished && w.Status == "waiting" {
+			w.Status = "cancelled"
+		}
 		out = append(out, eventWaitToProto(w))
 	}
 	return out, nil

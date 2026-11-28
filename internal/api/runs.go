@@ -166,7 +166,7 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	if err != nil {
 		return nil, err
 	}
-	waits, err := s.runEventWaits(ctx, p.NamespaceID, id)
+	waits, err := s.runEventWaits(ctx, p.NamespaceID, id, r.Status)
 	if err != nil {
 		return nil, err
 	}
