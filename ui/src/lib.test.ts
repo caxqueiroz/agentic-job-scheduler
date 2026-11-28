@@ -1,6 +1,7 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
-import { formatCost, formatDuration, formatTokens, pusdToUsd, sumUsage } from "./format";
+import { formatCost, formatDuration, formatTokens, lateBy, lateText, pusdToUsd, sumUsage } from "./format";
 import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
 import { RunStatus, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { redact, redacted } from "./redact";
@@ -16,7 +17,7 @@ import {
   type Completion,
   type TaskSummary,
 } from "./status";
-import { specJSON, t0, taskRun, usage } from "./test/backend";
+import { run, specJSON, t0, taskRun, usage } from "./test/backend";
 import { timeline } from "./timeline";
 
 describe("parseSpec and graphOf", () => {
@@ -281,5 +282,36 @@ describe("cost formatting", () => {
     expect(formatTokens(total)).toBe("1,200 in / 300 out");
     expect(formatCost(sumUsage([undefined]))).toBeNull();
     expect(formatCost(usage(10, 5, "0.001"))).toBe("$0.001");
+  });
+});
+
+describe("lateBy", () => {
+  const min = 60_000;
+  it.each([
+    [30_000, "less than a minute"],
+    [-5_000, "less than a minute"],
+    [min, "1 min"],
+    [40 * min + 59_000, "40 min"],
+    [120 * min, "2 h"],
+    [125 * min, "2 h 5 min"],
+    [27 * 60 * min, "1 d 3 h"],
+    [48 * 60 * min, "2 d"],
+  ])("%d ms is %s", (ms, want) => {
+    expect(lateBy(ms)).toBe(want);
+  });
+});
+
+describe("lateText", () => {
+  const min = 60_000;
+  const due = t0;
+  it("is null for a run that was never late", () => {
+    expect(lateText(run(), due + 99 * min)).toBeNull();
+  });
+  it("counts from the due time to now while the run goes on", () => {
+    expect(lateText(run({ lateAt: timestampFromMs(due) }), due + 40 * min)).toBe("late by 40 min");
+  });
+  it("counts to the finish time once the run has finished", () => {
+    const r = run({ lateAt: timestampFromMs(due), finishedAt: timestampFromMs(due + 5 * min) });
+    expect(lateText(r, due + 900 * min)).toBe("late by 5 min");
   });
 });

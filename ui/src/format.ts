@@ -1,6 +1,6 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 
-import type { Usage } from "./gen/ajs/v1/run_pb";
+import type { Run, Usage } from "./gen/ajs/v1/run_pb";
 
 export const none = "—";
 
@@ -112,4 +112,35 @@ export function durationBetween(start: Timestamp | undefined, finish: Timestamp 
     return none;
   }
   return formatDuration((finish ? timestampMs(finish) : nowMs) - timestampMs(start));
+}
+
+function joinUnits(major: number, majorUnit: string, minor: number, minorUnit: string): string {
+  return minor === 0 ? `${major} ${majorUnit}` : `${major} ${majorUnit} ${minor} ${minorUnit}`;
+}
+
+// lateBy writes how late a run is, floored to the minute: "less than a
+// minute", "40 min", "2 h 5 min", "3 d 4 h". It mirrors runs.LateBy in Go.
+export function lateBy(ms: number): string {
+  const mins = Math.floor(ms / 60_000);
+  if (mins < 1) {
+    return "less than a minute";
+  }
+  if (mins < 60) {
+    return `${mins} min`;
+  }
+  if (mins < 24 * 60) {
+    return joinUnits(Math.floor(mins / 60), "h", mins % 60, "min");
+  }
+  return joinUnits(Math.floor(mins / (24 * 60)), "d", Math.floor((mins % (24 * 60)) / 60), "h");
+}
+
+// lateText is "late by <how late>" for a run that went past its late_after,
+// or null for one that was never late. lateAt is the run's due time: the run
+// is late from then until it finishes (or until now, while it goes on).
+export function lateText(run: Run, nowMs: number): string | null {
+  if (!run.lateAt) {
+    return null;
+  }
+  const end = run.finishedAt ? timestampMs(run.finishedAt) : nowMs;
+  return `late by ${lateBy(Math.max(end - timestampMs(run.lateAt), 0))}`;
 }

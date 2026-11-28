@@ -1,5 +1,6 @@
 import type { JsonObject } from "@bufbuild/protobuf";
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +11,7 @@ import {
   backend,
   job,
   logLine,
+  t0,
   renderApp,
   run,
   taskRun,
@@ -148,6 +150,39 @@ describe("runs page", () => {
     expect(screen.getByRole("checkbox", { name: "webhook" })).toBeChecked();
   });
 
+  it("shows late by on a late run and nothing on an on-time run", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(t0 + 40 * 60_000);
+    const b = backend({
+      runs: [
+        run({ id: "aaaaaaaa-0000-0000-0000-000000000001", lateAt: timestampFromMs(t0) }),
+        run({ id: "bbbbbbbb-0000-0000-0000-000000000002" }),
+      ],
+    });
+    renderApp(b, "/runs");
+    const late = (await screen.findByRole("link", { name: "aaaaaaaa" })).closest("tr")!;
+    expect(within(late).getByText("late by 40 min")).toBeInTheDocument();
+    expect(screen.getAllByText(/late by/)).toHaveLength(1);
+  });
+
+  it("filters on late runs, keeping late=1 in the URL", async () => {
+    const b = backend();
+    renderApp(b, "/runs");
+    await screen.findByRole("link", { name: "11111111" });
+    expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: false }));
+    await userEvent.click(screen.getByRole("checkbox", { name: "Late only" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: true })));
+    expect(screen.getByRole("checkbox", { name: "Late only" })).toBeChecked();
+  });
+
+  it("reads late=1 from the URL", async () => {
+    const b = backend();
+    renderApp(b, "/runs?late=1");
+    await screen.findByRole("link", { name: "11111111" });
+    expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: true }));
+    expect(screen.getByRole("checkbox", { name: "Late only" })).toBeChecked();
+  });
+
   it("sends the time filters as timestamps", async () => {
     const b = backend();
     renderApp(b, "/runs?after=2026-01-02T08:00");
@@ -180,6 +215,12 @@ describe("run page", () => {
     expect(screen.getByText("No task recorded token use or cost.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
+  });
+
+  it("shows the late badge in the header", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(t0 + 125 * 60_000);
+    renderApp(backend({ runs: [run({ lateAt: timestampFromMs(t0) })] }), `/runs/${runID}`);
+    expect(await screen.findByText("late by 2 h 5 min")).toBeInTheDocument();
   });
 
   it("cancels a running run after confirmation", async () => {

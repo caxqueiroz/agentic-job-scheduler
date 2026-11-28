@@ -6,7 +6,7 @@ import { Approvals } from "../Approvals";
 import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
 import { EventWaits } from "../EventWaits";
 import { FailureView } from "../FailureView";
-import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../format";
+import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, lateText, none, sumUsage } from "../format";
 import { GraphView } from "../GraphView";
 import { ApprovalStatus, RunStatus, type TaskRun } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
@@ -106,6 +106,7 @@ export function RunPage() {
   const waiting = approvals.filter((a) => a.status === ApprovalStatus.WAITING).length;
   const usage = res.data?.usage;
   const nowMs = Date.now();
+  const late = lateText(run, nowMs);
   return (
     <>
       <p className="crumbs">
@@ -114,6 +115,12 @@ export function RunPage() {
       <div className="title-row">
         <h1>
           Run <span className="mono">{run.id.slice(0, 8)}</span> <Badge label={label} tone={tone} />
+          {late && (
+            <>
+              {" "}
+              <Badge label={late} tone="warn" />
+            </>
+          )}
         </h1>
         <div className="actions">
           {mayCancel && (

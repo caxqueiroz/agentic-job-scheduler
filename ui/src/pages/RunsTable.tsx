@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 
 import { Badge } from "../components";
-import { durationBetween, formatTime } from "../format";
+import { durationBetween, formatTime, lateText } from "../format";
 import type { Run } from "../gen/ajs/v1/run_pb";
 import { runStatus, runTrigger } from "../status";
 
@@ -30,6 +30,7 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
       <tbody>
         {runs.map((r) => {
           const [label, tone] = runStatus(r.status);
+          const late = lateText(r, nowMs);
           return (
             <tr key={r.id}>
               <td data-label="Run">
@@ -45,6 +46,12 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
               )}
               <td data-label="Status">
                 <Badge label={label} tone={tone} />
+                {late && (
+                  <>
+                    {" "}
+                    <Badge label={late} tone="warn" />
+                  </>
+                )}
               </td>
               <td data-label="Trigger">{runTrigger(r.trigger)}</td>
               <td data-label="Created">{formatTime(r.createdAt)}</td>

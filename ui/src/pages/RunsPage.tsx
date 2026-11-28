@@ -10,10 +10,11 @@ import { useQuery } from "../useQuery";
 import { RunsTable } from "./RunsTable";
 
 // Filters live in the URL: job, status and trigger (repeated), after and
-// before (local date-time strings from <input type="datetime-local">).
-type Filters = { job: string; statuses: RunStatus[]; triggers: RunTrigger[]; after: string; before: string };
+// before (local date-time strings from <input type="datetime-local">), and
+// late=1 for late runs only.
+type Filters = { job: string; statuses: RunStatus[]; triggers: RunTrigger[]; after: string; before: string; late: boolean };
 
-const noFilters: Filters = { job: "", statuses: [], triggers: [], after: "", before: "" };
+const noFilters: Filters = { job: "", statuses: [], triggers: [], after: "", before: "", late: false };
 
 function readFilters(params: URLSearchParams): Filters {
   const valid = new Set<number>(filterableRunStatuses);
@@ -30,6 +31,7 @@ function readFilters(params: URLSearchParams): Filters {
       .filter((t): t is RunTrigger => validTriggers.has(t)),
     after: params.get("after") ?? "",
     before: params.get("before") ?? "",
+    late: params.get("late") === "1",
   };
 }
 
@@ -40,6 +42,7 @@ function toParams(f: Filters): URLSearchParams {
   for (const t of f.triggers) p.append("trigger", runTrigger(t));
   if (f.after) p.set("after", f.after);
   if (f.before) p.set("before", f.before);
+  if (f.late) p.set("late", "1");
   return p;
 }
 
@@ -73,6 +76,7 @@ function RunsList({ filters }: { filters: Filters }) {
         triggers: filters.triggers,
         createdAfter: localTimestamp(filters.after),
         createdBefore: localTimestamp(filters.before),
+        late: filters.late,
         pageSize: 50,
         pageToken,
       }),
@@ -147,6 +151,10 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
       <label>
         Created before
         <input type="datetime-local" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} />
+      </label>
+      <label className="check">
+        <input type="checkbox" checked={f.late} onChange={(e) => setF({ ...f, late: e.target.checked })} />
+        Late only
       </label>
       <div className="actions">
         <button type="submit">Apply</button>
