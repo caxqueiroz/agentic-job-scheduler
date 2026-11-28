@@ -95,7 +95,7 @@ func TestParseEventBodyMeasuresCompactJSON(t *testing.T) {
 		if i > 0 {
 			pretty.WriteString(",\n")
 		}
-		pretty.WriteString(fmt.Sprintf("          \"k%04d\":          \"synthetic-value\"", i))
+		fmt.Fprintf(&pretty, "          \"k%04d\":          \"synthetic-value\"", i)
 	}
 	pretty.WriteString("\n}\n")
 	if pretty.Len() <= maxEventBodyBytes {
