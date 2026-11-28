@@ -30,9 +30,10 @@ const runUsage = `usage: ajs run JOB [--version N] [--input FILE|JSON|-] [--wait
   --timeout  stop waiting after this long (default: no limit)
 `
 
-const runsUsage = `usage: ajs runs [--job NAME] [--status S,...] [--limit N] [--page-token T] [--api URL] [--json]
+const runsUsage = `usage: ajs runs [--job NAME] [--status S,...] [--late] [--limit N] [--page-token T] [--api URL] [--json]
   List runs, newest first. Statuses: pending, running, cancelling,
   succeeded, failed, cancelled. --limit is 1 to 500 (default 20).
+  --late     only runs that went past their job's late_after
 `
 
 const statusUsage = `usage: ajs status RUN [--api URL] [--json]
@@ -225,6 +226,7 @@ func runsCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	fs := c.flags(runsUsage)
 	job := fs.String("job", "", "only runs of this job")
 	statuses := fs.String("status", "", "only runs with these statuses")
+	late := fs.Bool("late", false, "only runs that went past their job's late_after")
 	limit := fs.Int("limit", 20, "runs to list")
 	pageToken := fs.String("page-token", "", "page token from a previous call")
 	if _, ok := c.parse(fs, args, 0); !ok {
@@ -233,7 +235,7 @@ func runsCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	if *limit < 1 || *limit > 500 {
 		return c.usageError("--limit must be 1 to 500")
 	}
-	req := &ajsv1.ListRunsRequest{JobName: *job, PageSize: int32(*limit), PageToken: *pageToken}
+	req := &ajsv1.ListRunsRequest{JobName: *job, PageSize: int32(*limit), PageToken: *pageToken, Late: *late}
 	for s := range strings.SplitSeq(*statuses, ",") {
 		s = strings.TrimSpace(s)
 		if s == "" {

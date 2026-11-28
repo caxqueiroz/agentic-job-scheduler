@@ -343,6 +343,26 @@ func TestCommandsAgainstAPI(t *testing.T) {
 	code, _, stderr = runCLI(t, env, "status", uuid.NewString())
 	mustCode(t, "status of an unknown run", code, 1, "", stderr)
 
+	// --late keeps only runs that went past late_after, and shows by how much.
+	code, stdout, stderr = runCLI(t, env, "runs", "--late")
+	mustCode(t, "runs --late before", code, 0, stdout, stderr)
+	if strings.TrimSpace(stdout) != "No runs." {
+		t.Fatalf("runs --late = %q, want no runs", stdout)
+	}
+	if _, err := a.pool.Exec(context.Background(), "UPDATE runs SET late_at = now() - interval '40 minutes' WHERE id = $1", started.RunID); err != nil {
+		t.Fatalf("mark late: %v", err)
+	}
+	code, stdout, stderr = runCLI(t, env, "runs", "--late", "--json")
+	mustCode(t, "runs --late", code, 0, stdout, stderr)
+	if rv := decode[runsView](t, "runs --late", stdout); len(rv.Runs) != 1 || rv.Runs[0].RunID != started.RunID || rv.Runs[0].LateBy != "40 min" {
+		t.Fatalf("runs --late = %+v", rv)
+	}
+	code, stdout, stderr = runCLI(t, env, "status", started.RunID)
+	mustCode(t, "status late", code, 0, stdout, stderr)
+	if !strings.Contains(stdout, "Late by:  40 min") {
+		t.Fatalf("status of a late run = %q", stdout)
+	}
+
 	// Logs, all and per task.
 	a.appendLog("team-a", started.RunID, "fetch", 0, "fetching page")
 	a.appendLog("team-a", started.RunID, "summarize", 0, "summarizing")

@@ -73,6 +73,26 @@ func TestToolsAgainstAPI(t *testing.T) {
 		t.Fatalf("list_runs failed = %+v", listed)
 	}
 
+	// A run that is not late has neither late field, and the late filter drops it.
+	if got.Run.Late || got.Run.LateBy != "" {
+		t.Fatalf("get_run of a run that is not late = %+v", got.Run)
+	}
+	mustOK(t, call(t, cs, mcpserver.ToolListRuns, map[string]any{"late": true}, &listed), "list_runs late none")
+	if len(listed.Runs) != 0 {
+		t.Fatalf("list_runs late = %+v, want none", listed)
+	}
+	if _, err := h.pool.Exec(context.Background(), "UPDATE runs SET late_at = now() - interval '40 minutes' WHERE id = $1", runID); err != nil {
+		t.Fatalf("mark late: %v", err)
+	}
+	mustOK(t, call(t, cs, mcpserver.ToolGetRun, map[string]any{"run_id": runID}, &got), "get_run late")
+	if !got.Run.Late || got.Run.LateBy != "40 min" {
+		t.Fatalf("get_run of a late run: late = %v, late_by = %q", got.Run.Late, got.Run.LateBy)
+	}
+	mustOK(t, call(t, cs, mcpserver.ToolListRuns, map[string]any{"late": true}, &listed), "list_runs late")
+	if len(listed.Runs) != 1 || listed.Runs[0].RunID != runID || !listed.Runs[0].Late {
+		t.Fatalf("list_runs late = %+v", listed)
+	}
+
 	var cancelled mcpserver.RunOutput
 	mustOK(t, call(t, cs, mcpserver.ToolCancelRun, map[string]any{"run_id": runID}, &cancelled), "cancel_run")
 	if cancelled.Run.Status != "cancelling" && cancelled.Run.Status != "cancelled" {

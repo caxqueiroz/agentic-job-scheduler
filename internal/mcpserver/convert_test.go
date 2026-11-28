@@ -1,10 +1,15 @@
 package mcpserver
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
@@ -66,6 +71,35 @@ func TestTaskRunFromProto(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			if got := taskRunFromProto(tt.in); !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRunFromProtoLate(t *testing.T) {
+	tests := []struct {
+		name     string
+		in       *ajsv1.Run
+		wantLate bool
+		wantBy   string
+	}{
+		{"not late", &ajsv1.Run{}, false, ""},
+		{"late running", &ajsv1.Run{LateAt: timestamppb.Now(), LateBy: durationpb.New(40*time.Minute + 20*time.Second)}, true, "40 min"},
+		{"late for under a minute", &ajsv1.Run{LateAt: timestamppb.Now(), LateBy: durationpb.New(10 * time.Second)}, true, "less than a minute"},
+		{"late for days", &ajsv1.Run{LateAt: timestamppb.Now(), LateBy: durationpb.New(76 * time.Hour)}, true, "3 d 4 h"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := runFromProto(tt.in)
+			if got.Late != tt.wantLate || got.LateBy != tt.wantBy {
+				t.Fatalf("late = %v, late_by = %q; want %v, %q", got.Late, got.LateBy, tt.wantLate, tt.wantBy)
+			}
+			b, err := json.Marshal(got)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if has := strings.Contains(string(b), `"late"`); has != tt.wantLate {
+				t.Fatalf("json %s: late present = %v, want %v", b, has, tt.wantLate)
 			}
 		})
 	}

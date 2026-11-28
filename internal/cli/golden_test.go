@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -48,6 +49,18 @@ var (
 	goldenRunning = &ajsv1.Run{
 		Id: "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f", JobName: "weekly report", JobVersion: 1,
 		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(time.Minute), StartedAt: at(61 * time.Second),
+	}
+	// A run still going 40 minutes past its due time, and one that finished
+	// 2 h 5 min past it.
+	goldenLateRunning = &ajsv1.Run{
+		Id: "7e1d4a90-2c3b-4f5a-9b6c-8d7e6f5a4b3c", JobName: "weekly report", JobVersion: 1,
+		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(0), StartedAt: at(time.Second),
+		LateAt: at(time.Hour), LateBy: durationpb.New(40*time.Minute + 30*time.Second),
+	}
+	goldenLateDone = &ajsv1.Run{
+		Id: "3a9c5e72-1b4d-4e8f-a0b2-c4d6e8f0a1b3", JobName: "digest", JobVersion: 3,
+		Status: ajsv1.RunStatus_RUN_STATUS_SUCCEEDED, CreatedAt: at(0), StartedAt: at(time.Second), FinishedAt: at(3*time.Hour + 5*time.Minute),
+		LateAt: at(time.Hour), LateBy: durationpb.New(2*time.Hour + 5*time.Minute),
 	}
 	goldenLogs = []*ajsv1.TaskLog{
 		{TaskId: "fetch", Attempt: 1, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(5 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_INFO, Message: "fetching https://example.test/feed"}},
@@ -101,6 +114,9 @@ func mustStruct(m map[string]any) *structpb.Struct {
 // it with testdata/golden. Run with -update to rewrite the files.
 func TestGoldenOutput(t *testing.T) {
 	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
+	lateRuns := runsView{Runs: []runView{runFromProto(goldenLateRunning), runFromProto(goldenLateDone)}}
+	lateStatus := statusFromProto(goldenLateRunning, nil, nil)
+	lateDoneStatus := statusFromProto(goldenLateDone, nil, nil)
 	status := statusFromProto(goldenRun, goldenTaskRuns, goldenUsage)
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
 	deploy := deployFromProto(goldenVersion, nil)
@@ -157,9 +173,12 @@ func TestGoldenOutput(t *testing.T) {
 		json  any
 	}{
 		{"runs", func(b *bytes.Buffer) { writeRuns(b, runs) }, runs},
+		{"runs_late", func(b *bytes.Buffer) { writeRuns(b, lateRuns) }, lateRuns},
 		{"runs_empty", func(b *bytes.Buffer) { writeRuns(b, runsView{Runs: []runView{}}) }, runsView{Runs: []runView{}}},
 		{"status", func(b *bytes.Buffer) { writeStatus(b, status) }, status},
 		{"status_no_tasks", func(b *bytes.Buffer) { writeStatus(b, statusFromProto(goldenRunning, nil, nil)) }, statusFromProto(goldenRunning, nil, nil)},
+		{"status_late", func(b *bytes.Buffer) { writeStatus(b, lateStatus) }, lateStatus},
+		{"status_late_finished", func(b *bytes.Buffer) { writeStatus(b, lateDoneStatus) }, lateDoneStatus},
 		{"explain", func(b *bytes.Buffer) { writeExplanation(b, expl) }, expl},
 		{"explain_running", func(b *bytes.Buffer) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))

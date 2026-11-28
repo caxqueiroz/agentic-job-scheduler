@@ -141,6 +141,7 @@ type ListRunsInput struct {
 	Statuses      []string `json:"statuses,omitempty" jsonschema:"only runs with one of these statuses"`
 	CreatedAfter  string   `json:"created_after,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, e.g. 2026-01-02T15:04:05Z"`
 	CreatedBefore string   `json:"created_before,omitempty" jsonschema:"only runs created before this RFC 3339 time"`
+	Late          bool     `json:"late,omitempty" jsonschema:"only runs that went past their job's late_after"`
 	PageSize      int32    `json:"page_size,omitempty" jsonschema:"runs per page, 1 to 500; default 50"`
 	PageToken     string   `json:"page_token,omitempty" jsonschema:"next_page_token from the previous list_runs call with the same filters"`
 }
@@ -454,7 +455,7 @@ func (s *Server) getRun(ctx context.Context, in RunIDInput) (GetRunOutput, error
 }
 
 func (s *Server) listRuns(ctx context.Context, in ListRunsInput) (ListRunsOutput, error) {
-	req := &ajsv1.ListRunsRequest{JobName: in.JobName, PageSize: in.PageSize, PageToken: in.PageToken}
+	req := &ajsv1.ListRunsRequest{JobName: in.JobName, PageSize: in.PageSize, PageToken: in.PageToken, Late: in.Late}
 	for _, name := range in.Statuses {
 		st, ok := parseRunStatus(name)
 		if !ok {

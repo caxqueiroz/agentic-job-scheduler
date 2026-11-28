@@ -30,6 +30,8 @@ type runView struct {
 	Error             string         `json:"error,omitempty"`
 	RetryOfRunID      string         `json:"retry_of_run_id,omitempty"`
 	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty"`
+	// LateBy is set for a late run: how late, as runs.LateBy writes it.
+	LateBy string `json:"late_by,omitempty"`
 }
 
 type taskRunView struct {
@@ -168,6 +170,9 @@ func runFromProto(r *ajsv1.Run) runView {
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
 	}
+	if r.GetLateAt() != nil {
+		out.LateBy = runs.LateBy(r.GetLateBy().AsDuration())
+	}
 	return out
 }
 
@@ -269,8 +274,12 @@ func writeRuns(w io.Writer, v runsView) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "RUN ID\tJOB\tVERSION\tSTATUS\tCREATED\tFINISHED")
 	for _, r := range v.Runs {
+		status := r.Status
+		if r.LateBy != "" {
+			status += " (late by " + r.LateBy + ")"
+		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\n",
-			r.RunID, r.JobName, r.JobVersion, r.Status, humanTime(r.CreatedAt), humanTime(r.FinishedAt))
+			r.RunID, r.JobName, r.JobVersion, status, humanTime(r.CreatedAt), humanTime(r.FinishedAt))
 	}
 	_ = tw.Flush()
 	if v.NextPageToken != "" {
@@ -292,6 +301,9 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintf(tw, "Run:\t%s\n", r.RunID)
 	_, _ = fmt.Fprintf(tw, "Job:\t%s (version %d)\n", r.JobName, r.JobVersion)
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", r.Status)
+	if r.LateBy != "" {
+		_, _ = fmt.Fprintf(tw, "Late by:\t%s\n", r.LateBy)
+	}
 	if r.Trigger != "" {
 		_, _ = fmt.Fprintf(tw, "Trigger:\t%s\n", r.Trigger)
 	}

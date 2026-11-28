@@ -33,6 +33,8 @@ type Run struct {
 	Error             string         `json:"error,omitempty" jsonschema:"run-level error, if the run failed"`
 	RetryOfRunID      string         `json:"retry_of_run_id,omitempty" jsonschema:"set on a run started by retry_run: the run it retries"`
 	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty" jsonschema:"set when the retry started from a task: that task's ID"`
+	Late              bool           `json:"late,omitempty" jsonschema:"true when the run went past its job's late_after"`
+	LateBy            string         `json:"late_by,omitempty" jsonschema:"how late, e.g. \"40 min\"; absent when not late"`
 }
 
 // TaskRun is one attempt of one task.
@@ -147,6 +149,10 @@ func runFromProto(r *ajsv1.Run) Run {
 	}
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
+	}
+	if r.GetLateAt() != nil {
+		out.Late = true
+		out.LateBy = runs.LateBy(r.GetLateBy().AsDuration())
 	}
 	return out
 }
