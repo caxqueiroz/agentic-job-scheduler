@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router";
 import { errorMessage, hasScope } from "../api";
 import { Approvals } from "../Approvals";
 import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
+import { EventWaits } from "../EventWaits";
 import { FailureView } from "../FailureView";
 import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../format";
 import { GraphView } from "../GraphView";
@@ -22,6 +23,7 @@ import {
   runTrigger,
   summarizeTasks,
   summaryLabel,
+  waitKind,
   type Tone,
 } from "../status";
 import { TimelineView } from "../TimelineView";
@@ -47,14 +49,21 @@ export function RunPage() {
   // Fan-out instances ("task[0]", "task[1]", ...) roll up to their spec task.
   const summaries = useMemo(() => summarizeTasks(taskRuns), [taskRuns]);
   const runState = res.data?.run?.status;
+  const approvalList = useMemo(() => res.data?.approvals ?? [], [res.data]);
+  const eventWaits = useMemo(() => res.data?.eventWaits ?? [], [res.data]);
   const statusOf = useCallback(
     (taskId: string): [string, Tone] =>
-      summaryLabel(
-        summaries.get(taskId),
-        graph?.tasks.find((t) => t.id === taskId)?.fanOut ?? false,
-        completionOf(taskId, graph?.edges ?? [], summaries, runState),
+      waitKind(
+        summaryLabel(
+          summaries.get(taskId),
+          graph?.tasks.find((t) => t.id === taskId)?.fanOut ?? false,
+          completionOf(taskId, graph?.edges ?? [], summaries, runState),
+        ),
+        taskId,
+        approvalList,
+        eventWaits,
       ),
-    [summaries, graph, runState],
+    [summaries, graph, runState, approvalList, eventWaits],
   );
   // The graph links to spec tasks, the timeline to the instance of a fan-out
   // ("task[2]"); the task page resolves both to the spec task.
@@ -170,6 +179,12 @@ export function RunPage() {
       {approvals.length > 0 && (
         <Section title="Approvals">
           <Approvals runId={run.id} approvals={approvals} canDecide={hasScope(scopes, Scope.APPROVE)} onDecided={res.reload} />
+        </Section>
+      )}
+
+      {eventWaits.length > 0 && (
+        <Section title="Events">
+          <EventWaits waits={eventWaits} runId={run.id} />
         </Section>
       )}
 

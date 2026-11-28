@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 
 import { hasScope } from "../api";
 import { Approvals } from "../Approvals";
+import { EventWaits } from "../EventWaits";
 import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
 import { durationBetween, formatCost, formatDuration, formatTime, formatTokens, none, sumUsage } from "../format";
 import { Scope } from "../gen/ajs/v1/token_pb";
@@ -23,6 +24,7 @@ import {
   summarizeTasks,
   summaryLabel,
   taskStatus,
+  waitKind,
 } from "../status";
 import { useQuery } from "../useQuery";
 
@@ -68,12 +70,15 @@ export function TaskPage() {
   const finishes = latest.map((a) => ms(a.finishedAt)).filter((x) => x !== null);
   const finishMs = !open && finishes.length > 0 ? Math.max(...finishes) : null;
   const nowMs = Date.now();
-  const [label, tone] = summaryLabel(summary, wholeFanOut, completion);
+  const allApprovals = res.data?.approvals ?? [];
+  const allEventWaits = res.data?.eventWaits ?? [];
+  const [label, tone] = waitKind(summaryLabel(summary, wholeFanOut, completion), taskId, allApprovals, allEventWaits);
   const recorded = summary?.instances.length ?? 0;
 
   const usage = sumUsage(attempts.map((a) => a.usage));
   const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
-  const approvals = (res.data?.approvals ?? []).filter((a) => a.taskId === taskId);
+  const approvals = allApprovals.filter((a) => a.taskId === taskId);
+  const eventWaits = allEventWaits.filter((w) => w.taskId === taskId);
 
   return (
     <>
@@ -124,6 +129,12 @@ export function TaskPage() {
         </Section>
       )}
 
+      {eventWaits.length > 0 && (
+        <Section title="Event">
+          <EventWaits waits={eventWaits} />
+        </Section>
+      )}
+
       {errors.length > 0 && (
         <Section title="Error">
           {errors.map((a) => (
@@ -156,7 +167,7 @@ export function TaskPage() {
             </thead>
             <tbody>
               {attempts.map((a) => {
-                const [label, tone] = taskStatus(a.status);
+                const [label, tone] = waitKind(taskStatus(a.status), taskId, allApprovals, allEventWaits);
                 return (
                   <tr key={`${a.taskId}#${a.attempt}`}>
                     {fanOut && (

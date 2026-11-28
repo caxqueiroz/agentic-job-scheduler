@@ -12,6 +12,8 @@ import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } fr
 import {
   ApprovalSchema,
   ApprovalStatus,
+  EventWaitSchema,
+  EventWaitStatus,
   FailureClass,
   FailureExplanationSchema,
   LlmSummaryStatus,
@@ -25,6 +27,7 @@ import {
   TaskRunStatus,
   UsageSchema,
   type Approval,
+  type EventWait,
   type ExplainFailureRequest,
   type FailureExplanation,
   type ListRunsRequest,
@@ -123,6 +126,20 @@ export function approval(taskId: string, over: Partial<Omit<Approval, "$typeName
   });
 }
 
+// eventWait builds the wait step of an event task: opened at t0 + 30s with
+// a window from t0 and a deadline ten hours later.
+export function eventWait(taskId: string, over: Partial<Omit<EventWait, "$typeName" | "$unknown">> = {}): EventWait {
+  return create(EventWaitSchema, {
+    taskId,
+    name: "month_end_close",
+    status: EventWaitStatus.WAITING,
+    since: timestampFromMs(t0),
+    startedAt: timestampFromMs(t0 + 30_000),
+    deadline: timestampFromMs(t0 + 30_000 + 10 * 3600_000),
+    ...over,
+  });
+}
+
 const instanceRow = /^(.*)\[(\d+)\]$/;
 
 // logLine builds a stored log line of a task row ("task" or "task[i]").
@@ -166,6 +183,7 @@ export type Backend = {
   taskRuns: TaskRun[];
   usage?: Usage;
   approvals: Approval[];
+  eventWaits: EventWait[];
   // Stored log lines in the API's (task, item, attempt, seq) order.
   logs: TaskLog[];
   // The largest log page the fake serves, to exercise paging.
@@ -202,6 +220,7 @@ export function backend(over: Partial<Backend> = {}): Backend {
       taskRun("summarize", 1, TaskRunStatus.RUNNING, 20),
     ],
     approvals: [],
+    eventWaits: [],
     logs: [],
     logPageSize: 500,
     listRuns: vi.fn(),
@@ -393,7 +412,7 @@ export function transportFor(b: Backend) {
             b.getRun();
             const r = b.runs.find((x) => x.id === req.runId);
             if (!r) throw notFound("run");
-            return { run: r, taskRuns: b.taskRuns, usage: b.usage, approvals: b.approvals };
+            return { run: r, taskRuns: b.taskRuns, usage: b.usage, approvals: b.approvals, eventWaits: b.eventWaits };
           },
           listTaskLogs(req, ctx) {
             authed(ctx.requestHeader);

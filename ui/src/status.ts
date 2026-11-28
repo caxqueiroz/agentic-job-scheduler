@@ -1,9 +1,12 @@
 import {
   ApprovalStatus,
+  EventWaitStatus,
   LogLevel,
   RunStatus,
   RunTrigger,
   TaskRunStatus,
+  type Approval,
+  type EventWait,
   type GetRunResponse,
   type TaskRun,
 } from "./gen/ajs/v1/run_pb";
@@ -36,7 +39,7 @@ const taskStatuses: Record<TaskRunStatus, [string, Tone]> = {
   [TaskRunStatus.FAILED]: ["failed", "bad"],
   [TaskRunStatus.CANCELLED]: ["cancelled", "warn"],
   [TaskRunStatus.SKIPPED]: ["skipped", "neutral"],
-  [TaskRunStatus.WAITING]: ["waiting for approval", "info"],
+  [TaskRunStatus.WAITING]: ["waiting", "info"],
 };
 
 export function runStatus(s: RunStatus): [string, Tone] {
@@ -81,6 +84,36 @@ const approvalStatuses: Record<ApprovalStatus, [string, Tone]> = {
 
 export function approvalStatus(s: ApprovalStatus): [string, Tone] {
   return approvalStatuses[s] ?? approvalStatuses[ApprovalStatus.UNSPECIFIED];
+}
+
+const eventWaitStatuses: Record<EventWaitStatus, [string, Tone]> = {
+  [EventWaitStatus.UNSPECIFIED]: ["unknown", "neutral"],
+  [EventWaitStatus.WAITING]: ["waiting", "info"],
+  [EventWaitStatus.RECEIVED]: ["received", "ok"],
+  [EventWaitStatus.TIMED_OUT]: ["timed out", "warn"],
+  [EventWaitStatus.CANCELLED]: ["cancelled", "warn"],
+};
+
+export function eventWaitStatus(s: EventWaitStatus): [string, Tone] {
+  return eventWaitStatuses[s] ?? eventWaitStatuses[EventWaitStatus.UNSPECIFIED];
+}
+
+// waitKind says what a waiting task row waits for: its event wait or its
+// approval, matched by the spec task's id. The generic "waiting" label of a
+// task row is replaced; any other label is returned unchanged.
+export function waitKind(
+  label: [string, Tone],
+  taskId: string,
+  approvals: readonly Approval[],
+  eventWaits: readonly EventWait[],
+): [string, Tone] {
+  if (label[0] !== taskStatus(TaskRunStatus.WAITING)[0]) {
+    return label;
+  }
+  if (eventWaits.some((w) => w.taskId === taskId)) {
+    return ["waiting for event", label[1]];
+  }
+  return approvals.some((a) => a.taskId === taskId) ? ["waiting for approval", label[1]] : label;
 }
 
 const logLevels: Record<LogLevel, [string, Tone]> = {
