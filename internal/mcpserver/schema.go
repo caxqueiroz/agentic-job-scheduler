@@ -66,6 +66,14 @@ func jobNameRule(name string, required bool) rule {
 	})
 }
 
+func eventNameRule(name string) rule {
+	return edit(name, true, func(p *jsonschema.Schema) {
+		p.MinLength = ptr(1)
+		p.MaxLength = ptr(63)
+		p.Pattern = eventNamePattern
+	})
+}
+
 func taskIDRule(name string) rule {
 	return edit(name, true, func(p *jsonschema.Schema) {
 		p.MinLength = ptr(1)

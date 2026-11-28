@@ -29,6 +29,7 @@ commands:
   retry RUN        retry a failed or cancelled run (--from TASK, --wait)
   approve RUN TASK approve a waiting approval step
   reject RUN TASK  reject a waiting approval step (--reason)
+  event send JOB NAME  send an event to runs waiting for it (--body, --body-file)
   explain RUN      explain why a run failed
   calendar         manage business calendars (see: ajs calendar help)
   token create     mint an API token (see: ajs token create -h)
@@ -121,6 +122,7 @@ var commands = map[string]command{
 	"retry":    retryCmd,
 	"approve":  approveCmd,
 	"reject":   rejectCmd,
+	"event":    eventCmd,
 	"explain":  explainCmd,
 	"calendar": calendarCmd,
 }

@@ -131,6 +131,26 @@ func TestGoldenOutput(t *testing.T) {
 	submitted := decisionFromProto(decRun, "review", "approve", ours, nil)
 	submitted.Note = "reading the outcome needs scope read"
 
+	sent := eventSendFromProto(&ajsv1.SendEventResponse{
+		EventId:     "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+		DeliveredTo: []string{decRun, "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f"},
+	})
+	sentNone := eventSendFromProto(&ajsv1.SendEventResponse{EventId: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"})
+	// 13:00 UTC is 10:00 in this zone.
+	brt := time.FixedZone("BRT", -3*3600)
+	eventStart := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
+	waitStatus := statusFromProto(goldenRunning, []*ajsv1.TaskRun{
+		{TaskId: "close", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_RUNNING, StartedAt: timestamppb.New(eventStart)},
+	}, nil)
+	waitStatus.setEventWaits([]*ajsv1.EventWait{{
+		TaskId: "close", Name: "month_end_close", Status: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING,
+		Since: timestamppb.New(eventStart), StartedAt: timestamppb.New(eventStart), Deadline: timestamppb.New(eventStart.Add(10 * time.Hour)),
+	}, {
+		TaskId: "earlier", Name: "month_end_close", Status: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_RECEIVED,
+		Since: timestamppb.New(eventStart), StartedAt: timestamppb.New(eventStart), Deadline: timestamppb.New(eventStart.Add(10 * time.Hour)),
+		ReceivedAt: timestamppb.New(eventStart.Add(time.Hour)), EventId: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+	}}, brt)
+
 	tests := []struct {
 		name  string
 		human func(*bytes.Buffer)
@@ -155,6 +175,9 @@ func TestGoldenOutput(t *testing.T) {
 		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
 		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},
 		{"approve_submitted", func(b *bytes.Buffer) { writeDecision(b, submitted) }, submitted},
+		{"event_send", func(b *bytes.Buffer) { writeEventSend(b, sent) }, sent},
+		{"event_send_none", func(b *bytes.Buffer) { writeEventSend(b, sentNone) }, sentNone},
+		{"status_event_wait", func(b *bytes.Buffer) { writeStatus(b, waitStatus) }, waitStatus},
 		{"logs", func(b *bytes.Buffer) {
 			for _, l := range logs {
 				writeLog(b, l)

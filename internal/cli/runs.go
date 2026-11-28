@@ -292,6 +292,7 @@ func statusCmd(ctx context.Context, c *cmdEnv, args []string) int {
 		return c.fail(err)
 	}
 	view := statusFromProto(resp.Msg.GetRun(), resp.Msg.GetTaskRuns(), resp.Msg.GetUsage())
+	view.setEventWaits(resp.Msg.GetEventWaits(), nil)
 	if c.json {
 		c.printJSON(view)
 	} else {

@@ -9,6 +9,7 @@ import (
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
 // The views are the --json output: stable snake_case fields, times in RFC
@@ -59,7 +60,63 @@ type statusView struct {
 	Run      runView       `json:"run"`
 	TaskRuns []taskRunView `json:"task_runs"`
 	// Totals over every task attempt. Unset when no attempt used a model.
-	Usage *usageView `json:"usage,omitempty"`
+	Usage      *usageView      `json:"usage,omitempty"`
+	EventWaits []eventWaitView `json:"event_waits,omitempty"`
+	// loc is the zone of the waiting text; local time when nil.
+	loc *time.Location
+}
+
+// eventWaitView is the wait step of an event task.
+type eventWaitView struct {
+	TaskID     string `json:"task_id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Since      string `json:"since,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	Deadline   string `json:"deadline,omitempty"`
+	ReceivedAt string `json:"received_at,omitempty"`
+	EventID    string `json:"event_id,omitempty"`
+}
+
+// setEventWaits adds the run's event waits; loc is the zone for the waiting
+// text (local time when nil).
+func (v *statusView) setEventWaits(in []*ajsv1.EventWait, loc *time.Location) {
+	v.loc = loc
+	for _, w := range in {
+		v.EventWaits = append(v.EventWaits, eventWaitView{
+			TaskID: w.GetTaskId(), Name: w.GetName(), Status: explain.EnumName(w.GetStatus().String(), "EVENT_WAIT_STATUS_"),
+			Since: explain.Timestamp(w.GetSince()), StartedAt: explain.Timestamp(w.GetStartedAt()),
+			Deadline: explain.Timestamp(w.GetDeadline()), ReceivedAt: explain.Timestamp(w.GetReceivedAt()),
+			EventID: w.GetEventId(),
+		})
+	}
+}
+
+// writeEventWaits prints one line for each event task still waiting:
+// "close  waiting for event month_end_close since 10:00, times out at 20:00".
+func writeEventWaits(w io.Writer, v statusView) {
+	loc := v.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	n := 0
+	for _, e := range v.EventWaits {
+		if e.Status != "waiting" {
+			continue
+		}
+		started, err1 := time.Parse(time.RFC3339Nano, e.StartedAt)
+		deadline, err2 := time.Parse(time.RFC3339Nano, e.Deadline)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		if n == 0 {
+			_, _ = fmt.Fprintln(tw)
+		}
+		n++
+		_, _ = fmt.Fprintf(tw, "%s\t%s\n", e.TaskID, runs.WaitingText(e.Name, started, deadline, loc))
+	}
+	_ = tw.Flush()
 }
 
 type runsView struct {
@@ -257,6 +314,7 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintln(w)
 	if len(v.TaskRuns) == 0 {
 		_, _ = fmt.Fprintln(w, "No task attempts yet.")
+		writeEventWaits(w, v)
 		return
 	}
 	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -270,6 +328,7 @@ func writeStatus(w io.Writer, v statusView) {
 			t.TaskID, t.Attempt, status, humanTime(t.StartedAt), humanTime(t.FinishedAt), oneLine(t.Error))
 	}
 	_ = tw.Flush()
+	writeEventWaits(w, v)
 }
 
 // usageLine renders token use and cost, e.g. "120 input + 40 output tokens, $0.00096".
