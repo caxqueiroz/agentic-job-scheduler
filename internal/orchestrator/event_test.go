@@ -380,22 +380,3 @@ func TestEventConfigErrors(t *testing.T) {
 		wantFinal(t, h, runs.StatusFailed, "cannot fan out")
 	})
 }
-
-func TestHumanDuration(t *testing.T) {
-	for _, tt := range []struct {
-		d    time.Duration
-		want string
-	}{
-		{10 * time.Hour, "10h"},
-		{90 * time.Minute, "1h30m"},
-		{45 * time.Minute, "45m"},
-		{30 * time.Second, "30s"},
-		{time.Hour + 30*time.Second, "1h0m30s"},
-		{10 * time.Minute, "10m"},
-		{1500 * time.Millisecond, "1.5s"},
-	} {
-		if got := humanDuration(tt.d); got != tt.want {
-			t.Errorf("humanDuration(%v) = %q, want %q", tt.d, got, tt.want)
-		}
-	}
-}

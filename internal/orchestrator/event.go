@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -278,7 +277,7 @@ func (r *runner) eventTimedOut(w *eventWait) {
 	r.local(r.bg, ActivityEventWait, r.eventWaitUpdate(w, runs.EventTimedOut, "", &now))
 	err := temporal.NewNonRetryableApplicationError(fmt.Sprintf(
 		"event %s was not received within %s (waited since %s)",
-		w.name, humanDuration(w.timeout), w.started.UTC().Format(time.RFC3339)), ErrTypeEventNotReceived, nil)
+		w.name, jobspec.ShortDuration(w.timeout), w.started.UTC().Format(time.RFC3339)), ErrTypeEventNotReceived, nil)
 	r.indexEnded(r.bg, w.id, 1, taskFailed, w.started, now, err, nil)
 	r.handle(itemResult{taskID: w.id, index: -1, err: err})
 }
@@ -309,17 +308,4 @@ func (r *runner) eventWaitUpdate(w *eventWait, status, eventID string, ended *ti
 func (r *runner) localResult(name string, arg, result any) error {
 	ctx := workflow.WithLocalActivityOptions(r.bg, indexOptions)
 	return workflow.ExecuteLocalActivity(ctx, name, arg).Get(ctx, result)
-}
-
-// humanDuration is d.String() without trailing zero units: 10h, 1h30m,
-// 45m, 30s, 1h0m30s.
-func humanDuration(d time.Duration) string {
-	s := d.String()
-	if strings.HasSuffix(s, "m0s") {
-		s = strings.TrimSuffix(s, "0s")
-	}
-	if strings.HasSuffix(s, "h0m") {
-		s = strings.TrimSuffix(s, "0m")
-	}
-	return s
 }

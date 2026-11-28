@@ -32,6 +32,7 @@ JOB_MODULES = {
     "event_wait": "event_wait",
     "edge_numbers": "edge_numbers",
     "business_day": "business_day",
+    "late_run": "late_run",
 }
 
 

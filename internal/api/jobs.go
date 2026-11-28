@@ -67,6 +67,33 @@ func checkEventTasks(specJSON []byte) error {
 	return jobspec.CheckEventTasks(&spec)
 }
 
+// checkLateAfter decodes late_after and run_timeout of a spec and refuses a
+// bad late_after. Unknown fields are ignored, as in the other deploy checks.
+func checkLateAfter(specJSON []byte) error {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(specJSON, &doc); err != nil {
+		return fmt.Errorf("decode spec: %w", err)
+	}
+	part := make(map[string]json.RawMessage, 2)
+	for _, key := range []string{"lateAfter", "late_after", "runTimeout", "run_timeout"} {
+		if raw, ok := doc[key]; ok {
+			part[key] = raw
+		}
+	}
+	if len(part) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(part)
+	if err != nil {
+		return fmt.Errorf("decode durations: %w", err)
+	}
+	var spec ajsv1.JobSpec
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &spec); err != nil {
+		return fmt.Errorf("decode durations: %w", err)
+	}
+	return jobspec.CheckLateAfter(&spec)
+}
+
 // DeployJobVersion stores a new immutable version. Versions of one job are
 // numbered in one transaction that locks the job row, so concurrent deploys
 // get distinct, consecutive numbers.
@@ -101,6 +128,9 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		return nil, invalidArgument("spec: %v", err)
 	}
 	if err := checkEventTasks(specJSON); err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	if err := checkLateAfter(specJSON); err != nil {
 		return nil, invalidArgument("spec: %v", err)
 	}
 	if hasSched {

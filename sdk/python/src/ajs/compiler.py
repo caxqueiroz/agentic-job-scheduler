@@ -171,6 +171,41 @@ def _duration(value: object, where: str, name: str, problems: _Problems) -> int 
         return None
 
 
+def short_duration(nanos: int) -> str:
+    """Format nanoseconds like Go's ``time.Duration.String`` without trailing zero
+    units (``10h``, ``1h30m``, ``45m``, ``30s``, ``1h0m30s``); the twin of
+    ``jobspec.ShortDuration``, so the SDK and the API word a problem alike."""
+    sign = "-" if nanos < 0 else ""
+    n = abs(nanos)
+    if n == 0:
+        return "0s"
+    if n < 1_000:
+        return f"{sign}{n}ns"
+    if n < 1_000_000:
+        return f"{sign}{_trim(n, 1_000)}\u00b5s"
+    if n < 1_000_000_000:
+        return f"{sign}{_trim(n, 1_000_000)}ms"
+    hours, rest = divmod(n, 3_600 * 1_000_000_000)
+    minutes, rest = divmod(rest, 60 * 1_000_000_000)
+    text = f"{_trim(rest, 1_000_000_000)}s"
+    if hours:
+        text = f"{hours}h{minutes}m{text}"
+    elif minutes:
+        text = f"{minutes}m{text}"
+    for tail in ("m0s", "h0m"):
+        if text.endswith(tail):
+            text = text.removesuffix(tail[-2:])
+    return sign + text
+
+
+def _trim(value: int, unit: int) -> str:
+    whole, frac = divmod(value, unit)
+    if not frac:
+        return str(whole)
+    digits = len(str(unit)) - 1
+    return f"{whole}.{frac:0{digits}d}".rstrip("0")
+
+
 # ---- job-level settings ----------------------------------------------------------
 
 
@@ -926,6 +961,20 @@ def compile_definition(definition: Definition) -> JSONObject:
     if run_timeout is not None and run_timeout <= 0:
         problems.add("job", "run_timeout must be positive")
         run_timeout = None
+    late_after: int | None = None
+    if job.late_after is not None:
+        try:
+            late_after = duration_nanos(job.late_after)
+        except ValueError as err:
+            # Say what the API says for a late_after that is not positive.
+            reason = "must be positive" if "greater than zero" in str(err) else str(err)
+            problems.add("job", f"late_after {reason}")
+    if late_after is not None and run_timeout is not None and late_after >= run_timeout:
+        problems.add(
+            "job",
+            f"late_after ({short_duration(late_after)}) must be shorter than "
+            f"run_timeout ({short_duration(run_timeout)})",
+        )
 
     nodes = definition.nodes
     if not nodes:
@@ -1016,6 +1065,8 @@ def compile_definition(definition: Definition) -> JSONObject:
         document["schedule"] = schedule
     if run_timeout is not None:
         document["runTimeout"] = format_duration(run_timeout)
+    if late_after is not None:
+        document["lateAfter"] = format_duration(late_after)
     tasks.sort(key=lambda t: str(t["id"]))
     document["tasks"] = list(tasks)
     if edges:

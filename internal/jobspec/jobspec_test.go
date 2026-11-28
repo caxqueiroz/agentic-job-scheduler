@@ -225,6 +225,17 @@ func TestDecodePythonFixtures(t *testing.T) {
 			},
 		},
 		{
+			file: "late_run.json", name: "late-run", tasks: 1, edges: 0,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				if got := spec.GetLateAfter().AsDuration(); got != 30*time.Minute {
+					t.Errorf("late_after = %v, want 30m", got)
+				}
+				if err := CheckLateAfter(spec); err != nil {
+					t.Errorf("CheckLateAfter: %v", err)
+				}
+			},
+		},
+		{
 			file: "business_day.json", name: "business-day", tasks: 1, edges: 0,
 			check: func(t *testing.T, spec *ajsv1.JobSpec) {
 				s := spec.GetSchedule()

@@ -300,7 +300,13 @@ type JobSpec struct {
 	// Maximum wall time of a run, counted from the start of its workflow. When
 	// it passes, running tasks are cancelled and the run fails. Unset means the
 	// orchestrator's default.
-	RunTimeout    *durationpb.Duration `protobuf:"bytes,9,opt,name=run_timeout,json=runTimeout,proto3" json:"run_timeout,omitempty"`
+	RunTimeout *durationpb.Duration `protobuf:"bytes,9,opt,name=run_timeout,json=runTimeout,proto3" json:"run_timeout,omitempty"`
+	// A run is late when it is still running this long after its reference
+	// time: the scheduled time for a scheduled run, the start of the workflow
+	// for every other run. Late runs are flagged but keep running. It must be
+	// positive, and shorter than run_timeout when that is set. Unset means runs
+	// are never flagged late.
+	LateAfter     *durationpb.Duration `protobuf:"bytes,10,opt,name=late_after,json=lateAfter,proto3" json:"late_after,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -394,6 +400,13 @@ func (x *JobSpec) GetVersion() string {
 func (x *JobSpec) GetRunTimeout() *durationpb.Duration {
 	if x != nil {
 		return x.RunTimeout
+	}
+	return nil
+}
+
+func (x *JobSpec) GetLateAfter() *durationpb.Duration {
+	if x != nil {
+		return x.LateAfter
 	}
 	return nil
 }
@@ -1378,7 +1391,7 @@ var File_ajs_v1_jobspec_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\n" +
-	"\x14ajs/v1/jobspec.proto\x12\x06ajs.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xec\x02\n" +
+	"\x14ajs/v1/jobspec.proto\x12\x06ajs.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xa6\x03\n" +
 	"\aJobSpec\x12\x1f\n" +
 	"\vspec_format\x18\x01 \x01(\rR\n" +
 	"specFormat\x12\x12\n" +
@@ -1390,7 +1403,10 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\x05edges\x18\a \x03(\v2\f.ajs.v1.EdgeR\x05edges\x12\x18\n" +
 	"\aversion\x18\b \x01(\tR\aversion\x12:\n" +
 	"\vrun_timeout\x18\t \x01(\v2\x19.google.protobuf.DurationR\n" +
-	"runTimeout\"\xbf\x01\n" +
+	"runTimeout\x128\n" +
+	"\n" +
+	"late_after\x18\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\tlateAfter\"\xbf\x01\n" +
 	"\bSchedule\x12\x12\n" +
 	"\x04cron\x18\x01 \x01(\tR\x04cron\x12\x1a\n" +
 	"\btimezone\x18\x02 \x01(\tR\btimezone\x12/\n" +
@@ -1532,38 +1548,39 @@ var file_ajs_v1_jobspec_proto_depIdxs = []int32{
 	7,  // 2: ajs.v1.JobSpec.tasks:type_name -> ajs.v1.TaskSpec
 	17, // 3: ajs.v1.JobSpec.edges:type_name -> ajs.v1.Edge
 	21, // 4: ajs.v1.JobSpec.run_timeout:type_name -> google.protobuf.Duration
-	0,  // 5: ajs.v1.Schedule.overlap:type_name -> ajs.v1.OverlapPolicy
-	6,  // 6: ajs.v1.Schedule.business_day:type_name -> ajs.v1.BusinessDay
-	1,  // 7: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
-	19, // 8: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
-	12, // 9: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
-	13, // 10: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
-	14, // 11: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
-	15, // 12: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
-	16, // 13: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
-	20, // 14: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
-	9,  // 15: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
-	22, // 16: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
-	10, // 17: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
-	11, // 18: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
-	8,  // 19: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
-	21, // 20: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
-	21, // 21: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
-	21, // 22: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
-	21, // 23: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
-	21, // 24: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
-	21, // 25: ajs.v1.Timeouts.event_wait:type_name -> google.protobuf.Duration
-	2,  // 26: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
-	20, // 27: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
-	18, // 28: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
-	3,  // 29: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
-	22, // 30: ajs.v1.Condition.value:type_name -> google.protobuf.Value
-	8,  // 31: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
-	32, // [32:32] is the sub-list for method output_type
-	32, // [32:32] is the sub-list for method input_type
-	32, // [32:32] is the sub-list for extension type_name
-	32, // [32:32] is the sub-list for extension extendee
-	0,  // [0:32] is the sub-list for field type_name
+	21, // 5: ajs.v1.JobSpec.late_after:type_name -> google.protobuf.Duration
+	0,  // 6: ajs.v1.Schedule.overlap:type_name -> ajs.v1.OverlapPolicy
+	6,  // 7: ajs.v1.Schedule.business_day:type_name -> ajs.v1.BusinessDay
+	1,  // 8: ajs.v1.TaskSpec.kind:type_name -> ajs.v1.TaskKind
+	19, // 9: ajs.v1.TaskSpec.inputs:type_name -> ajs.v1.TaskSpec.InputsEntry
+	12, // 10: ajs.v1.TaskSpec.fan_out:type_name -> ajs.v1.FanOut
+	13, // 11: ajs.v1.TaskSpec.retry:type_name -> ajs.v1.RetryPolicy
+	14, // 12: ajs.v1.TaskSpec.timeouts:type_name -> ajs.v1.Timeouts
+	15, // 13: ajs.v1.TaskSpec.idempotency:type_name -> ajs.v1.Idempotency
+	16, // 14: ajs.v1.TaskSpec.outputs:type_name -> ajs.v1.TaskOutput
+	20, // 15: ajs.v1.TaskSpec.config:type_name -> google.protobuf.Struct
+	9,  // 16: ajs.v1.InputBinding.job_input:type_name -> ajs.v1.JobInputRef
+	22, // 17: ajs.v1.InputBinding.literal:type_name -> google.protobuf.Value
+	10, // 18: ajs.v1.InputBinding.task_output:type_name -> ajs.v1.TaskOutputRef
+	11, // 19: ajs.v1.InputBinding.item:type_name -> ajs.v1.FanOutItem
+	8,  // 20: ajs.v1.FanOut.items:type_name -> ajs.v1.InputBinding
+	21, // 21: ajs.v1.RetryPolicy.initial_interval:type_name -> google.protobuf.Duration
+	21, // 22: ajs.v1.RetryPolicy.maximum_interval:type_name -> google.protobuf.Duration
+	21, // 23: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
+	21, // 24: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
+	21, // 25: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
+	21, // 26: ajs.v1.Timeouts.event_wait:type_name -> google.protobuf.Duration
+	2,  // 27: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
+	20, // 28: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
+	18, // 29: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
+	3,  // 30: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
+	22, // 31: ajs.v1.Condition.value:type_name -> google.protobuf.Value
+	8,  // 32: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
+	33, // [33:33] is the sub-list for method output_type
+	33, // [33:33] is the sub-list for method input_type
+	33, // [33:33] is the sub-list for extension type_name
+	33, // [33:33] is the sub-list for extension extendee
+	0,  // [0:33] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_jobspec_proto_init() }

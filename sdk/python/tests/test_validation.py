@@ -759,3 +759,41 @@ def test_kwargs_receive_a_name_that_matches_star_args() -> None:
 def test_valid_job_builds() -> None:
     spec = build(lambda: sink(text=source().output("text")))
     assert spec.task_ids == ["sink", "source"]
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_late_after_must_be_positive(value: int) -> None:
+    assert "late_after must be positive" in problems_of(noop, late_after=value)
+
+
+@pytest.mark.parametrize(
+    ("late", "run", "message"),
+    [
+        (10800, 7200, "late_after (3h) must be shorter than run_timeout (2h)"),
+        (7200, 7200, "late_after (2h) must be shorter than run_timeout (2h)"),
+        (45, 90, None),
+    ],
+)
+def test_late_after_shorter_than_run_timeout(late: int, run: int, message: str | None) -> None:
+    if message is None:
+        build(noop, late_after=late, run_timeout=run)
+        return
+    assert message in problems_of(noop, late_after=late, run_timeout=run)
+
+
+@pytest.mark.parametrize(
+    ("nanos", "text"),
+    [
+        (10 * 3600, "10h"),
+        (5400, "1h30m"),
+        (2700, "45m"),
+        (30, "30s"),
+        (3630, "1h0m30s"),
+        (600, "10m"),
+    ],
+)
+def test_short_duration(nanos: int, text: str) -> None:
+    from ajs.compiler import short_duration
+
+    assert short_duration(nanos * 1_000_000_000) == text
+    assert short_duration(1_500_000_000) == "1.5s"

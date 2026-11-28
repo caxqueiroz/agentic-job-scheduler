@@ -1,0 +1,16 @@
+{
+  "lateAfter": "1800s",
+  "name": "late-run",
+  "specFormat": 1,
+  "tasks": [
+    {
+      "function": "late_run:report",
+      "id": "report",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "kind": "TASK_KIND_PYTHON"
+    }
+  ],
+  "version": "sha256:81cb0fd83316c3c83e3d61d899a68e7416e0f8071f932d40c3aa4dd8178ac7ae"
+}

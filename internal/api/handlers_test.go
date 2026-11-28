@@ -124,6 +124,33 @@ func TestDeployValidation(t *testing.T) {
 	}
 }
 
+func TestDeployLateAfter(t *testing.T) {
+	h := newHarness(t)
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+	for _, tt := range []struct {
+		name string
+		late string
+		run  string
+		want string
+	}{
+		{"zero", "0s", "", "spec: late_after must be positive"},
+		{"not shorter", "10800s", "7200s", "spec: late_after (3h) must be shorter than run_timeout (2h)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := map[string]any{"lateAfter": tt.late}
+			if tt.run != "" {
+				doc["runTimeout"] = tt.run
+			}
+			_, err := c.jobs.DeployJobVersion(context.Background(), connect.NewRequest(&ajsv1.DeployJobVersionRequest{
+				JobName: "j", CodeRef: "img", Spec: mustStruct(t, doc)}))
+			wantCode(t, err, connect.CodeInvalidArgument)
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
 // TestConcurrentDeploys: parallel deploys of one job get distinct,
 // consecutive versions and latest_version matches the highest.
 func TestConcurrentDeploys(t *testing.T) {

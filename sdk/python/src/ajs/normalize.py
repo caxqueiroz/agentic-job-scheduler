@@ -78,6 +78,7 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "edges": (REPEATED, "Edge"),
         "version": (SCALAR, ""),
         "run_timeout": (DURATION, ""),
+        "late_after": (DURATION, ""),
     },
     "Schedule": {
         "cron": (SCALAR, ""),

@@ -374,6 +374,7 @@ class Job:
         input_schema: object = None,
         schedule: object = None,
         run_timeout: object = None,
+        late_after: object = None,
     ) -> None:
         self.fn = fn
         self.name = name
@@ -381,6 +382,7 @@ class Job:
         self.input_schema = input_schema
         self.schedule = schedule
         self.run_timeout = run_timeout
+        self.late_after = late_after
 
     def __repr__(self) -> str:
         return f"Job({self.name!r})"
@@ -595,6 +597,7 @@ def job(
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
     run_timeout: DurationLike | None = None,
+    late_after: DurationLike | None = None,
 ) -> Callable[[Callable[[], object]], Job]: ...
 def job(
     fn: Callable[[], object] | None = None,
@@ -605,11 +608,15 @@ def job(
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
     run_timeout: DurationLike | None = None,
+    late_after: DurationLike | None = None,
 ) -> Job | Callable[[Callable[[], object]], Job]:
     """Declare a job. The decorated function's body declares its tasks.
 
     ``run_timeout`` bounds a run's wall time; when it passes, running tasks
-    are cancelled and the run fails.
+    are cancelled and the run fails. ``late_after`` flags a run that is
+    still running this long after its reference time (the scheduled time for a
+    scheduled run, its start otherwise); the run keeps going. It must be
+    positive and shorter than ``run_timeout``.
     """
 
     def wrap(f: Callable[[], object]) -> Job:
@@ -620,6 +627,7 @@ def job(
             input_schema=input_schema,
             schedule=Schedule(schedule) if isinstance(schedule, str) else schedule,
             run_timeout=run_timeout,
+            late_after=late_after,
         )
 
     if fn is not None:

@@ -46,6 +46,12 @@ message JobSpec {
   // it passes, running tasks are cancelled and the run fails. Unset means the
   // orchestrator's default.
   google.protobuf.Duration run_timeout = 9;
+  // A run is late when it is still running this long after its reference
+  // time: the scheduled time for a scheduled run, the start of the workflow
+  // for every other run. Late runs are flagged but keep running. It must be
+  // positive, and shorter than run_timeout when that is set. Unset means runs
+  // are never flagged late.
+  google.protobuf.Duration late_after = 10;
 }
 
 // Schedule runs a job on a cron expression.
