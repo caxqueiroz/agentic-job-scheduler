@@ -26,7 +26,7 @@ var files = []protoreflect.FileDescriptor{
 }
 
 // tokenless are procedures that take a webhook secret, not an API token.
-var tokenless = map[string]bool{"/ajs.v1.WebhookIngestService/Deliver": true}
+var tokenless = map[string]bool{"/ajs.v1.WebhookIngestService/Deliver": true, "/ajs.v1.WebhookIngestService/DeliverEvent": true}
 
 func allProcedures() []string {
 	var out []string
@@ -146,6 +146,18 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.WebhookService/GetWebhook": func(ctx context.Context, c clients) error {
 		_, err := c.webhooks.GetWebhook(ctx, connect.NewRequest(&ajsv1.GetWebhookRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/CreateEventWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.CreateEventWebhook(ctx, connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "none", EventName: "e"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/GetEventWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.GetEventWebhook(ctx, connect.NewRequest(&ajsv1.GetEventWebhookRequest{JobName: "none", EventName: "e"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/DeleteEventWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.DeleteEventWebhook(ctx, connect.NewRequest(&ajsv1.DeleteEventWebhookRequest{JobName: "none", EventName: "e"}))
 		return err
 	},
 	"/ajs.v1.WebhookService/DeleteWebhook": func(ctx context.Context, c clients) error {

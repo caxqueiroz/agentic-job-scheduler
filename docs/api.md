@@ -310,6 +310,33 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
 - Runs started this way record trigger `webhook`. Neither the body nor the
   secret is logged.
 
+### Event webhooks
+
+`WebhookService.CreateEventWebhook`, `GetEventWebhook` and
+`DeleteEventWebhook` (admin; request `{job_name, event_name}`) manage a
+webhook per job and event name. Secrets, hashing and rotation work as for run
+webhooks; rotating one event's webhook leaves the job's run webhook and the
+other events' webhooks alone. An event webhook posts to
+`/webhooks/v1/<namespace>/events/<webhook id>`:
+
+```bash
+curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
+  -H "Content-Type: application/json" \
+  -H "Ajs-Webhook-Secret: ajsw_..." \
+  -d '{"period": "2026-11"}'
+# {"eventId": "...", "deliveredTo": ["<run id>"]}
+```
+
+- The body is the event's body: any JSON value of at most 64 KiB (larger is
+  `400 invalid_argument`, `event body is larger than 64 KiB`). An empty body
+  is `null`. The request limit stays 1 MiB.
+- The event is stored with source `webhook` and signals the runs waiting for
+  that event name; `deliveredTo` lists the runs signalled.
+- A run webhook's ID is refused on the events path and an event webhook's ID
+  on the run path, with the same `401` answer as a wrong secret.
+- The alias of the Connect RPC `WebhookIngestService.DeliverEvent`. Event
+  bodies are never logged.
+
 ## Configuration
 
 | Variable | Default | Meaning |

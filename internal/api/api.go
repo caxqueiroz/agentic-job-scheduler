@@ -88,6 +88,7 @@ func Register(mux *http.ServeMux, d Deps) error {
 	ingest = h.webhookAuth(ingest)
 	mux.Handle(path, ingest)
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
+	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/events/{webhook_id}", eventWebhookAlias(ingest))
 	d.Logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
 	return nil
 }

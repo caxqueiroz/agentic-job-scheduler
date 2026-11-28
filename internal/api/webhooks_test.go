@@ -23,6 +23,9 @@ type webhookReply struct {
 	code   string // Connect error code, empty on success
 	msg    string
 	runID  string
+	// eventID and deliveredTo are set by event webhooks.
+	eventID     string
+	deliveredTo []string
 }
 
 // post calls a webhook URL path the way an outside sender does.
@@ -54,9 +57,12 @@ func (h *harness) post(path, secret, contentType string, body []byte, headers ..
 		Code    string `json:"code"`
 		Message string `json:"message"`
 		RunID   string `json:"runId"`
+
+		EventID     string   `json:"eventId"`
+		DeliveredTo []string `json:"deliveredTo"`
 	}
 	_ = json.Unmarshal(data, &out)
-	return webhookReply{status: resp.StatusCode, code: out.Code, msg: out.Message, runID: out.RunID}
+	return webhookReply{status: resp.StatusCode, code: out.Code, msg: out.Message, runID: out.RunID, eventID: out.EventID, deliveredTo: out.DeliveredTo}
 }
 
 func (h *harness) runCount() int {
@@ -256,5 +262,271 @@ func TestWebhookInputValidation(t *testing.T) {
 	}
 	if h.runCount() != before {
 		t.Fatal("an invalid webhook call recorded a run")
+	}
+}
+
+// createEventWebhook gives job "digest" a webhook for an event name.
+func (e *webhookEnv) createEventWebhook(t *testing.T, event string) (path, secret string) {
+	t.Helper()
+	resp, err := e.admin.webhooks.CreateEventWebhook(context.Background(), connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "digest", EventName: event}))
+	if err != nil {
+		t.Fatalf("CreateEventWebhook: %v", err)
+	}
+	w := resp.Msg.GetWebhook()
+	if want := "/webhooks/v1/team-a/events/" + w.GetId(); w.GetPath() != want || w.GetEventName() != event || w.GetJobName() != "digest" {
+		t.Fatalf("event webhook = %v, want path %s", w, want)
+	}
+	return w.GetPath(), resp.Msg.GetSecret()
+}
+
+func (e *webhookEnv) eventCount(t *testing.T) int {
+	t.Helper()
+	var n int
+	if err := e.h.pool.QueryRow(context.Background(), "SELECT count(*) FROM job_events").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func (e *webhookEnv) storedBody(t *testing.T, eventID string) (body, source string) {
+	t.Helper()
+	if err := e.h.pool.QueryRow(context.Background(), "SELECT body::text, source FROM job_events WHERE id = $1", eventID).Scan(&body, &source); err != nil {
+		t.Fatal(err)
+	}
+	return body, source
+}
+
+func TestEventWebhookDeliversEvent(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "month_end_close")
+	run := e.h.start(e.admin, "digest", map[string]any{"topic": "x"})
+	e.h.eventWaitRow(run.GetId(), "close", "month_end_close", "waiting")
+
+	r := e.h.post(path, secret, "application/json", []byte(`{"period": "2026-11", "note": "SYNTH-EVENT-BODY"}`))
+	if r.status != http.StatusOK || r.eventID == "" || len(r.deliveredTo) != 1 || r.deliveredTo[0] != run.GetId() {
+		t.Fatalf("reply = %+v, want 200 delivered to %s", r, run.GetId())
+	}
+	body, source := e.storedBody(t, r.eventID)
+	if source != "webhook" {
+		t.Fatalf("source = %q, want webhook", source)
+	}
+	var got map[string]string
+	if err := json.Unmarshal([]byte(body), &got); err != nil || got["period"] != "2026-11" || got["note"] != "SYNTH-EVENT-BODY" || len(got) != 2 {
+		t.Fatalf("stored body %q, err %v", body, err)
+	}
+	if sent := e.h.launcher.sentEvents(); len(sent) != 1 || sent[0].Signal.EventID != r.eventID {
+		t.Fatalf("signals = %+v", sent)
+	}
+
+	// The Deliver RPC with headers works too; use is recorded; nothing leaks to logs.
+	w, err := e.admin.webhooks.GetEventWebhook(context.Background(), connect.NewRequest(&ajsv1.GetEventWebhookRequest{JobName: "digest", EventName: "month_end_close"}))
+	if err != nil || w.Msg.GetWebhook().GetPath() != path || w.Msg.GetWebhook().GetLastUsedAt() == nil {
+		t.Fatalf("GetEventWebhook: %v, %v", w, err)
+	}
+	if strings.Contains(e.h.logs.String(), secret) || strings.Contains(e.h.logs.String(), "SYNTH-EVENT-BODY") {
+		t.Fatal("logs contain the webhook secret or the event body")
+	}
+}
+
+func TestEventWebhookEmptyBody(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "ping")
+	r := e.h.post(path, secret, "application/json", nil)
+	if r.status != http.StatusOK || r.eventID == "" {
+		t.Fatalf("reply = %+v", r)
+	}
+	if body, _ := e.storedBody(t, r.eventID); body != "null" {
+		t.Fatalf("stored body %q, want null", body)
+	}
+}
+
+func TestEventWebhookBadSecretIsRefused(t *testing.T) {
+	e := newWebhookEnv(t)
+	h := e.h
+	path, secret := e.createEventWebhook(t, "ping")
+	other := h.clients(h.token("team-b", auth.ScopeAdmin))
+	h.deploy(other, "digest")
+	otherHook, err := other.webhooks.CreateEventWebhook(context.Background(), connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := path[strings.LastIndex(path, "/")+1:]
+	body := []byte(`{"n":1}`)
+
+	tests := []struct {
+		name    string
+		path    string
+		secret  string
+		headers []string
+	}{
+		{"missing secret", path, "", nil},
+		{"wrong secret", path, "ajsw_" + strings.Repeat("A", 43), nil},
+		{"secret of another webhook", path, otherHook.Msg.GetSecret(), nil},
+		{"unknown webhook", "/webhooks/v1/team-a/events/" + uuid.NewString(), secret, nil},
+		{"malformed webhook id", "/webhooks/v1/team-a/events/not-a-uuid", secret, nil},
+		{"unknown namespace", "/webhooks/v1/team-z/events/" + id, secret, nil},
+		{"another namespace in the path", "/webhooks/v1/team-b/events/" + id, secret, nil},
+		{"path wins over client headers", "/webhooks/v1/team-b/events/" + id, secret,
+			[]string{api.HeaderWebhookNamespace, "team-a", api.HeaderWebhookID, id}},
+		{"no namespace on the RPC", ajsv1connect.WebhookIngestServiceDeliverEventProcedure, secret,
+			[]string{api.HeaderWebhookID, id}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := h.post(tt.path, tt.secret, "application/json", body, tt.headers...)
+			if r.status != http.StatusUnauthorized || r.code != "unauthenticated" || r.msg != "unknown webhook or wrong secret" {
+				t.Fatalf("reply = %+v, want 401 unauthenticated with the one message", r)
+			}
+		})
+	}
+	if r := h.post(path, "wrong", "application/json", []byte("{not json")); r.status != http.StatusUnauthorized {
+		t.Fatalf("bad secret with a bad body: %+v, want 401", r)
+	}
+	if e.eventCount(t) != 0 {
+		t.Fatal("a refused webhook call stored an event")
+	}
+
+	// Rotating revokes the old secret; deleting revokes the webhook.
+	newPath, newSecret := e.createEventWebhook(t, "ping")
+	if r := h.post(path, secret, "application/json", body); r.status != http.StatusUnauthorized {
+		t.Fatalf("revoked webhook: %+v", r)
+	}
+	if r := h.post(newPath, newSecret, "application/json", body); r.status != http.StatusOK {
+		t.Fatalf("rotated webhook: %+v", r)
+	}
+	del := connect.NewRequest(&ajsv1.DeleteEventWebhookRequest{JobName: "digest", EventName: "ping"})
+	if _, err := e.admin.webhooks.DeleteEventWebhook(context.Background(), del); err != nil {
+		t.Fatal(err)
+	}
+	if r := h.post(newPath, newSecret, "application/json", body); r.status != http.StatusUnauthorized {
+		t.Fatalf("deleted webhook: %+v", r)
+	}
+	_, err = e.admin.webhooks.GetEventWebhook(context.Background(), connect.NewRequest(&ajsv1.GetEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	wantCode(t, err, connect.CodeNotFound)
+	_, err = e.admin.webhooks.DeleteEventWebhook(context.Background(), connect.NewRequest(&ajsv1.DeleteEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	wantCode(t, err, connect.CodeNotFound)
+}
+
+// A run webhook's ID is refused on the events path and the other way round.
+func TestWebhookKindMismatch(t *testing.T) {
+	e := newWebhookEnv(t)
+	evPath, evSecret := e.createEventWebhook(t, "ping")
+	evID := evPath[strings.LastIndex(evPath, "/")+1:]
+	before := e.h.runCount()
+	tests := []struct {
+		name         string
+		path, secret string
+		body         string
+	}{
+		{"event webhook on the run path", "/webhooks/v1/team-a/" + evID, evSecret, `{"topic":"x"}`},
+		{"run webhook on the events path", "/webhooks/v1/team-a/events/" + e.id, e.secret, `{"n":1}`},
+		{"event webhook on the Deliver RPC", ajsv1connect.WebhookIngestServiceDeliverProcedure, evSecret, `{"topic":"x"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var hdr []string
+			if strings.HasPrefix(tt.path, "/ajs.v1.") {
+				hdr = []string{api.HeaderWebhookNamespace, "team-a", api.HeaderWebhookID, evID}
+			}
+			r := e.h.post(tt.path, tt.secret, "application/json", []byte(tt.body), hdr...)
+			if r.status != http.StatusUnauthorized || r.msg != "unknown webhook or wrong secret" {
+				t.Fatalf("reply = %+v, want 401 unknown webhook or wrong secret", r)
+			}
+		})
+	}
+	if e.h.runCount() != before || e.eventCount(t) != 0 {
+		t.Fatal("a mismatched webhook call started a run or stored an event")
+	}
+	// Both kinds still work on their own paths.
+	if r := e.h.post(e.path, e.secret, "application/json", []byte(`{"topic":"x"}`)); r.status != http.StatusOK {
+		t.Fatalf("run webhook: %+v", r)
+	}
+	if r := e.h.post(evPath, evSecret, "application/json", []byte(`{}`)); r.status != http.StatusOK {
+		t.Fatalf("event webhook: %+v", r)
+	}
+}
+
+func TestEventWebhookPerEventName(t *testing.T) {
+	e := newWebhookEnv(t)
+	aPath, aSecret := e.createEventWebhook(t, "alpha")
+	bPath, bSecret := e.createEventWebhook(t, "beta")
+	if aPath == bPath || aSecret == bSecret {
+		t.Fatal("two event names share a webhook")
+	}
+	// Each secret works for its own webhook only.
+	if r := e.h.post(aPath, bSecret, "application/json", []byte(`1`)); r.status != http.StatusUnauthorized {
+		t.Fatalf("beta secret on alpha: %+v", r)
+	}
+	// Rotating alpha leaves beta, and the run webhook, working.
+	_, _ = e.createEventWebhook(t, "alpha")
+	if r := e.h.post(aPath, aSecret, "application/json", []byte(`1`)); r.status != http.StatusUnauthorized {
+		t.Fatalf("rotated alpha: %+v", r)
+	}
+	if r := e.h.post(bPath, bSecret, "application/json", []byte(`2`)); r.status != http.StatusOK {
+		t.Fatalf("beta after rotating alpha: %+v", r)
+	}
+	if r := e.h.post(e.path, e.secret, "application/json", []byte(`{"topic":"x"}`)); r.status != http.StatusOK {
+		t.Fatalf("run webhook after rotating alpha: %+v", r)
+	}
+	// The event name comes from the webhook, not the caller.
+	var name string
+	if err := e.h.pool.QueryRow(context.Background(), "SELECT name FROM job_events ORDER BY received_at LIMIT 1").Scan(&name); err != nil || name != "beta" {
+		t.Fatalf("stored event name %q, %v", name, err)
+	}
+	// An invalid event name is refused at creation.
+	_, err := e.admin.webhooks.CreateEventWebhook(context.Background(), connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "digest", EventName: "Bad-Name"}))
+	wantCode(t, err, connect.CodeInvalidArgument)
+}
+
+func TestEventWebhookTooLarge(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "ping")
+	r := e.h.post(path, secret, "application/json", []byte(`"`+strings.Repeat("x", 70<<10)+`"`))
+	if r.status != http.StatusBadRequest || r.code != "invalid_argument" || r.msg != "event body is larger than 64 KiB" {
+		t.Fatalf("70 KiB: %+v", r)
+	}
+	r = e.h.post(path, secret, "application/json", []byte(`"`+strings.Repeat("x", 2<<20)+`"`))
+	if r.status != http.StatusTooManyRequests || r.code != "resource_exhausted" {
+		t.Fatalf("2 MiB: %+v", r)
+	}
+	if e.eventCount(t) != 0 {
+		t.Fatal("an oversized event was stored")
+	}
+}
+
+func TestEventWebhookAdminIsNamespaced(t *testing.T) {
+	e := newWebhookEnv(t)
+	ctx := context.Background()
+	path, secret := e.createEventWebhook(t, "ping")
+	other := e.h.clients(e.h.token("team-b", auth.ScopeAdmin))
+	_, err := other.webhooks.GetEventWebhook(ctx, connect.NewRequest(&ajsv1.GetEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	wantCode(t, err, connect.CodeNotFound)
+	_, err = other.webhooks.DeleteEventWebhook(ctx, connect.NewRequest(&ajsv1.DeleteEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	wantCode(t, err, connect.CodeNotFound)
+	runner := e.h.clients(e.h.token("team-a", auth.ScopeRun))
+	_, err = runner.webhooks.CreateEventWebhook(ctx, connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "digest", EventName: "ping"}))
+	wantCode(t, err, connect.CodePermissionDenied)
+	if r := e.h.post(path, secret, "application/json", []byte(`{}`)); r.status != http.StatusOK {
+		t.Fatalf("webhook after another namespace's calls: %+v", r)
+	}
+	// Run webhook management does not see event webhooks.
+	_, err = e.admin.webhooks.DeleteWebhook(ctx, connect.NewRequest(&ajsv1.DeleteWebhookRequest{JobName: "digest"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := e.h.post(path, secret, "application/json", []byte(`{}`)); r.status != http.StatusOK {
+		t.Fatalf("event webhook after deleting the run webhook: %+v", r)
+	}
+}
+
+func TestEventWebhookNotJSON(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "ping")
+	r := e.h.post(path, secret, "application/json", []byte(`{"period":`))
+	if r.status != http.StatusBadRequest || r.code != "invalid_argument" {
+		t.Fatalf("reply = %+v, want 400 invalid_argument", r)
+	}
+	if e.eventCount(t) != 0 {
+		t.Fatal("a non-JSON body stored an event")
 	}
 }
