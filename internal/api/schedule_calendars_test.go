@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
@@ -347,4 +348,24 @@ func TestUpdateCalendarKeepsBusinessDaysReachable(t *testing.T) {
 	if _, err := a.calendars.UpdateCalendar(ctx, connect.NewRequest(&ajsv1.UpdateCalendarRequest{Name: "br", WeekendDays: friSat})); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestDeployRefusesBadEventTask(t *testing.T) {
+	h := newSchedHarness(t)
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+	spec := func(acceptSince string) *structpb.Struct {
+		return mustStruct(t, map[string]any{
+			"tasks": []any{map[string]any{
+				"id": "close", "kind": "TASK_KIND_EVENT",
+				"config":   map[string]any{"name": "month_end_close", "accept_since": acceptSince},
+				"timeouts": map[string]any{"eventWait": "36000s"},
+			}},
+		})
+	}
+	_, err := deploySpec(t, c, "closing", spec("1814400s")) // 21 days
+	wantCode(t, err, connect.CodeInvalidArgument)
+	if want := `spec: task "close": accept_since must be at most 20 days`; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want it to contain %q", err, want)
+	}
+	mustDeploy(t, c, "closing", spec("432000s"))
 }

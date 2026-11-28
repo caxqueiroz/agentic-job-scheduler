@@ -308,6 +308,12 @@ def test_load_modules_serves_every_module() -> None:
     assert "examples.approval:write_draft" in jobs[2].functions
 
 
+def test_event_tasks_have_no_function_to_serve() -> None:
+    (job,) = worker.load_modules(["event_wait"])
+    assert job.job == "event-wait"
+    assert set(job.functions) == {"event_wait:report"}
+
+
 def test_load_modules_refuses_a_job_in_two_modules() -> None:
     with pytest.raises(ajs.SpecError, match="'e2e_ok' is defined in more than one module"):
         worker.load_modules(["examples.e2e", "examples.e2e"])

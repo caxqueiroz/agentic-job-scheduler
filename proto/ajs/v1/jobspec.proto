@@ -99,6 +99,8 @@ enum TaskKind {
   TASK_KIND_TOOL = 3;
   // A human approval: the run waits for a signal.
   TASK_KIND_APPROVAL = 4;
+  // An event wait: the run waits for a named event sent to the API.
+  TASK_KIND_EVENT = 5;
 }
 
 // TaskSpec is one node of the job graph.
@@ -179,6 +181,8 @@ message Timeouts {
   google.protobuf.Duration heartbeat = 2;
   // How long an approval task waits for a decision.
   google.protobuf.Duration approval_wait = 3;
+  // How long an event task waits for its event.
+  google.protobuf.Duration event_wait = 4;
 }
 
 // IdempotencyMode says whether a task may run more than once.

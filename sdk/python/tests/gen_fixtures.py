@@ -29,6 +29,7 @@ JOB_MODULES = {
     "fan_out_in": "fan_out_in",
     "conditional": "conditional",
     "approval": "approval",
+    "event_wait": "event_wait",
     "edge_numbers": "edge_numbers",
     "business_day": "business_day",
 }
@@ -39,6 +40,7 @@ KIND_NUMBERS = {
     "TASK_KIND_LLM": 2,
     "TASK_KIND_TOOL": 3,
     "TASK_KIND_APPROVAL": 4,
+    "TASK_KIND_EVENT": 5,
 }
 
 

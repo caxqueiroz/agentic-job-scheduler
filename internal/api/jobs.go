@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -12,12 +13,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/jobspec"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 )
 
@@ -39,6 +42,29 @@ func validJobName(name string) error {
 		return invalidArgument("job_name must be 1-128 letters, digits, '_', '.' or '-', starting with a letter or digit")
 	}
 	return nil
+}
+
+// checkEventTasks decodes the tasks of a spec and refuses bad event tasks.
+// Only the tasks are read, and unknown fields are ignored, as the other
+// deploy checks do.
+func checkEventTasks(specJSON []byte) error {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(specJSON, &doc); err != nil {
+		return fmt.Errorf("decode spec: %w", err)
+	}
+	raw, ok := doc["tasks"]
+	if !ok {
+		return nil
+	}
+	tasks, err := json.Marshal(map[string]json.RawMessage{"tasks": raw})
+	if err != nil {
+		return fmt.Errorf("decode tasks: %w", err)
+	}
+	var spec ajsv1.JobSpec
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(tasks, &spec); err != nil {
+		return fmt.Errorf("decode tasks: %w", err)
+	}
+	return jobspec.CheckEventTasks(&spec)
 }
 
 // DeployJobVersion stores a new immutable version. Versions of one job are
@@ -72,6 +98,9 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 	}
 	sched, hasSched, err := schedules.FromSpec(specJSON)
 	if err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	if err := checkEventTasks(specJSON); err != nil {
 		return nil, invalidArgument("spec: %v", err)
 	}
 	if hasSched {

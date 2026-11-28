@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import types
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -12,6 +13,10 @@ import ajs
 
 
 def _noop() -> None:
+    return None
+
+
+def _consume(payload: object) -> None:
     return None
 
 
@@ -364,6 +369,49 @@ def test_kind_helpers() -> None:
     assert gate_doc["kind"] == "TASK_KIND_APPROVAL"
     assert "function" not in gate_doc
     assert [o["name"] for o in gate_doc["outputs"]] == ["approved", "comment"]
+
+
+def test_wait_for_event_compiles_to_an_event_task() -> None:
+    close = ajs.wait_for_event(
+        "month_end_close", timeout=timedelta(hours=10), accept_since=timedelta(days=5)
+    )
+    report = ajs.task(id="report")(_noop)
+    spec = build(lambda: close() >> report())
+    doc = task_doc(spec, "month_end_close")
+    assert doc["kind"] == "TASK_KIND_EVENT"
+    assert "function" not in doc
+    assert doc["config"] == {"name": "month_end_close", "accept_since": "432000s"}
+    assert doc["timeouts"] == {"eventWait": "36000s"}
+    assert {o["name"]: o.get("schema") for o in doc["outputs"]} == {
+        "body": {},
+        "event_id": {"type": "string"},
+        "received_at": {"type": "string"},
+    }
+    assert {name: dict(schema) for name, schema in ajs.definition.EVENT_OUTPUTS.items()} == {
+        "event_id": {"type": "string"},
+        "received_at": {"type": "string"},
+        "body": {},
+    }
+
+
+def test_wait_for_event_without_accept_since_has_only_its_name() -> None:
+    for since in (None, 0, timedelta(0)):
+        close = ajs.wait_for_event("m", timeout=60, accept_since=since, task_id="close")
+        doc = task_doc(build(close.__call__), "close")
+        assert doc["config"] == {"name": "m"}
+        assert doc["timeouts"] == {"eventWait": "60s"}
+
+
+def test_event_body_can_be_bound_downstream() -> None:
+    close = ajs.wait_for_event("month_end_close", timeout=3600, task_id="close")
+    report = ajs.task(id="report")(_consume)
+
+    def body() -> None:
+        node = close()
+        report(payload=node.output("body"))
+
+    doc = task_doc(build(body), "report")
+    assert doc["inputs"] == {"payload": {"taskOutput": {"task": "close", "output": "body"}}}
 
 
 def test_defaults_are_left_out() -> None:

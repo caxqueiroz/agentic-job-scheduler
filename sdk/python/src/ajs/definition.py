@@ -21,18 +21,25 @@ from typing import Any, Final, Literal, overload
 
 from ajs.errors import SpecError
 
-type Kind = Literal["python", "llm", "tool", "approval"]
+type Kind = Literal["python", "llm", "tool", "approval", "event"]
 type IdempotencyMode = Literal["idempotent", "not_idempotent", "keyed"]
 type OverlapPolicy = Literal["skip", "buffer_one", "allow_all"]
 type DurationLike = timedelta | int | float
 type TaskFunction = Callable[..., Any]
 
-KINDS: Final = ("python", "llm", "tool", "approval")
+KINDS: Final = ("python", "llm", "tool", "approval", "event")
 
 #: Outputs every approval task has.
 APPROVAL_OUTPUTS: Final[Mapping[str, Mapping[str, str]]] = {
     "approved": {"type": "boolean"},
     "comment": {"type": "string"},
+}
+
+#: Outputs every event task has.
+EVENT_OUTPUTS: Final[Mapping[str, Mapping[str, str]]] = {
+    "event_id": {"type": "string"},
+    "received_at": {"type": "string"},
+    "body": {},
 }
 
 
@@ -192,6 +199,8 @@ class Task:
         start_to_close: object = None,
         heartbeat: object = None,
         approval_wait: object = None,
+        event_wait: object = None,
+        accept_since: object = None,
         idempotency: object = None,
         idempotency_key: object = None,
         outputs: object = None,
@@ -205,6 +214,8 @@ class Task:
         self.start_to_close = start_to_close
         self.heartbeat = heartbeat
         self.approval_wait = approval_wait
+        self.event_wait = event_wait
+        self.accept_since = accept_since
         self.idempotency = idempotency
         self.idempotency_key = idempotency_key
         self.outputs = outputs
@@ -544,6 +555,33 @@ def approval(
         kind="approval",
         approval_wait=wait,
         config=config,
+    )
+
+
+def wait_for_event(
+    name: str,
+    *,
+    timeout: DurationLike,
+    accept_since: DurationLike | None = None,
+    task_id: str | None = None,
+) -> Task:
+    """Declare a step that waits for a named event.
+
+    The run waits until an event called ``name`` is sent to the API
+    (``EventService.SendEvent`` or the job's event webhook), up to ``timeout``;
+    without one the task fails with ``EventNotReceived``. An event stored up
+    to ``accept_since`` before the step starts also counts (at most 20 days).
+    The task's outputs are ``event_id`` (string), ``received_at`` (string) and
+    ``body`` (the event's JSON body): bind one with ``node.output("body")``.
+    The task id defaults to ``name``.
+    """
+    return Task(
+        None,
+        task_id=task_id if task_id is not None else name,
+        kind="event",
+        event_wait=timeout,
+        config={"name": name},
+        accept_since=accept_since,
     )
 
 

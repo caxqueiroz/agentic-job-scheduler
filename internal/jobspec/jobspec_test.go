@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
@@ -179,6 +180,28 @@ func TestDecodePythonFixtures(t *testing.T) {
 				}
 				if got := review.GetConfig().GetFields()["message"].GetStringValue(); got != "Publish this draft?" {
 					t.Errorf("review message = %q", got)
+				}
+			},
+		},
+		{
+			file: "event_wait.json", name: "event-wait", tasks: 2, edges: 1,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				closeTask := taskByID(t, spec, "close")
+				if closeTask.GetKind() != ajsv1.TaskKind_TASK_KIND_EVENT {
+					t.Errorf("close kind = %v", closeTask.GetKind())
+				}
+				if got := closeTask.GetTimeouts().GetEventWait().AsDuration(); got != 10*time.Hour {
+					t.Errorf("close event wait = %v, want 10h", got)
+				}
+				fields := closeTask.GetConfig().GetFields()
+				if got := fields["name"].GetStringValue(); got != "month_end_close" {
+					t.Errorf("event name = %q", got)
+				}
+				if got := fields["accept_since"].GetStringValue(); got != "432000s" {
+					t.Errorf("accept_since = %q", got)
+				}
+				if err := CheckEventTasks(spec); err != nil {
+					t.Errorf("CheckEventTasks: %v", err)
 				}
 			},
 		},

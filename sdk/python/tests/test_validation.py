@@ -55,6 +55,7 @@ posonly = ajs.task(id="posonly")(_posonly)
 star = ajs.task(id="star")(_star)
 star_and_kwargs = ajs.task(id="star_and_kwargs")(_star_and_kwargs)
 review = ajs.approval("review", message="Go?")
+close = ajs.wait_for_event("close", timeout=timedelta(hours=10))
 
 SCHEMA = {"type": "object", "properties": {"topic": {"type": "string"}}}
 
@@ -214,6 +215,12 @@ FAN_OUT_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = 
         lambda: review.map(over=[1], item="x"),
         {},
         "approval tasks cannot fan out",
+    ),
+    (
+        "event fan-out",
+        lambda: close.map(over=[1], item="x"),
+        {},
+        "task 'close': an event task cannot fan out",
     ),
     (
         "item is not a parameter",
@@ -447,6 +454,78 @@ SETTINGS_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] =
         lambda: ajs.approval("review", message="Go?", wait=0)(),
         {},
         "approval wait must be greater than zero",
+    ),
+    (
+        "event name not in form",
+        lambda: ajs.wait_for_event("Month", timeout=60)(),
+        {},
+        "task 'Month': event name 'Month' must match [a-z][a-z0-9_]{0,62}",
+    ),
+    (
+        "event without timeout",
+        lambda: ajs.Task(None, task_id="close", kind="event", config={"name": "m"})(),
+        {},
+        "task 'close': an event task needs a timeout",
+    ),
+    (
+        "event timeout of zero",
+        lambda: ajs.wait_for_event("m", timeout=0, task_id="close")(),
+        {},
+        "task 'close': timeout must be greater than zero",
+    ),
+    (
+        "event accept_since too long",
+        lambda: ajs.wait_for_event(
+            "m", timeout=60, accept_since=timedelta(hours=481), task_id="close"
+        )(),
+        {},
+        "task 'close': accept_since must be at most 20 days",
+    ),
+    (
+        "event accept_since negative",
+        lambda: ajs.wait_for_event("m", timeout=60, accept_since=-1, task_id="close")(),
+        {},
+        "task 'close': accept_since must not be negative",
+    ),
+    (
+        "event with retries",
+        lambda: ajs.Task(
+            None, task_id="close", kind="event", event_wait=60, config={"name": "m"}, retries=2
+        )(),
+        {},
+        "task 'close': event tasks are not retried; remove retries",
+    ),
+    (
+        "event with start_to_close",
+        lambda: ajs.Task(
+            None,
+            task_id="close",
+            kind="event",
+            event_wait=60,
+            config={"name": "m"},
+            start_to_close=5,
+        )(),
+        {},
+        "task 'close': event tasks take a timeout, not start_to_close or heartbeat",
+    ),
+    (
+        "event that is optional",
+        lambda: ajs.Task(
+            None,
+            task_id="close",
+            kind="event",
+            event_wait=60,
+            config={"name": "m"},
+            optional=True,
+        )(),
+        {},
+        "task 'close': event tasks cannot be optional",
+    ),
+    (
+        "event wait on another kind",
+        lambda: ajs.Task(_noop, task_id="t", event_wait=10)(),
+        {},
+        "task 't': only event tasks have an event wait",
     ),
     (
         "python task without function",

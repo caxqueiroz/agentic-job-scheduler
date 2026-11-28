@@ -19,6 +19,7 @@ from typing import Final, TypeGuard
 
 from ajs.definition import (
     APPROVAL_OUTPUTS,
+    EVENT_OUTPUTS,
     KINDS,
     BusinessDay,
     ConditionDef,
@@ -46,6 +47,8 @@ PLACEHOLDER: Final = re.compile(r"\{([^{}]*)\}")
 MAX_UINT32: Final = 2**32 - 1
 NANOS_PER_SECOND: Final = 10**9
 MAX_DURATION_NANOS: Final = 10 * 366 * 24 * 3600 * NANOS_PER_SECOND
+MAX_ACCEPT_SINCE_NANOS: Final = 480 * 3600 * NANOS_PER_SECOND
+EVENT_NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,62}")
 
 KIND_ENUM: Final = {k: f"TASK_KIND_{k.upper()}" for k in KINDS}
 IDEMPOTENCY_ENUM: Final = {
@@ -339,6 +342,8 @@ def _outputs(task: Task, where: str, problems: _Problems) -> dict[str, JSONValue
     """Return declared outputs by name (schema or None)."""
     if task.kind == "approval":
         return {name: dict(schema) for name, schema in APPROVAL_OUTPUTS.items()}
+    if task.kind == "event":
+        return {name: dict(schema) for name, schema in EVENT_OUTPUTS.items()}
     raw = task.outputs
     if raw is None:
         return {}
@@ -378,6 +383,9 @@ def _retry(task: Task, mode: str | None, where: str, problems: _Problems) -> JSO
         return {"maximumAttempts": 1} if mode == "not_idempotent" else None
     if task.kind == "approval":
         problems.add(where, "approval tasks are not retried; remove retries")
+        return None
+    if task.kind == "event":
+        problems.add(where, "event tasks are not retried; remove retries")
         return None
     if isinstance(raw, bool) or not isinstance(raw, int | RetryPolicy):
         problems.add(where, "retries must be a whole number of retries or an ajs.RetryPolicy")
@@ -434,11 +442,19 @@ def _timeouts(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     start = _duration(task.start_to_close, where, "start_to_close", problems)
     heartbeat = _duration(task.heartbeat, where, "heartbeat", problems)
     wait = _duration(task.approval_wait, where, "approval wait", problems)
+    event_wait = _duration(task.event_wait, where, "timeout", problems)
     if task.kind == "approval":
         if start is not None or heartbeat is not None:
             problems.add(where, "approval tasks take a wait, not start_to_close or heartbeat")
     elif wait is not None:
         problems.add(where, "only approval tasks have an approval wait")
+    if task.kind == "event":
+        if start is not None or heartbeat is not None:
+            problems.add(where, "event tasks take a timeout, not start_to_close or heartbeat")
+        if task.event_wait is None:
+            problems.add(where, "an event task needs a timeout")
+    elif task.event_wait is not None:
+        problems.add(where, "only event tasks have an event wait")
     if start is not None and heartbeat is not None and heartbeat >= start:
         problems.add(where, "heartbeat must be shorter than start_to_close")
     out: JSONObject = {}
@@ -448,6 +464,8 @@ def _timeouts(task: Task, where: str, problems: _Problems) -> JSONObject | None:
         out["heartbeat"] = format_duration(heartbeat)
     if wait is not None:
         out["approvalWait"] = format_duration(wait)
+    if event_wait is not None:
+        out["eventWait"] = format_duration(event_wait)
     return out or None
 
 
@@ -507,6 +525,32 @@ def _idempotency(
     return out
 
 
+def _event_config(task: Task, config: JSONObject, where: str, problems: _Problems) -> None:
+    """Check the name of an event task and add its accept_since to ``config``."""
+    name = config.get("name")
+    if not isinstance(name, str) or not EVENT_NAME.fullmatch(name):
+        problems.add(where, f"event name {name!r} must match {EVENT_NAME.pattern}")
+    since = task.accept_since
+    if since is None:
+        return
+    if isinstance(since, bool) or not isinstance(since, timedelta | int | float):
+        problems.add(where, "accept_since must be a timedelta or a number of seconds")
+        return
+    seconds = since.total_seconds() if isinstance(since, timedelta) else since
+    if seconds == 0:
+        return
+    if seconds < 0:
+        problems.add(where, "accept_since must not be negative")
+        return
+    nanos = _duration(since, where, "accept_since", problems)
+    if nanos is None:
+        return
+    if nanos > MAX_ACCEPT_SINCE_NANOS:
+        problems.add(where, "accept_since must be at most 20 days")
+        return
+    config["accept_since"] = format_duration(nanos)
+
+
 def _config(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     if task.config is None:
         return None
@@ -516,6 +560,8 @@ def _config(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     if not isinstance(config, dict):
         problems.add(where, "config must be a mapping")
         return None
+    if task.kind == "event":
+        _event_config(task, config, where, problems)
     return config or None
 
 
@@ -629,6 +675,9 @@ class _Compiler:
     def fan_out(self, node: TaskNode, spec: FanOutDef, where: str) -> JSONObject | None:
         if node.task.kind == "approval":
             self.problems.add(where, "approval tasks cannot fan out")
+            return None
+        if node.task.kind == "event":
+            self.problems.add(where, "an event task cannot fan out")
             return None
         if not isinstance(spec.item, str) or not spec.item.isidentifier():
             self.problems.add(where, f"map(item=...) must name a parameter, got {spec.item!r}")
@@ -910,7 +959,7 @@ def compile_definition(definition: Definition) -> JSONObject:
         function = _function(task, where, problems)
         if function is not None:
             doc["function"] = function
-        elif task.kind != "approval":
+        elif task.kind not in ("approval", "event"):
             problems.add(where, f"{task.kind} tasks need a function")
         bindings, fan_out = compiler.inputs(node, where)
         if bindings:
@@ -944,6 +993,8 @@ def compile_definition(definition: Definition) -> JSONObject:
         elif task.optional:
             if task.kind == "approval":
                 problems.add(where, "approval tasks cannot be optional")
+            if task.kind == "event":
+                problems.add(where, "event tasks cannot be optional")
             doc["optional"] = True
         tasks.append(doc)
 

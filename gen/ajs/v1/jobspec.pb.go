@@ -94,6 +94,8 @@ const (
 	TaskKind_TASK_KIND_TOOL TaskKind = 3
 	// A human approval: the run waits for a signal.
 	TaskKind_TASK_KIND_APPROVAL TaskKind = 4
+	// An event wait: the run waits for a named event sent to the API.
+	TaskKind_TASK_KIND_EVENT TaskKind = 5
 )
 
 // Enum value maps for TaskKind.
@@ -104,6 +106,7 @@ var (
 		2: "TASK_KIND_LLM",
 		3: "TASK_KIND_TOOL",
 		4: "TASK_KIND_APPROVAL",
+		5: "TASK_KIND_EVENT",
 	}
 	TaskKind_value = map[string]int32{
 		"TASK_KIND_UNSPECIFIED": 0,
@@ -111,6 +114,7 @@ var (
 		"TASK_KIND_LLM":         2,
 		"TASK_KIND_TOOL":        3,
 		"TASK_KIND_APPROVAL":    4,
+		"TASK_KIND_EVENT":       5,
 	}
 )
 
@@ -1072,7 +1076,9 @@ type Timeouts struct {
 	StartToClose *durationpb.Duration   `protobuf:"bytes,1,opt,name=start_to_close,json=startToClose,proto3" json:"start_to_close,omitempty"`
 	Heartbeat    *durationpb.Duration   `protobuf:"bytes,2,opt,name=heartbeat,proto3" json:"heartbeat,omitempty"`
 	// How long an approval task waits for a decision.
-	ApprovalWait  *durationpb.Duration `protobuf:"bytes,3,opt,name=approval_wait,json=approvalWait,proto3" json:"approval_wait,omitempty"`
+	ApprovalWait *durationpb.Duration `protobuf:"bytes,3,opt,name=approval_wait,json=approvalWait,proto3" json:"approval_wait,omitempty"`
+	// How long an event task waits for its event.
+	EventWait     *durationpb.Duration `protobuf:"bytes,4,opt,name=event_wait,json=eventWait,proto3" json:"event_wait,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1124,6 +1130,13 @@ func (x *Timeouts) GetHeartbeat() *durationpb.Duration {
 func (x *Timeouts) GetApprovalWait() *durationpb.Duration {
 	if x != nil {
 		return x.ApprovalWait
+	}
+	return nil
+}
+
+func (x *Timeouts) GetEventWait() *durationpb.Duration {
+	if x != nil {
+		return x.EventWait
 	}
 	return nil
 }
@@ -1427,11 +1440,13 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\x10initial_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x0finitialInterval\x12/\n" +
 	"\x13backoff_coefficient\x18\x03 \x01(\x01R\x12backoffCoefficient\x12D\n" +
 	"\x10maximum_interval\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\x0fmaximumInterval\x120\n" +
-	"\x14non_retryable_errors\x18\x05 \x03(\tR\x12nonRetryableErrors\"\xc4\x01\n" +
+	"\x14non_retryable_errors\x18\x05 \x03(\tR\x12nonRetryableErrors\"\xfe\x01\n" +
 	"\bTimeouts\x12?\n" +
 	"\x0estart_to_close\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fstartToClose\x127\n" +
 	"\theartbeat\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\theartbeat\x12>\n" +
-	"\rapproval_wait\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\fapprovalWait\"L\n" +
+	"\rapproval_wait\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\fapprovalWait\x128\n" +
+	"\n" +
+	"event_wait\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\teventWait\"L\n" +
 	"\vIdempotency\x12+\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x17.ajs.v1.IdempotencyModeR\x04mode\x12\x10\n" +
 	"\x03key\x18\x02 \x01(\tR\x03key\"Q\n" +
@@ -1451,13 +1466,14 @@ const file_ajs_v1_jobspec_proto_rawDesc = "" +
 	"\x1aOVERLAP_POLICY_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13OVERLAP_POLICY_SKIP\x10\x01\x12\x1d\n" +
 	"\x19OVERLAP_POLICY_BUFFER_ONE\x10\x02\x12\x1c\n" +
-	"\x18OVERLAP_POLICY_ALLOW_ALL\x10\x03*z\n" +
+	"\x18OVERLAP_POLICY_ALLOW_ALL\x10\x03*\x8f\x01\n" +
 	"\bTaskKind\x12\x19\n" +
 	"\x15TASK_KIND_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10TASK_KIND_PYTHON\x10\x01\x12\x11\n" +
 	"\rTASK_KIND_LLM\x10\x02\x12\x12\n" +
 	"\x0eTASK_KIND_TOOL\x10\x03\x12\x16\n" +
-	"\x12TASK_KIND_APPROVAL\x10\x04*\x95\x01\n" +
+	"\x12TASK_KIND_APPROVAL\x10\x04\x12\x13\n" +
+	"\x0fTASK_KIND_EVENT\x10\x05*\x95\x01\n" +
 	"\x0fIdempotencyMode\x12 \n" +
 	"\x1cIDEMPOTENCY_MODE_UNSPECIFIED\x10\x00\x12\x1f\n" +
 	"\x1bIDEMPOTENCY_MODE_IDEMPOTENT\x10\x01\x12#\n" +
@@ -1536,17 +1552,18 @@ var file_ajs_v1_jobspec_proto_depIdxs = []int32{
 	21, // 22: ajs.v1.Timeouts.start_to_close:type_name -> google.protobuf.Duration
 	21, // 23: ajs.v1.Timeouts.heartbeat:type_name -> google.protobuf.Duration
 	21, // 24: ajs.v1.Timeouts.approval_wait:type_name -> google.protobuf.Duration
-	2,  // 25: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
-	20, // 26: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
-	18, // 27: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
-	3,  // 28: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
-	22, // 29: ajs.v1.Condition.value:type_name -> google.protobuf.Value
-	8,  // 30: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
-	31, // [31:31] is the sub-list for method output_type
-	31, // [31:31] is the sub-list for method input_type
-	31, // [31:31] is the sub-list for extension type_name
-	31, // [31:31] is the sub-list for extension extendee
-	0,  // [0:31] is the sub-list for field type_name
+	21, // 25: ajs.v1.Timeouts.event_wait:type_name -> google.protobuf.Duration
+	2,  // 26: ajs.v1.Idempotency.mode:type_name -> ajs.v1.IdempotencyMode
+	20, // 27: ajs.v1.TaskOutput.schema:type_name -> google.protobuf.Struct
+	18, // 28: ajs.v1.Edge.condition:type_name -> ajs.v1.Condition
+	3,  // 29: ajs.v1.Condition.op:type_name -> ajs.v1.ConditionOp
+	22, // 30: ajs.v1.Condition.value:type_name -> google.protobuf.Value
+	8,  // 31: ajs.v1.TaskSpec.InputsEntry.value:type_name -> ajs.v1.InputBinding
+	32, // [32:32] is the sub-list for method output_type
+	32, // [32:32] is the sub-list for method input_type
+	32, // [32:32] is the sub-list for extension type_name
+	32, // [32:32] is the sub-list for extension extendee
+	0,  // [0:32] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_jobspec_proto_init() }

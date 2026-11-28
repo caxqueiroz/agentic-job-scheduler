@@ -23,6 +23,7 @@ from ajs.definition import (
     llm_task,
     task,
     tool_task,
+    wait_for_event,
 )
 from ajs.errors import SafeError, SpecError
 from ajs.llm import Message, Prompt
@@ -59,6 +60,7 @@ __all__ = [
     "spec_from_job",
     "task",
     "tool_task",
+    "wait_for_event",
 ]
 
 __version__ = "0.0.0"

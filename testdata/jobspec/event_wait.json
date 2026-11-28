@@ -1,0 +1,61 @@
+{
+  "edges": [
+    {
+      "from": "close",
+      "to": "report"
+    }
+  ],
+  "name": "event-wait",
+  "specFormat": 1,
+  "tasks": [
+    {
+      "config": {
+        "accept_since": "432000s",
+        "name": "month_end_close"
+      },
+      "id": "close",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "kind": "TASK_KIND_EVENT",
+      "outputs": [
+        {
+          "name": "body",
+          "schema": {}
+        },
+        {
+          "name": "event_id",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "received_at",
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "timeouts": {
+        "eventWait": "36000s"
+      }
+    },
+    {
+      "function": "event_wait:report",
+      "id": "report",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "inputs": {
+        "payload": {
+          "taskOutput": {
+            "output": "body",
+            "task": "close"
+          }
+        }
+      },
+      "kind": "TASK_KIND_PYTHON"
+    }
+  ],
+  "version": "sha256:820055d186a4e0f254f50458a2ed9696976f5fe71364dd73638b69468f4e715e"
+}
