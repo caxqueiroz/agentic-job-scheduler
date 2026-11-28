@@ -18,9 +18,10 @@ import (
 // ActivityRunLate flags a run that went past its job's late_after.
 const ActivityRunLate = "ajs.IndexRunLate"
 
-// lateAfterChange is the GetVersion change id of late runs. Runs started by
-// an orchestrator without them replay on DefaultVersion and are never
-// flagged.
+// lateAfterChange is the GetVersion change id of late runs. A run that
+// started without them replays on DefaultVersion and is never flagged. That
+// is defensive: an orchestrator without late runs fails a late_after job at
+// load, because the strict spec decode rejects the unknown field.
 const lateAfterChange = "ajs.late-after"
 
 // scheduledStartKey is the search attribute Temporal sets on a workflow a

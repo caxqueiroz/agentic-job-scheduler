@@ -117,6 +117,10 @@ Rolling out new code:
 - Alternatively, give the new code a new job name, so it gets its own task
   queue, and retire the old job once its runs are done.
 
+Upgrade every orchestrator before the API, or at least before deploying a
+job with `late_after`: an orchestrator without late runs fails such a run at
+load (`load run: decode job spec: unknown field`).
+
 ## Bring it up
 
 1. **Database.** Apply the migrations with goose

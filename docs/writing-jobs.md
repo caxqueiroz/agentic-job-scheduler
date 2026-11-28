@@ -209,8 +209,11 @@ warns about this from 60 days before.
 ## Late runs
 
 ```python
+from datetime import timedelta
+
 @ajs.job(late_after=timedelta(hours=2),
          schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br"))
+def catalogue(): ...
 ```
 
 A run is late when it is still running `late_after` after its reference

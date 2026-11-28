@@ -267,13 +267,14 @@ func (s *Server) addTools() error {
 				Name: ToolGetRun, Title: "Get a run", Annotations: readOnly,
 				Description: "Get a run's status, trigger, inputs, timings and error, every task attempt with its status, error, outputs " +
 					"and token use and cost, the run's total cost, its approval steps, and its event waits. " +
+					"A run that went past its job's late_after has late: true and late_by (e.g. \"40 min\"). " +
 					"A run is finished when its status is succeeded, failed or cancelled. Needs scope read.",
 			}, s.getRun, uuidRule("run_id"))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolListRuns, Title: "List runs", Annotations: readOnly,
-				Description: "List runs in your namespace, newest first, optionally filtered by job, status and creation time. " +
+				Description: "List runs in your namespace, newest first, optionally filtered by job, status, creation time and late (only runs that went past late_after). " +
 					"Results are paged: when next_page_token is present, call again with the same filters and it as page_token. Needs scope read.",
 			}, s.listRuns, jobNameRule("job_name", false), statusesRule("statuses"), dateTimeRule("created_after"),
 				dateTimeRule("created_before"), pageSizeRule("page_size"), maxLenRule("page_token", maxPageToken))
