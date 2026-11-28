@@ -1,18 +1,20 @@
 import { Link } from "react-router";
 
 import { formatDuration } from "./format";
-import type { TaskRun } from "./gen/ajs/v1/run_pb";
-import { taskStatus } from "./status";
+import type { Approval, EventWait, TaskRun } from "./gen/ajs/v1/run_pb";
+import { baseTaskId, taskStatus, waitKind } from "./status";
 import { timeline } from "./timeline";
 
 type Props = {
   taskRuns: readonly TaskRun[];
   nowMs: number;
   linkFor: (taskId: string) => string;
+  approvals?: readonly Approval[];
+  eventWaits?: readonly EventWait[];
 };
 
 // TimelineView is a Gantt chart with one bar per task attempt.
-export function TimelineView({ taskRuns, nowMs, linkFor }: Props) {
+export function TimelineView({ taskRuns, nowMs, linkFor, approvals = [], eventWaits = [] }: Props) {
   const tl = timeline(taskRuns, nowMs);
   if (!tl) {
     return <p className="muted">No task has started yet.</p>;
@@ -26,7 +28,7 @@ export function TimelineView({ taskRuns, nowMs, linkFor }: Props) {
       </div>
       {tl.bars.map((b) => {
         const tr = byKey.get(`${b.taskId}#${b.attempt}`);
-        const [label, tone] = tr ? taskStatus(tr.status) : ["unknown", "neutral" as const];
+        const [label, tone] = tr ? waitKind(taskStatus(tr.status), baseTaskId(tr.taskId), approvals, eventWaits) : ["unknown", "neutral" as const];
         const duration = formatDuration(b.endMs - b.startMs);
         return (
           <div className="gantt-row" role="row" key={`${b.taskId}#${b.attempt}`}>

@@ -8,10 +8,12 @@ import {
   FailureClass,
   LlmSummaryStatus,
   RunTrigger,
+  type Approval,
+  type EventWait,
   type FailedTaskExplanation,
 } from "./gen/ajs/v1/run_pb";
 import { redactText } from "./redact";
-import { taskStatus } from "./status";
+import { baseTaskId, taskStatus, waitKind } from "./status";
 import { useClients } from "./useSession";
 import { useQuery } from "./useQuery";
 
@@ -24,7 +26,9 @@ function taskLink(runId: string, rowId: string): string {
   return `/runs/${runId}/tasks/${encodeURIComponent(rowId)}`;
 }
 
-function FailedTask({ runId, ft }: { runId: string; ft: FailedTaskExplanation }) {
+type Waits = { approvals: readonly Approval[]; eventWaits: readonly EventWait[] };
+
+function FailedTask({ runId, ft, approvals, eventWaits }: { runId: string; ft: FailedTaskExplanation } & Waits) {
   return (
     <div className="failed-task">
       <p>
@@ -53,7 +57,7 @@ function FailedTask({ runId, ft }: { runId: string; ft: FailedTaskExplanation })
         </thead>
         <tbody>
           {ft.history.map((a) => {
-            const [label, tone] = taskStatus(a.status);
+            const [label, tone] = waitKind(taskStatus(a.status), baseTaskId(a.taskId), approvals, eventWaits);
             return (
               <tr key={a.attempt}>
                 <td>{a.attempt}</td>
@@ -83,7 +87,12 @@ function FailedTask({ runId, ft }: { runId: string; ft: FailedTaskExplanation })
 
 // FailureView leads a failed or cancelled run's page: what failed, where
 // and why, with the evidence and the ways to retry.
-export function FailureView({ runId, mayRetry }: { runId: string; mayRetry: boolean }) {
+export function FailureView({
+  runId,
+  mayRetry,
+  approvals = [],
+  eventWaits = [],
+}: { runId: string; mayRetry: boolean } & Partial<Waits>) {
   const { runs } = useClients();
   const navigate = useNavigate();
   const res = useQuery(`explain:${runId}`, () => runs.explainFailure({ runId, includeLlmSummary: true }));
@@ -168,7 +177,7 @@ export function FailureView({ runId, mayRetry }: { runId: string; mayRetry: bool
         </div>
       )}
       <ErrorBox message={retryError} />
-      {ft && <FailedTask runId={runId} ft={ft} />}
+      {ft && <FailedTask runId={runId} ft={ft} approvals={approvals} eventWaits={eventWaits} />}
       {e.otherFailedTasks.length > 0 && (
         <p>
           <strong>Other failed tasks:</strong>{" "}

@@ -126,7 +126,7 @@ export function RunPage() {
       {!isTerminal(run.status) && <p className="muted live">Live: refreshing every {runPollMs / 1000}s.</p>}
       <ErrorBox message={cancelError ?? res.error} />
       {failed ? (
-        <FailureView runId={run.id} mayRetry={mayRun} />
+        <FailureView runId={run.id} mayRetry={mayRun} approvals={approvalList} eventWaits={eventWaits} />
       ) : (
         run.error && (
           <p className="error" role="alert">
@@ -197,7 +197,7 @@ export function RunPage() {
       </Section>
 
       <Section title="Timeline">
-        <TimelineView taskRuns={taskRuns} nowMs={nowMs} linkFor={linkFor} />
+        <TimelineView taskRuns={taskRuns} nowMs={nowMs} linkFor={linkFor} approvals={approvalList} eventWaits={eventWaits} />
       </Section>
 
       <Section title="Cost by task">

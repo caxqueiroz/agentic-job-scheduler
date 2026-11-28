@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { FailureClass, LlmSummaryStatus, RunStatus, RunTrigger, TaskLogSchema } from "./gen/ajs/v1/run_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
 import { redactText } from "./redact";
-import { backend, failedRunBackend, renderApp, run, taskRun } from "./test/backend";
+import { approval, backend, eventWait, failedRunBackend, renderApp, run, taskRun } from "./test/backend";
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
 
 afterEach(() => {
@@ -92,6 +92,18 @@ describe("failure view", () => {
     await screen.findByRole("list", { name: "Tasks" });
     expect(screen.queryByRole("region", { name: "Failure explanation" })).not.toBeInTheDocument();
     expect(b.explainFailure).not.toHaveBeenCalled();
+  });
+
+  it("labels a waiting attempt with what it waits for", async () => {
+    const b = failedRunBackend({ eventWaits: [eventWait("summarize")], approvals: [approval("fetch")] });
+    b.explanation!.failedTask!.history = [
+      taskRun("summarize", 1, TaskRunStatus.WAITING, 5),
+      taskRun("fetch", 1, TaskRunStatus.WAITING, 5),
+    ];
+    renderApp(b, `/runs/${runID}`);
+    const table = await screen.findByRole("table", { name: "Retry history" });
+    expect(within(table).getByText("waiting for event", { selector: ".badge" })).toBeInTheDocument();
+    expect(within(table).getByText("waiting for approval", { selector: ".badge" })).toBeInTheDocument();
   });
 
   it("names other failed tasks with their class", async () => {
