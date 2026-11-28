@@ -1,0 +1,43 @@
+-- name: InsertJobEvent :one
+INSERT INTO job_events (namespace_id, job_id, name, body, source, sent_by_token_id)
+VALUES (@namespace_id, @job_id, @name, @body::jsonb, @source, sqlc.narg(sent_by_token_id)::uuid)
+RETURNING id, received_at;
+
+-- name: FindJobEvent :one
+-- The newest event of the run's job with this name received at or after
+-- since. The job comes from the run, which the workflow activity knows.
+SELECT e.* FROM job_events e
+JOIN runs r ON r.namespace_id = e.namespace_id AND r.job_id = e.job_id
+WHERE e.namespace_id = @namespace_id AND r.id = @run_id AND e.name = @name AND e.received_at >= @since
+ORDER BY e.received_at DESC, e.id DESC
+LIMIT 1;
+
+-- name: UpsertEventWait :exec
+-- Records an event wait step. Only a waiting row changes, so the first
+-- outcome the workflow recorded is kept and repeated writes are harmless.
+INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, started_at, deadline, status, event_id, ended_at)
+SELECT r.namespace_id, r.id, @task_id, r.job_id, @name, @since, @started_at, @deadline, @status,
+       sqlc.narg(event_id)::uuid, sqlc.narg(ended_at)::timestamptz
+FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
+ON CONFLICT (run_id, task_id) DO UPDATE SET
+    status = EXCLUDED.status,
+    event_id = EXCLUDED.event_id,
+    ended_at = EXCLUDED.ended_at
+WHERE event_waits.namespace_id = EXCLUDED.namespace_id
+  AND event_waits.status = 'waiting';
+
+-- name: ListOpenEventWaits :many
+-- The waits an event of this job and name can reach: waiting, on a run that
+-- is not finished.
+SELECT w.run_id, w.task_id, r.workflow_id
+FROM event_waits w
+JOIN runs r ON r.namespace_id = w.namespace_id AND r.id = w.run_id
+WHERE w.namespace_id = @namespace_id AND w.job_id = @job_id AND w.name = @name
+  AND w.status = 'waiting'
+  AND r.status NOT IN ('succeeded', 'failed', 'cancelled')
+ORDER BY w.started_at, w.run_id, w.task_id;
+
+-- name: ListEventWaits :many
+SELECT * FROM event_waits
+WHERE namespace_id = @namespace_id AND run_id = @run_id
+ORDER BY started_at, task_id;

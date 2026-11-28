@@ -35,6 +35,9 @@ type Querier interface {
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
+	// The newest event of the run's job with this name received at or after
+	// since. The job comes from the run, which the workflow activity knows.
+	FindJobEvent(ctx context.Context, arg FindJobEventParams) (JobEvent, error)
 	// Ends a scheduled run whose CreateScheduledRun did not report success: the
 	// activity may still have inserted the row (a lost response, or an attempt
 	// still running). Inserts the run already terminal, or ends the row it finds.
@@ -67,6 +70,7 @@ type Querier interface {
 	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
 	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
+	InsertJobEvent(ctx context.Context, arg InsertJobEventParams) (InsertJobEventRow, error)
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
 	InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error)
 	// A run RetryRun starts: the retried run's version and inputs, and, for a
@@ -85,6 +89,7 @@ type Querier interface {
 	ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error)
 	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
 	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
+	ListEventWaits(ctx context.Context, arg ListEventWaitsParams) ([]EventWait, error)
 	// Jobs whose current schedule names the calendar, by name; one more than
 	// the 10 an error message lists, to tell whether there are more.
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
@@ -95,6 +100,9 @@ type Querier interface {
 	ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
+	// The waits an event of this job and name can reach: waiting, on a run that
+	// is not finished.
+	ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaitsParams) ([]ListOpenEventWaitsRow, error)
 	// Synced tombstones deleted since @since, least recently checked first. The
 	// reconciler checks that Temporal has no schedule for them, in case a create
 	// whose outcome was unknown landed after the delete, and marks each one
@@ -167,6 +175,9 @@ type Querier interface {
 	// Records an approval step. Only a waiting approval changes, so the first
 	// outcome the workflow recorded is kept and repeated writes are harmless.
 	UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error
+	// Records an event wait step. Only a waiting row changes, so the first
+	// outcome the workflow recorded is kept and repeated writes are harmless.
+	UpsertEventWait(ctx context.Context, arg UpsertEventWaitParams) error
 	// Records one task attempt. Repeating a write is harmless, and a terminal
 	// attempt status is never replaced. Usage is set, never added to, so a
 	// repeated write cannot count tokens or cost twice.

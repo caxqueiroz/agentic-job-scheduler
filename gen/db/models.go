@@ -55,6 +55,20 @@ type CalendarHoliday struct {
 	Name        string
 }
 
+type EventWait struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+	TaskID      string
+	JobID       uuid.UUID
+	Name        string
+	Since       time.Time
+	StartedAt   time.Time
+	Deadline    time.Time
+	Status      string
+	EventID     *uuid.UUID
+	EndedAt     pgtype.Timestamptz
+}
+
 type Job struct {
 	ID            uuid.UUID
 	NamespaceID   uuid.UUID
@@ -62,6 +76,17 @@ type Job struct {
 	LatestVersion int32
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+type JobEvent struct {
+	ID            uuid.UUID
+	NamespaceID   uuid.UUID
+	JobID         uuid.UUID
+	Name          string
+	ReceivedAt    time.Time
+	Body          []byte
+	Source        string
+	SentByTokenID *uuid.UUID
 }
 
 type JobSchedule struct {
@@ -108,6 +133,7 @@ type JobWebhook struct {
 	CreatedAt   time.Time
 	LastUsedAt  pgtype.Timestamptz
 	RevokedAt   pgtype.Timestamptz
+	EventName   pgtype.Text
 }
 
 type Namespace struct {
