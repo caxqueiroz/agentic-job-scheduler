@@ -89,11 +89,7 @@ func dateOfTime(tm time.Time) calendar.Date {
 
 func TestApplySkipsHolidaysAtCronTime(t *testing.T) {
 	loc, _ := time.LoadLocation("America/Sao_Paulo")
-	today := dateOfTime(time.Now().In(loc))
-	holiday := today.AddDays(3)
-	for holiday.Weekday() == time.Saturday || holiday.Weekday() == time.Sunday {
-		holiday = holiday.AddDays(1)
-	}
+	holiday := holidayAfterARun(dateOfTime(time.Now().In(loc)))
 	next := applyAndNext(t, Wanted{
 		Cron: "0 5 * * *", Timezone: "America/Sao_Paulo",
 		Weekend: []time.Weekday{time.Saturday, time.Sunday}, SkipDates: []calendar.Date{holiday},
@@ -115,6 +111,40 @@ func TestApplySkipsHolidaysAtCronTime(t *testing.T) {
 	}
 	if !before || !after {
 		t.Fatalf("want runs on both sides of the holiday %s: %v", holiday, next)
+	}
+}
+
+// holidayAfterARun picks a weekday holiday with a weekday run before it:
+// the second weekday from the day after tomorrow on. Today's 05:00 run
+// may already have passed, so tomorrow is never counted.
+func holidayAfterARun(today calendar.Date) calendar.Date {
+	d, weekdays := today.AddDays(1), 0
+	for weekdays < 2 {
+		d = d.AddDays(1)
+		if d.Weekday() != time.Saturday && d.Weekday() != time.Sunday {
+			weekdays++
+		}
+	}
+	return d
+}
+
+// Whatever weekday the test runs on, a 05:00 run on a weekday falls
+// strictly between tomorrow and the holiday.
+func TestHolidayAfterARun(t *testing.T) {
+	start := calendar.Date{Year: 2026, Month: time.November, Day: 23} // a Monday
+	for i := range 7 {
+		today := start.AddDays(i)
+		h := holidayAfterARun(today)
+		if h.Weekday() == time.Saturday || h.Weekday() == time.Sunday {
+			t.Errorf("today %s: holiday %s is on a weekend", today, h)
+		}
+		var runBefore bool
+		for d := today.AddDays(2); d.Before(h); d = d.AddDays(1) {
+			runBefore = runBefore || (d.Weekday() != time.Saturday && d.Weekday() != time.Sunday)
+		}
+		if !runBefore {
+			t.Errorf("today %s (%s): no weekday run before holiday %s", today, today.Weekday(), h)
+		}
 	}
 }
 
