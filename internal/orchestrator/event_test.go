@@ -296,6 +296,22 @@ func TestEventIndexFailureFailsTask(t *testing.T) {
 	}
 }
 
+// A failed lookup ends the recorded wait, so the run never shows a task
+// waiting for an event after it failed.
+func TestEventLookupFailureEndsWait(t *testing.T) {
+	h := newEventHarness(t, eventJob())
+	h.store.findErr = errors.New("database unavailable")
+	if _, err := h.run(); err == nil {
+		t.Fatal("want failure")
+	}
+	if got := strings.Join(h.store.eventWaitLog, ","); got != "wait=waiting,wait=cancelled" {
+		t.Fatalf("event wait writes %s", got)
+	}
+	if w := h.store.eventWait("wait"); w.EventID != nil || !w.EndedAt.Valid {
+		t.Fatalf("event wait %+v", w)
+	}
+}
+
 func TestCancelWhileWaitingForEvent(t *testing.T) {
 	h := newEventHarness(t, eventJob())
 	h.env.RegisterDelayedCallback(h.env.CancelWorkflow, time.Hour)

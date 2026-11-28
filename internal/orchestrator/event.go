@@ -143,6 +143,9 @@ func (r *runner) startEvent(id string, t *ajsv1.TaskSpec) {
 	if err := r.localResult(ActivityFindEvent, FindEventInput{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, Name: w.name, Since: w.since,
 	}, &found); err != nil {
+		// End the recorded wait so the failed run never shows it waiting.
+		now := workflow.Now(r.bg)
+		r.local(r.bg, ActivityEventWait, r.eventWaitUpdate(w, runs.EventCancelled, "", &now))
 		r.failNow(id, temporal.NewNonRetryableApplicationError(
 			fmt.Sprintf("could not look up event %s: %s", w.name, message(err)), ErrTypeEventWaitUnavailable, nil))
 		return
