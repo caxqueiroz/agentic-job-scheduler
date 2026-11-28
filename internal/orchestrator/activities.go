@@ -54,6 +54,7 @@ type LoadStore interface {
 type IndexStore interface {
 	OrchestratorMarkRunRunning(ctx context.Context, arg db.OrchestratorMarkRunRunningParams) (int64, error)
 	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error)
+	OrchestratorMarkRunLate(ctx context.Context, arg db.OrchestratorMarkRunLateParams) (string, error)
 	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) (int64, error)
 	UpsertApproval(ctx context.Context, arg db.UpsertApprovalParams) error
 	UpsertEventWait(ctx context.Context, arg db.UpsertEventWaitParams) error

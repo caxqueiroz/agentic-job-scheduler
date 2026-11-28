@@ -271,3 +271,43 @@ func TestPreRunFailureIndexesErrorType(t *testing.T) {
 		t.Fatalf("attempt = status %s error_type %q, want failed %s", last.Status, last.ErrorType.String, ErrTypeBinding)
 	}
 }
+
+func TestRunsLateInstrument(t *testing.T) {
+	m, reader := newTestMetrics(t)
+	m.runLate(context.Background(), "schedule")
+	var rm metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, sm := range rm.ScopeMetrics {
+		for _, x := range sm.Metrics {
+			if x.Name != "ajs_runs_late" {
+				continue
+			}
+			if x.Description != "Runs that went past their job's late_after." {
+				t.Fatalf("description %q", x.Description)
+			}
+			sum, ok := x.Data.(metricdata.Sum[int64])
+			if !ok || !sum.IsMonotonic || len(sum.DataPoints) != 1 {
+				t.Fatalf("data %+v, want one monotonic counter point", x.Data)
+			}
+			dp := sum.DataPoints[0]
+			want := attribute.NewSet(attribute.String("trigger", "schedule"))
+			if dp.Value != 1 || !dp.Attributes.Equals(&want) {
+				t.Fatalf("point %v %v, want 1 with only trigger=schedule", dp.Value, dp.Attributes.ToSlice())
+			}
+			return
+		}
+	}
+	t.Fatal("ajs_runs_late not recorded")
+}
+
+// Without Metrics a late write records nothing and does not fail.
+func TestRunLateWithoutMetrics(t *testing.T) {
+	a := &Activities{Index: &fakeStore{trigger: "api"}}
+	if err := a.IndexRunLate(context.Background(), RunLate{
+		NamespaceID: testNS.String(), RunID: uuid.NewString(), LateAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -68,6 +68,10 @@ type fakeStore struct {
 	trigger     string
 	startedAt   time.Time
 	finishedIDs map[uuid.UUID]bool
+
+	// late records every late write; lateIDs the runs already flagged.
+	late    []db.OrchestratorMarkRunLateParams
+	lateIDs map[uuid.UUID]bool
 }
 
 func (f *fakeStore) log(e string) {
@@ -108,7 +112,25 @@ func (f *fakeStore) OrchestratorMarkRunRunning(_ context.Context, arg db.Orchest
 		return 0, f.startErr
 	}
 	f.started = append(f.started, arg)
+	f.events = append(f.events, "run started")
 	return 1, nil
+}
+
+// OrchestratorMarkRunLate flags a run once, and never one already over,
+// like the query.
+func (f *fakeStore) OrchestratorMarkRunLate(_ context.Context, arg db.OrchestratorMarkRunLateParams) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.late = append(f.late, arg)
+	if f.lateIDs[arg.ID] || f.finishedIDs[arg.ID] {
+		return "", pgx.ErrNoRows
+	}
+	if f.lateIDs == nil {
+		f.lateIDs = map[uuid.UUID]bool{}
+	}
+	f.lateIDs[arg.ID] = true
+	f.events = append(f.events, "run late")
+	return f.trigger, nil
 }
 
 func (f *fakeStore) OrchestratorFinishRun(_ context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error) {
@@ -315,6 +337,9 @@ type harness struct {
 	// tasks are looked up when an activity runs, so tests may add behaviours
 	// that need the harness after newHarness returns.
 	tasks map[string]taskFunc
+	// trigger is the workflow input's trigger ("schedule" for a run a
+	// Temporal Schedule started); empty for the others.
+	trigger string
 }
 
 func newHarness(t *testing.T, spec *ajsv1.JobSpec, tasks map[string]taskFunc) *harness {
@@ -357,7 +382,7 @@ func newHarnessWithConfig(t *testing.T, spec *ajsv1.JobSpec, tasks map[string]ta
 func (h *harness) run() (RunResult, error) {
 	h.t.Helper()
 	h.env.ExecuteWorkflow(RunJob, runs.WorkflowInput{
-		NamespaceID: testNS.String(), RunID: testRun.String(), JobVersionID: testVersion.String(),
+		NamespaceID: testNS.String(), RunID: testRun.String(), JobVersionID: testVersion.String(), Trigger: h.trigger,
 	})
 	if !h.env.IsWorkflowCompleted() {
 		h.t.Fatal("workflow did not complete")

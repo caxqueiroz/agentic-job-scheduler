@@ -390,3 +390,69 @@ func TestLoadRunFromPostgres(t *testing.T) {
 		t.Fatal("want an error for a version the run does not use")
 	}
 }
+
+func TestIndexRunLate(t *testing.T) {
+	ctx := context.Background()
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	m, reader := newTestMetrics(t)
+	a := &Activities{Index: p.q, Metrics: m}
+	start := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	due := start.Add(time.Minute)
+	running := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id := p.newRun(t, map[string]any{})
+		if _, err := p.q.OrchestratorMarkRunRunning(ctx, db.OrchestratorMarkRunRunningParams{
+			NamespaceID: p.ns, ID: id, StartedAt: start,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	late := func(t *testing.T, ns, id uuid.UUID, at time.Time) {
+		t.Helper()
+		if err := a.IndexRunLate(ctx, RunLate{NamespaceID: ns.String(), RunID: id.String(), LateAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	counted := func(t *testing.T, want int64) {
+		t.Helper()
+		if got := readPoint(t, reader, "ajs_runs_late", map[string]string{"trigger": runs.TriggerAPI}).value; got != want {
+			t.Fatalf("ajs_runs_late{trigger=api} = %d, want %d", got, want)
+		}
+	}
+
+	runID := running(t)
+	late(t, p.ns, runID, due)
+	if r := p.run(t, runID); !r.LateAt.Valid || !r.LateAt.Time.Equal(due) {
+		t.Fatalf("late_at %v, want %v", r.LateAt, due)
+	}
+	counted(t, 1)
+
+	// A repeated write changes nothing and is not counted again.
+	late(t, p.ns, runID, due.Add(time.Hour))
+	if r := p.run(t, runID); !r.LateAt.Time.Equal(due) {
+		t.Fatalf("late_at %v after a second write, want %v", r.LateAt, due)
+	}
+	counted(t, 1)
+
+	// A run already over is never flagged.
+	done := running(t)
+	if _, err := p.q.OrchestratorFinishRun(ctx, db.OrchestratorFinishRunParams{
+		NamespaceID: p.ns, ID: done, Status: runs.StatusSucceeded, FinishedAt: start.Add(30 * time.Second),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	late(t, p.ns, done, due)
+	if r := p.run(t, done); r.LateAt.Valid {
+		t.Fatalf("terminal run flagged late at %v", r.LateAt.Time)
+	}
+	counted(t, 1)
+
+	// A write scoped to another namespace leaves this namespace's run alone.
+	other := running(t)
+	late(t, uuid.New(), other, due)
+	if r := p.run(t, other); r.LateAt.Valid {
+		t.Fatalf("run flagged from another namespace at %v", r.LateAt.Time)
+	}
+	counted(t, 1)
+}

@@ -168,6 +168,13 @@ type runner struct {
 	events     workflow.ReceiveChannel
 	eventWaits []*eventWait
 	seenEvents map[string]bool
+
+	// The run's due time (zero when the job has no late_after or the run
+	// started before late runs existed), its timer (nil once handled) and
+	// whether the run was flagged late.
+	lateDue    time.Time
+	lateTimer  workflow.Future
+	markedLate bool
 }
 
 func (r *runner) run(ctx workflow.Context) (RunResult, error) {
@@ -232,6 +239,7 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	r.local(r.bg, ActivityRunStarted, RunUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, At: workflow.Now(ctx),
 	})
+	r.setupLate(ctx, spec, start)
 	// A retry from a task: settle the reused tasks before scheduling. Only
 	// runs with reuse data take this path, so other histories are unchanged.
 	if err := r.restoreReused(ctx); err != nil {
@@ -263,6 +271,7 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 		})
 		r.addApprovalCases(sel)
 		r.addEventCases(sel)
+		r.addLateCase(sel)
 		if r.deadline != nil {
 			sel.AddFuture(r.deadline, func(workflow.Future) {})
 		}
@@ -634,6 +643,7 @@ func (r *runner) skip(id string) {
 
 // finish writes the run's terminal status and returns the workflow outcome.
 func (r *runner) finish(status, msg string) (RunResult, error) {
+	r.checkLate()
 	r.local(r.bg, ActivityRunFinished, RunUpdate{
 		NamespaceID: r.in.NamespaceID, RunID: r.in.RunID, Status: status, Error: msg,
 		At: workflow.Now(r.bg),
