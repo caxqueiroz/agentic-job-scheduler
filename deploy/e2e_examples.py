@@ -1101,14 +1101,6 @@ def late_cells(c: Checks, api: API, cli: CLI, mcp: MCP, python: str, spec_dir: P
         f"lateBy stays the same once the run ended ({done.get('lateBy')}, {again.get('lateBy')})",
     )
 
-    on_time = api.wait(api.start("catalogue", {"delay_seconds": 0}))
-    run = api.c.call("ajs.v1.RunService/GetRun", {"runId": on_time.view.run_id})["run"]
-    c.expect(
-        cell,
-        on_time.view.status == "succeeded" and not run.get("lateAt"),
-        f"a run that ends in time succeeds with no lateAt ({run})",
-    )
-
     # Back to the example's own spec: the last version has late_after 2h.
     version = api.deploy("catalogue", original)
     got = api.c.call(
@@ -1118,6 +1110,15 @@ def late_cells(c: Checks, api: API, cli: CLI, mcp: MCP, python: str, spec_dir: P
         cell,
         got["version"]["spec"].get("lateAfter") == "7200s",
         f"the last version has late_after 2h ({got['version']['spec'].get('lateAfter')})",
+    )
+
+    # On time: under the 2h version, so a slow stack cannot make it late.
+    on_time = api.wait(api.start("catalogue", {"delay_seconds": 0}))
+    run = api.c.call("ajs.v1.RunService/GetRun", {"runId": on_time.view.run_id})["run"]
+    c.expect(
+        cell,
+        on_time.view.status == "succeeded" and not run.get("lateAt"),
+        f"a run that ends in time succeeds with no lateAt ({run})",
     )
 
 
