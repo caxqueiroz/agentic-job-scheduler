@@ -56,6 +56,21 @@ func (s *Service) WithEventStore(store EventStore) *Service {
 	return &c
 }
 
+// ErrEventNotDelivered: the event is stored, but signalling at least one
+// waiting run failed for a reason other than the run being finished. Sending
+// the event again is safe: a wait takes the first event it gets.
+var ErrEventNotDelivered = errors.New("event not delivered to every waiting run")
+
+// EventNotDeliveredError is the error DeliverEvent returns with
+// ErrEventNotDelivered; Failed counts the runs that were not reached.
+type EventNotDeliveredError struct{ Failed int }
+
+func (e *EventNotDeliveredError) Error() string {
+	return fmt.Sprintf("%v: %d run(s)", ErrEventNotDelivered, e.Failed)
+}
+
+func (e *EventNotDeliveredError) Is(target error) bool { return target == ErrEventNotDelivered }
+
 // DeliveredEvent is the outcome of DeliverEvent.
 type DeliveredEvent struct {
 	ID         uuid.UUID
@@ -82,7 +97,9 @@ func (l *TemporalLauncher) SignalEvent(ctx context.Context, workflowID string, s
 // is signalled. A wait indexed after the insert is therefore either listed
 // here or finds the stored event itself; one indexed before is listed. A run
 // that finished, or whose signal fails, is left out of DeliveredTo; the
-// event is still stored. The body is never logged.
+// event is still stored. When a signal fails with an error other than
+// ErrNotFound, every other wait is still signalled and the DeliveredEvent is
+// returned with an *EventNotDeliveredError (ErrEventNotDelivered). The body is never logged.
 func (s *Service) DeliverEvent(ctx context.Context, nsID, jobID uuid.UUID, name string, body json.RawMessage, source string, tokenID *uuid.UUID) (DeliveredEvent, error) {
 	if len(body) == 0 {
 		body = json.RawMessage("null")
@@ -104,6 +121,7 @@ func (s *Service) DeliverEvent(ctx context.Context, nsID, jobID uuid.UUID, name 
 	out := DeliveredEvent{ID: ev.ID, ReceivedAt: ev.ReceivedAt, DeliveredTo: []uuid.UUID{}}
 	// A run with several waits for this name is signalled once: the workflow
 	// hands the event to every open wait of that name.
+	failed := 0
 	seen := map[uuid.UUID]bool{}
 	for _, w := range waits {
 		if seen[w.RunID] {
@@ -115,11 +133,15 @@ func (s *Service) DeliverEvent(ctx context.Context, nsID, jobID uuid.UUID, name 
 			out.DeliveredTo = append(out.DeliveredTo, w.RunID)
 		case errors.Is(err, ErrNotFound):
 		default:
+			failed++
 			s.logger.WarnContext(ctx, "event signal failed", "namespace_id", nsID.String(), "run_id", w.RunID.String(),
 				"event", name, "event_id", ev.ID.String(), "error", err)
 		}
 	}
 	s.logger.InfoContext(ctx, "event delivered", "namespace_id", nsID.String(), "job", jobID.String(),
-		"event", name, "event_id", ev.ID.String(), "delivered", len(out.DeliveredTo))
+		"event", name, "event_id", ev.ID.String(), "delivered", len(out.DeliveredTo), "failed", failed)
+	if failed > 0 {
+		return out, &EventNotDeliveredError{Failed: failed}
+	}
 	return out, nil
 }

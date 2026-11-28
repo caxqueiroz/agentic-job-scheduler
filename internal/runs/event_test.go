@@ -121,9 +121,7 @@ func TestDeliverEventInterleaving(t *testing.T) {
 }
 
 func TestDeliverEventTwoRuns(t *testing.T) {
-	runA, runB, finished := uuid.New(), uuid.New(), uuid.New()
-	// The store's listing already leaves out the finished run (its status is
-	// terminal); the launcher would refuse it anyway.
+	runA, runB := uuid.New(), uuid.New()
 	store := &fakeEventStore{eventID: uuid.New(), waits: []db.ListOpenEventWaitsRow{wait(runA, "wf-a"), wait(runB, "wf-b")}}
 	l := &eventLauncher{live: map[string]bool{"wf-a": true, "wf-b": true}, signals: map[string]runs.EventSignal{}}
 	svc := newEventService(store, l)
@@ -135,7 +133,7 @@ func TestDeliverEventTwoRuns(t *testing.T) {
 	if want := []uuid.UUID{runA, runB}; !slices.Equal(got.DeliveredTo, want) {
 		t.Fatalf("delivered to %v, want %v", got.DeliveredTo, want)
 	}
-	if _, ok := l.signals["wf-"+finished.String()]; ok || len(l.signals) != 2 {
+	if len(l.signals) != 2 {
 		t.Fatalf("signals %v", l.signals)
 	}
 	if string(l.signals["wf-a"].Body) != "null" || string(store.inserted.Body) != "null" {
@@ -144,24 +142,46 @@ func TestDeliverEventTwoRuns(t *testing.T) {
 }
 
 func TestDeliverEventSkipsFinishedRun(t *testing.T) {
-	runA, gone, broken := uuid.New(), uuid.New(), uuid.New()
-	store := &fakeEventStore{eventID: uuid.New(), waits: []db.ListOpenEventWaitsRow{
-		wait(gone, "wf-gone"), wait(broken, "wf-broken"), wait(runA, "wf-a"),
-	}}
-	l := &eventLauncher{
-		live:    map[string]bool{"wf-a": true},
-		signals: map[string]runs.EventSignal{},
-		err:     map[string]error{"wf-broken": errors.New("temporal unavailable")},
-	}
+	runA, gone := uuid.New(), uuid.New()
+	store := &fakeEventStore{eventID: uuid.New(), waits: []db.ListOpenEventWaitsRow{wait(gone, "wf-gone"), wait(runA, "wf-a")}}
+	l := &eventLauncher{live: map[string]bool{"wf-a": true}, signals: map[string]runs.EventSignal{}}
 	svc := newEventService(store, l)
 
 	got, err := svc.DeliverEvent(context.Background(), uuid.New(), uuid.New(), "month_end_close", json.RawMessage(`1`), "webhook", nil)
 	if err != nil {
 		t.Fatalf("DeliverEvent: %v", err)
 	}
-	// ErrNotFound and any other error skip the run without failing the call.
 	if want := []uuid.UUID{runA}; !slices.Equal(got.DeliveredTo, want) {
 		t.Fatalf("delivered to %v, want %v", got.DeliveredTo, want)
+	}
+}
+
+func TestDeliverEventSignalFailure(t *testing.T) {
+	runA, broken, runC := uuid.New(), uuid.New(), uuid.New()
+	store := &fakeEventStore{eventID: uuid.New(), waits: []db.ListOpenEventWaitsRow{
+		wait(runA, "wf-a"), wait(broken, "wf-broken"), wait(runC, "wf-c"),
+	}}
+	l := &eventLauncher{
+		live:    map[string]bool{"wf-a": true, "wf-c": true},
+		signals: map[string]runs.EventSignal{},
+		err:     map[string]error{"wf-broken": errors.New("temporal unavailable")},
+	}
+	svc := newEventService(store, l)
+
+	got, err := svc.DeliverEvent(context.Background(), uuid.New(), uuid.New(), "month_end_close", json.RawMessage(`1`), "api", nil)
+	if !errors.Is(err, runs.ErrEventNotDelivered) {
+		t.Fatalf("err = %v, want ErrEventNotDelivered", err)
+	}
+	var nd *runs.EventNotDeliveredError
+	if !errors.As(err, &nd) || nd.Failed != 1 {
+		t.Fatalf("err = %#v", err)
+	}
+	// Every other wait is still signalled, and the event is reported.
+	if want := []uuid.UUID{runA, runC}; !slices.Equal(got.DeliveredTo, want) {
+		t.Fatalf("delivered to %v, want %v", got.DeliveredTo, want)
+	}
+	if got.ID != store.eventID {
+		t.Fatalf("event %+v", got)
 	}
 }
 

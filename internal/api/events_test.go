@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -132,6 +133,26 @@ func TestSendEventErrors(t *testing.T) {
 	var n int
 	if err := h.pool.QueryRow(context.Background(), "SELECT count(*) FROM job_events").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("events stored after errors: %d, %v", n, err)
+	}
+}
+
+func TestSendEventDeliveryFailure(t *testing.T) {
+	h := newHarness(t)
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	h.deploy(admin, "a")
+	run := h.start(admin, "a", map[string]any{"topic": "x"})
+	h.eventWaitRow(run.GetId(), "close", "e", "waiting")
+	h.launcher.eventErr = errors.New("temporal unavailable")
+
+	_, err := send(admin, "a", "e", nil)
+	wantCode(t, err, connect.CodeUnavailable)
+	var id string
+	if err := h.pool.QueryRow(context.Background(), "SELECT id::text FROM job_events").Scan(&id); err != nil {
+		t.Fatalf("the event was not stored: %v", err)
+	}
+	want := "event " + id + " was stored but could not be delivered to 1 waiting run(s); send it again"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }
 

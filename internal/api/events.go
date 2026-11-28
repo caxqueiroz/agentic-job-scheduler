@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -37,17 +38,30 @@ func (s *RunServer) SendEvent(ctx context.Context, req *connect.Request[ajsv1.Se
 	}
 	tokenID := p.TokenID
 	got, err := s.runs.DeliverEvent(ctx, p.NamespaceID, j.ID, m.GetName(), body, "api", &tokenID)
-	switch {
-	case errors.Is(err, runs.ErrEventTooLarge):
-		return nil, invalidArgument("event body is larger than 64 KiB")
-	case err != nil:
-		return nil, s.internalError(ctx, "deliver event failed", err)
+	if err != nil {
+		return nil, s.eventDeliveryError(ctx, got, err)
 	}
 	delivered := make([]string, 0, len(got.DeliveredTo))
 	for _, id := range got.DeliveredTo {
 		delivered = append(delivered, id.String())
 	}
 	return connect.NewResponse(&ajsv1.SendEventResponse{EventId: got.ID.String(), DeliveredTo: delivered}), nil
+}
+
+// eventDeliveryError maps an error of Service.DeliverEvent to an API error.
+// An event that was stored but not delivered to every waiting run is
+// unavailable: the caller should send it again.
+func (s *handlers) eventDeliveryError(ctx context.Context, got runs.DeliveredEvent, err error) error {
+	var nd *runs.EventNotDeliveredError
+	switch {
+	case errors.Is(err, runs.ErrEventTooLarge):
+		return invalidArgument("event body is larger than 64 KiB")
+	case errors.As(err, &nd):
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf(
+			"event %s was stored but could not be delivered to %d waiting run(s); send it again", got.ID, nd.Failed))
+	default:
+		return s.internalError(ctx, "deliver event failed", err)
+	}
 }
 
 // runEventWaits reads a run's event wait steps.
