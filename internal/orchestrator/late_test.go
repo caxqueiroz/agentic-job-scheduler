@@ -44,17 +44,24 @@ func (h *harness) takes(id string, d time.Duration, err error) {
 		})
 }
 
+// slowIndex makes the index write of task id's attempt with the given status
+// take d of workflow time. Every other attempt write goes to the store as
+// usual.
+func (h *harness) slowIndex(id, status string, d time.Duration) {
+	a := &Activities{Index: h.store}
+	h.env.OnActivity(ActivityTaskAttempt, mock.Anything, mock.MatchedBy(func(u TaskAttemptUpdate) bool {
+		return u.TaskID == id && u.Status == status
+	})).After(d).Return(a.IndexTaskAttempt)
+	h.env.OnActivity(ActivityTaskAttempt, mock.Anything, mock.Anything).Return(a.IndexTaskAttempt)
+}
+
 // slowCancelIndex makes the index write of task id's cancelled attempt take
 // d of workflow time. Temporal's test environment resolves a cancelled
 // activity at once, so this is how a task that is slow to acknowledge its
 // cancel keeps shutdown draining. Every other attempt write goes to the
 // store as usual.
 func (h *harness) slowCancelIndex(id string, d time.Duration) {
-	a := &Activities{Index: h.store}
-	h.env.OnActivity(ActivityTaskAttempt, mock.Anything, mock.MatchedBy(func(u TaskAttemptUpdate) bool {
-		return u.TaskID == id && u.Status == taskCancelled
-	})).After(d).Return(a.IndexTaskAttempt)
-	h.env.OnActivity(ActivityTaskAttempt, mock.Anything, mock.Anything).Return(a.IndexTaskAttempt)
+	h.slowIndex(id, taskCancelled, d)
 }
 
 // scheduledAt sets the TemporalScheduledStartTime search attribute.
@@ -107,7 +114,9 @@ func TestRunOnTimeIsNotLate(t *testing.T) {
 
 // The task ends at the due time: the timer and the result land together,
 // and the run is flagged before its final write whichever is handled first.
-func TestLateFlagBeforeFinishWhenTimerNotHandled(t *testing.T) {
+// The selector handles the timer, so this does not reach the check in finish
+// (see TestSucceededRunPastDueWithTimerUnhandledIsLate).
+func TestLateFlagWhenTimerAndResultLandTogether(t *testing.T) {
 	h := newLateHarness(t, lateJob(time.Minute, pyTask("a")))
 	h.takes("a", time.Minute, nil)
 	if _, err := h.run(); err != nil {
@@ -115,6 +124,24 @@ func TestLateFlagBeforeFinishWhenTimerNotHandled(t *testing.T) {
 	}
 	wantLate(t, h, lateStart.Add(time.Minute))
 	wantBefore(t, h, "run late", "run succeeded")
+}
+
+// An optional task fails before the due time and the write that skips its
+// dependent takes the main loop past it, so the timer is never handled and the
+// run succeeds. Only the check before the final write can flag it.
+func TestSucceededRunPastDueWithTimerUnhandledIsLate(t *testing.T) {
+	sp := lateJob(time.Minute, pyTask("a", optional, retry(1, 0)), pyTask("b"), pyTask("other"))
+	sp.Edges = []*ajsv1.Edge{edge("a", "b")}
+	h := newLateHarness(t, sp)
+	h.takes("a", 30*time.Second, temporal.NewNonRetryableApplicationError("boom", "ValueError", nil))
+	h.takes("other", 5*time.Second, nil)
+	h.slowIndex("b", taskSkipped, 40*time.Second) // main loop busy until 70s
+	if _, err := h.run(); err != nil {
+		t.Fatal(err)
+	}
+	wantLate(t, h, lateStart.Add(time.Minute))
+	wantBefore(t, h, "run late", "run succeeded")
+	wantFinal(t, h, runs.StatusSucceeded, "")
 }
 
 func TestScheduledRunMeasuredFromScheduledTime(t *testing.T) {
