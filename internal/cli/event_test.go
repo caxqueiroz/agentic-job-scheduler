@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -81,5 +84,32 @@ func TestEventSendAndStatusAgainstAPI(t *testing.T) {
 	mustCode(t, "bad name", code, 1, stdout, stderr)
 	if !strings.Contains(stderr, "ajs event send:") {
 		t.Fatalf("stderr = %q", stderr)
+	}
+}
+
+func TestParseEventBodyMeasuresCompactJSON(t *testing.T) {
+	// Pretty-printed: well over 64 KiB raw, about 40 KiB compact.
+	var pretty strings.Builder
+	pretty.WriteString("{\n")
+	for i := 0; i < 2000; i++ {
+		if i > 0 {
+			pretty.WriteString(",\n")
+		}
+		pretty.WriteString(fmt.Sprintf("          \"k%04d\":          \"synthetic-value\"", i))
+	}
+	pretty.WriteString("\n}\n")
+	if pretty.Len() <= maxEventBodyBytes {
+		t.Fatalf("test body is only %d bytes", pretty.Len())
+	}
+	path := filepath.Join(t.TempDir(), "body.json")
+	if err := os.WriteFile(path, []byte(pretty.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parseEventBody("", false, path, true); err != nil {
+		t.Fatalf("pretty body whose compact form fits was refused: %v", err)
+	}
+	big := `"` + strings.Repeat("x", maxEventBodyBytes) + `"`
+	if _, err := parseEventBody(big, true, "", false); err == nil || !strings.Contains(err.Error(), "64 KiB") {
+		t.Fatalf("oversized compact body: err = %v", err)
 	}
 }

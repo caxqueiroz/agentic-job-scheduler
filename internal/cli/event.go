@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -118,15 +120,15 @@ func parseEventBody(body string, bodySet bool, file string, fileSet bool) (*stru
 			return nil, usageErr("--body-file: %v", err)
 		}
 		defer func() { _ = f.Close() }()
-		data, err = io.ReadAll(io.LimitReader(f, maxEventBodyBytes+1))
+		data, err = io.ReadAll(io.LimitReader(f, maxEventFileBytes+1))
 		if err != nil {
 			return nil, usageErr("--body-file: %v", err)
 		}
 	default:
 		return nil, nil
 	}
-	if len(data) > maxEventBodyBytes {
-		return nil, usageErr("the event body is larger than 64 KiB")
+	if len(data) > maxEventFileBytes {
+		return nil, usageErr("the event body file is larger than 1 MiB")
 	}
 	var v structpb.Value
 	if err := protojson.Unmarshal(data, &v); err != nil {
@@ -136,11 +138,24 @@ func parseEventBody(body string, bodySet bool, file string, fileSet bool) (*stru
 		}
 		return nil, usageErr("%s is not valid JSON", flagName)
 	}
+	var compact bytes.Buffer
+	enc := json.NewEncoder(&compact)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v.AsInterface()); err != nil {
+		return nil, usageErr("the event body cannot be encoded: %v", err)
+	}
+	if compact.Len()-1 > maxEventBodyBytes { // minus the newline Encode adds
+		return nil, usageErr("the event body is larger than 64 KiB")
+	}
 	return &v, nil
 }
 
 // maxEventBodyBytes is the API's limit on an event body (compact JSON).
 const maxEventBodyBytes = 64 * 1024
+
+// maxEventFileBytes bounds what --body-file reads, before the compact size
+// is measured.
+const maxEventFileBytes = 1 << 20
 
 func writeEventSend(w io.Writer, v eventSendView) {
 	_, _ = fmt.Fprintf(w, "Event:      %s\n", v.EventID)

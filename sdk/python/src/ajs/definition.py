@@ -568,7 +568,7 @@ def wait_for_event(
     """Declare a step that waits for a named event.
 
     The run waits until an event called ``name`` is sent to the API
-    (``EventService.SendEvent`` or the job's event webhook), up to ``timeout``;
+    (``RunService.SendEvent`` or the job's event webhook), up to ``timeout``;
     without one the task fails with ``EventNotReceived``. An event stored up
     to ``accept_since`` before the step starts also counts (at most 20 days).
     The task's outputs are ``event_id`` (string), ``received_at`` (string) and
