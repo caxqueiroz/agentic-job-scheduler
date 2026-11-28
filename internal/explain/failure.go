@@ -78,7 +78,11 @@ func Failure(in FailureInput) *ajsv1.FailureExplanation {
 	default:
 		out.Classification = Classify("failed", "", run.GetError())
 	}
-	out.SuggestedSteps = SuggestedSteps(out.Classification)
+	errText := run.GetError()
+	if out.FailedTask != nil {
+		errText = out.FailedTask.GetError()
+	}
+	out.SuggestedSteps = SuggestedStepsFor(out.Classification, errText)
 	if ft := out.FailedTask; ft != nil {
 		out.Path = pathTo(ft.GetTaskId(), in.Upstream, last)
 	}
@@ -94,7 +98,7 @@ func failedTask(row string, attempts []*ajsv1.TaskRun, in FailureInput) *ajsv1.F
 		Error: RedactText(lastAttempt.GetError()), ErrorType: lastAttempt.GetErrorType(),
 		Classification: Classify("failed", lastAttempt.GetErrorType(), lastAttempt.GetError()),
 	}
-	ft.SuggestedSteps = SuggestedSteps(ft.GetClassification())
+	ft.SuggestedSteps = SuggestedStepsFor(ft.GetClassification(), lastAttempt.GetError())
 	for _, a := range attempts {
 		h, _ := proto.Clone(a).(*ajsv1.TaskRun)
 		h.Error = RedactText(h.GetError())

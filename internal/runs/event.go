@@ -39,7 +39,8 @@ type EventSignal struct {
 // MaxEventBodyBytes bounds an event body, as compact JSON.
 const MaxEventBodyBytes = 64 * 1024
 
-// ErrEventTooLarge: the event body is larger than MaxEventBodyBytes.
+// ErrEventTooLarge is returned when the event body is larger than
+// MaxEventBodyBytes.
 var ErrEventTooLarge = errors.New("event body is larger than 64 KiB")
 
 // EventStore is the part of the database DeliverEvent uses.
@@ -56,7 +57,7 @@ func (s *Service) WithEventStore(store EventStore) *Service {
 	return &c
 }
 
-// ErrEventNotDelivered: the event is stored, but signalling at least one
+// ErrEventNotDelivered means the event is stored, but signalling at least one
 // waiting run failed for a reason other than the run being finished. Sending
 // the event again is safe: a wait takes the first event it gets.
 var ErrEventNotDelivered = errors.New("event not delivered to every waiting run")
@@ -69,6 +70,7 @@ func (e *EventNotDeliveredError) Error() string {
 	return fmt.Sprintf("%v: %d run(s)", ErrEventNotDelivered, e.Failed)
 }
 
+// Is makes errors.Is match ErrEventNotDelivered.
 func (e *EventNotDeliveredError) Is(target error) bool { return target == ErrEventNotDelivered }
 
 // DeliveredEvent is the outcome of DeliverEvent.

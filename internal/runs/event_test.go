@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -67,7 +66,7 @@ func (l *eventLauncher) SignalEvent(_ context.Context, wf string, sig runs.Event
 }
 
 func newEventService(store *fakeEventStore, l *eventLauncher) *runs.Service {
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logger := slog.New(slog.DiscardHandler)
 	return runs.NewService(nil, l, logger, runs.Config{}).WithEventStore(store)
 }
 
