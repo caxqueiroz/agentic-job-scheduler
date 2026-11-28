@@ -155,6 +155,29 @@ func approvalToProto(a db.Approval) *ajsv1.Approval {
 	return out
 }
 
+var eventWaitStatusToProto = map[string]ajsv1.EventWaitStatus{
+	runs.EventWaiting:   ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING,
+	runs.EventReceived:  ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_RECEIVED,
+	runs.EventTimedOut:  ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_TIMED_OUT,
+	runs.EventCancelled: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_CANCELLED,
+}
+
+func eventWaitToProto(w db.ListRunEventWaitsRow) *ajsv1.EventWait {
+	out := &ajsv1.EventWait{
+		TaskId:     w.TaskID,
+		Name:       w.Name,
+		Status:     eventWaitStatusToProto[w.Status],
+		Since:      ts(w.Since),
+		StartedAt:  ts(w.StartedAt),
+		Deadline:   ts(w.Deadline),
+		ReceivedAt: optTS(w.ReceivedAt),
+	}
+	if w.EventID != nil {
+		out.EventId = w.EventID.String()
+	}
+	return out
+}
+
 // runRow is the shape shared by GetRunRow and ListRunsRow.
 type runRow struct {
 	db.Run

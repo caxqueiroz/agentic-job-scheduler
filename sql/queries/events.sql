@@ -41,3 +41,12 @@ ORDER BY w.started_at, w.run_id, w.task_id;
 SELECT * FROM event_waits
 WHERE namespace_id = @namespace_id AND run_id = @run_id
 ORDER BY started_at, task_id;
+
+-- name: ListRunEventWaits :many
+-- A run's waits with the receipt time of the event that ended each one.
+SELECT w.task_id, w.name, w.status, w.since, w.started_at, w.deadline, w.event_id,
+       e.received_at AS received_at
+FROM event_waits w
+LEFT JOIN job_events e ON e.namespace_id = w.namespace_id AND e.id = w.event_id
+WHERE w.namespace_id = @namespace_id AND w.run_id = @run_id
+ORDER BY w.started_at, w.task_id;

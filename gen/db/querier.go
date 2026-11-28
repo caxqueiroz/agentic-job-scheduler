@@ -108,6 +108,8 @@ type Querier interface {
 	// whose outcome was unknown landed after the delete, and marks each one
 	// checked, so the next pass moves on to the others.
 	ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error)
+	// A run's waits with the receipt time of the event that ended each one.
+	ListRunEventWaits(ctx context.Context, arg ListRunEventWaitsParams) ([]ListRunEventWaitsRow, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
 	// Log lines of a run in (task, item, attempt, seq) order, optionally for
 	// one task, fan-out item or attempt.

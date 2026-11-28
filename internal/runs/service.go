@@ -90,6 +90,7 @@ func (c Config) withDefaults() Config {
 // status written by the orchestrator.
 type Service struct {
 	q        db.Querier
+	events   EventStore
 	launcher Launcher
 	logger   *slog.Logger
 	cfg      Config
@@ -105,7 +106,7 @@ func NewService(q db.Querier, l Launcher, logger *slog.Logger, cfg Config) *Serv
 		metric.WithDescription("Workflow start attempts by outcome (accepted, rejected, ambiguous)."))
 	reconcile, _ := meter.Int64Counter("ajs.run.reconcile.actions",
 		metric.WithDescription("Reconciler actions by kind."))
-	return &Service{q: q, launcher: l, logger: logger, cfg: cfg.withDefaults(), starts: starts, reconcile: reconcile}
+	return &Service{q: q, events: q, launcher: l, logger: logger, cfg: cfg.withDefaults(), starts: starts, reconcile: reconcile}
 }
 
 // Launch starts the workflow of a pending run and records the outcome. It

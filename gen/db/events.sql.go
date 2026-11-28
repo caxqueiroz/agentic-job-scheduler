@@ -172,6 +172,61 @@ func (q *Queries) ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaits
 	return items, nil
 }
 
+const listRunEventWaits = `-- name: ListRunEventWaits :many
+SELECT w.task_id, w.name, w.status, w.since, w.started_at, w.deadline, w.event_id,
+       e.received_at AS received_at
+FROM event_waits w
+LEFT JOIN job_events e ON e.namespace_id = w.namespace_id AND e.id = w.event_id
+WHERE w.namespace_id = $1 AND w.run_id = $2
+ORDER BY w.started_at, w.task_id
+`
+
+type ListRunEventWaitsParams struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+}
+
+type ListRunEventWaitsRow struct {
+	TaskID     string
+	Name       string
+	Status     string
+	Since      time.Time
+	StartedAt  time.Time
+	Deadline   time.Time
+	EventID    *uuid.UUID
+	ReceivedAt pgtype.Timestamptz
+}
+
+// A run's waits with the receipt time of the event that ended each one.
+func (q *Queries) ListRunEventWaits(ctx context.Context, arg ListRunEventWaitsParams) ([]ListRunEventWaitsRow, error) {
+	rows, err := q.db.Query(ctx, listRunEventWaits, arg.NamespaceID, arg.RunID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunEventWaitsRow{}
+	for rows.Next() {
+		var i ListRunEventWaitsRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.Name,
+			&i.Status,
+			&i.Since,
+			&i.StartedAt,
+			&i.Deadline,
+			&i.EventID,
+			&i.ReceivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertEventWait = `-- name: UpsertEventWait :exec
 INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, started_at, deadline, status, event_id, ended_at)
 SELECT r.namespace_id, r.id, $1, r.job_id, $2, $3, $4, $5, $6,

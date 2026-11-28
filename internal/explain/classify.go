@@ -26,6 +26,8 @@ var classByType = map[string]ajsv1.FailureClass{
 	"InvalidOutput":      ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
 	"OutputTooLarge":     ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
 	"InvalidTaskResult":  ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
+
+	"EventNotReceived": ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED,
 }
 
 // runTimeoutPrefix starts the run error of a run that hit its run timeout
@@ -94,6 +96,10 @@ var suggestions = map[ajsv1.FailureClass][]string{
 	ajsv1.FailureClass_FAILURE_CLASS_CANCELLED: {
 		"The run was cancelled: nothing failed by itself.",
 		"Retry the run, or retry from the task that was running, if the cancel was a mistake.",
+	},
+	ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED: {
+		"Check that the outside system sent event <name> (an event webhook call or ajs event send).",
+		"Once the event has been sent, retry the run from the waiting task (RetryRun with from_task_id); an event within accept_since of the retried step's start counts.",
 	},
 	ajsv1.FailureClass_FAILURE_CLASS_UNSPECIFIED: {
 		"No error was recorded: check the run's tasks and the orchestrator's logs.",

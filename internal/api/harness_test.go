@@ -40,6 +40,7 @@ type fakeLauncher struct {
 	cancels   []string
 	startErr  error
 	signals   []runs.ApprovalSignal
+	events    []sentEvent
 	signalErr error
 	// snapshots answer ReuseSnapshot by workflow ID; snapErr fails it.
 	snapshots map[string]runs.ReuseSnapshot
@@ -77,6 +78,25 @@ func (f *fakeLauncher) Signal(_ context.Context, _ string, sig runs.ApprovalSign
 	}
 	f.signals = append(f.signals, sig)
 	return nil
+}
+
+// sentEvent is an event signal the fake received.
+type sentEvent struct {
+	WorkflowID string
+	Signal     runs.EventSignal
+}
+
+func (f *fakeLauncher) SignalEvent(_ context.Context, workflowID string, sig runs.EventSignal) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, sentEvent{WorkflowID: workflowID, Signal: sig})
+	return nil
+}
+
+func (f *fakeLauncher) sentEvents() []sentEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]sentEvent(nil), f.events...)
 }
 
 func (f *fakeLauncher) sent() []runs.ApprovalSignal {

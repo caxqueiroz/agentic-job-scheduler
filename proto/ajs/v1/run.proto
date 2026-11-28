@@ -40,6 +40,52 @@ service RunService {
   // Temporal history, and runs that task and everything after it again.
   // Requires scope run.
   rpc RetryRun(RetryRunRequest) returns (RetryRunResponse) {}
+  // SendEvent stores an event for a job and delivers it to the runs of that
+  // job that are waiting for an event of this name. A run that is not yet
+  // waiting still finds the stored event when its wait opens within the
+  // task's accept_since. Requires scope run.
+  rpc SendEvent(SendEventRequest) returns (SendEventResponse) {}
+}
+
+// EventWaitStatus is the state of an event wait step.
+enum EventWaitStatus {
+  EVENT_WAIT_STATUS_UNSPECIFIED = 0;
+  EVENT_WAIT_STATUS_WAITING = 1;
+  EVENT_WAIT_STATUS_RECEIVED = 2;
+  // The event did not arrive before the deadline.
+  EVENT_WAIT_STATUS_TIMED_OUT = 3;
+  // The run was cancelled or timed out while waiting.
+  EVENT_WAIT_STATUS_CANCELLED = 4;
+}
+
+// EventWait is the wait step of an event task.
+message EventWait {
+  string task_id = 1;
+  // The event name the task waits for.
+  string name = 2;
+  EventWaitStatus status = 3;
+  // Events received at or after this time count for the wait.
+  google.protobuf.Timestamp since = 4;
+  google.protobuf.Timestamp started_at = 5;
+  google.protobuf.Timestamp deadline = 6;
+  // When the event that ended the wait was received. Unset unless received.
+  google.protobuf.Timestamp received_at = 7;
+  // The event that ended the wait. Empty unless received.
+  string event_id = 8;
+}
+
+message SendEventRequest {
+  string job_name = 1;
+  // Matches ^[a-z][a-z0-9_]{0,62}$.
+  string name = 2;
+  // Any JSON value of at most 64 KiB as compact JSON. Unset is null.
+  google.protobuf.Value body = 3;
+}
+
+message SendEventResponse {
+  string event_id = 1;
+  // The runs the event was signalled to.
+  repeated string delivered_to = 2;
 }
 
 // ApprovalStatus is the state of an approval step.
@@ -241,6 +287,8 @@ message GetRunResponse {
   Usage usage = 3;
   // The run's approval steps, in the order they were requested.
   repeated Approval approvals = 4;
+  // The run's event waits, in the order they started.
+  repeated EventWait event_waits = 5;
 }
 
 message CancelRunRequest {
@@ -320,6 +368,8 @@ enum FailureClass {
   FAILURE_CLASS_CODE_EXCEPTION = 6;
   // The task or the run was cancelled.
   FAILURE_CLASS_CANCELLED = 7;
+  // An event task's timeout passed before its event arrived.
+  FAILURE_CLASS_EVENT_NOT_RECEIVED = 8;
 }
 
 // LlmSummaryStatus says whether an explanation has a language model summary.

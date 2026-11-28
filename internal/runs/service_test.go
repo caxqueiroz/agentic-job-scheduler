@@ -84,6 +84,8 @@ func (f *fakeLauncher) Cancel(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeLauncher) SignalEvent(context.Context, string, runs.EventSignal) error { return nil }
+
 func (f *fakeLauncher) Signal(_ context.Context, id string, _ runs.ApprovalSignal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

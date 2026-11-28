@@ -70,6 +70,8 @@ func (f *fakeLauncher) Signal(_ context.Context, id string, sig runs.ApprovalSig
 	return nil
 }
 
+func (f *fakeLauncher) SignalEvent(context.Context, string, runs.EventSignal) error { return nil }
+
 // sent returns the approval signals sent so far.
 func (f *fakeLauncher) sent() []runs.ApprovalSignal {
 	f.mu.Lock()

@@ -52,6 +52,8 @@ const (
 	RunServiceExplainFailureProcedure = "/ajs.v1.RunService/ExplainFailure"
 	// RunServiceRetryRunProcedure is the fully-qualified name of the RunService's RetryRun RPC.
 	RunServiceRetryRunProcedure = "/ajs.v1.RunService/RetryRun"
+	// RunServiceSendEventProcedure is the fully-qualified name of the RunService's SendEvent RPC.
+	RunServiceSendEventProcedure = "/ajs.v1.RunService/SendEvent"
 )
 
 // RunServiceClient is a client for the ajs.v1.RunService service.
@@ -86,6 +88,11 @@ type RunServiceClient interface {
 	// Temporal history, and runs that task and everything after it again.
 	// Requires scope run.
 	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
+	// SendEvent stores an event for a job and delivers it to the runs of that
+	// job that are waiting for an event of this name. A run that is not yet
+	// waiting still finds the stored event when its wait opens within the
+	// task's accept_since. Requires scope run.
+	SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error)
 }
 
 // NewRunServiceClient constructs a client for the ajs.v1.RunService service. By default, it uses
@@ -153,6 +160,12 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(runServiceMethods.ByName("RetryRun")),
 			connect.WithClientOptions(opts...),
 		),
+		sendEvent: connect.NewClient[v1.SendEventRequest, v1.SendEventResponse](
+			httpClient,
+			baseURL+RunServiceSendEventProcedure,
+			connect.WithSchema(runServiceMethods.ByName("SendEvent")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -167,6 +180,7 @@ type runServiceClient struct {
 	reject         *connect.Client[v1.RejectRequest, v1.RejectResponse]
 	explainFailure *connect.Client[v1.ExplainFailureRequest, v1.ExplainFailureResponse]
 	retryRun       *connect.Client[v1.RetryRunRequest, v1.RetryRunResponse]
+	sendEvent      *connect.Client[v1.SendEventRequest, v1.SendEventResponse]
 }
 
 // StartRun calls ajs.v1.RunService.StartRun.
@@ -214,6 +228,11 @@ func (c *runServiceClient) RetryRun(ctx context.Context, req *connect.Request[v1
 	return c.retryRun.CallUnary(ctx, req)
 }
 
+// SendEvent calls ajs.v1.RunService.SendEvent.
+func (c *runServiceClient) SendEvent(ctx context.Context, req *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error) {
+	return c.sendEvent.CallUnary(ctx, req)
+}
+
 // RunServiceHandler is an implementation of the ajs.v1.RunService service.
 type RunServiceHandler interface {
 	// StartRun starts a run of a job version with inputs validated against the
@@ -246,6 +265,11 @@ type RunServiceHandler interface {
 	// Temporal history, and runs that task and everything after it again.
 	// Requires scope run.
 	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
+	// SendEvent stores an event for a job and delivers it to the runs of that
+	// job that are waiting for an event of this name. A run that is not yet
+	// waiting still finds the stored event when its wait opens within the
+	// task's accept_since. Requires scope run.
+	SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error)
 }
 
 // NewRunServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -309,6 +333,12 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(runServiceMethods.ByName("RetryRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runServiceSendEventHandler := connect.NewUnaryHandler(
+		RunServiceSendEventProcedure,
+		svc.SendEvent,
+		connect.WithSchema(runServiceMethods.ByName("SendEvent")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunServiceStartRunProcedure:
@@ -329,6 +359,8 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 			runServiceExplainFailureHandler.ServeHTTP(w, r)
 		case RunServiceRetryRunProcedure:
 			runServiceRetryRunHandler.ServeHTTP(w, r)
+		case RunServiceSendEventProcedure:
+			runServiceSendEventHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -372,4 +404,8 @@ func (UnimplementedRunServiceHandler) ExplainFailure(context.Context, *connect.R
 
 func (UnimplementedRunServiceHandler) RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.RetryRun is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.SendEvent is not implemented"))
 }

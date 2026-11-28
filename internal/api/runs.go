@@ -166,7 +166,11 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	if err != nil {
 		return nil, err
 	}
-	resp := &ajsv1.GetRunResponse{Run: out, TaskRuns: []*ajsv1.TaskRun{}, Usage: usage, Approvals: approvals}
+	waits, err := s.runEventWaits(ctx, p.NamespaceID, id)
+	if err != nil {
+		return nil, err
+	}
+	resp := &ajsv1.GetRunResponse{Run: out, TaskRuns: []*ajsv1.TaskRun{}, Usage: usage, Approvals: approvals, EventWaits: waits}
 	for _, t := range tasks {
 		tr, err := taskRunToProto(t)
 		if err != nil {

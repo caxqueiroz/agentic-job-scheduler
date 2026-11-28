@@ -68,6 +68,9 @@ func (f *fakeLauncher) Signal(ctx context.Context, workflowID string, sig runs.A
 	return h(ctx, workflowID, sig)
 }
 
+// SignalEvent accepts every event.
+func (f *fakeLauncher) SignalEvent(context.Context, string, runs.EventSignal) error { return nil }
+
 // setOnSignal replaces the approval signal handler.
 func (f *fakeLauncher) setOnSignal(h func(context.Context, string, runs.ApprovalSignal) error) {
 	f.mu.Lock()

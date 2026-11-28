@@ -67,6 +67,9 @@ type Launcher interface {
 	Describe(ctx context.Context, workflowID string) (WorkflowInfo, error)
 	Cancel(ctx context.Context, workflowID string) error
 	Signal(ctx context.Context, workflowID string, sig ApprovalSignal) error
+	// SignalEvent delivers an external event to the workflow. NotFound is
+	// ErrNotFound.
+	SignalEvent(ctx context.Context, workflowID string, sig EventSignal) error
 }
 
 // TemporalLauncher implements Launcher with the Temporal Go SDK.
