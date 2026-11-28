@@ -1,12 +1,12 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -279,7 +279,7 @@ func (s *WebhookIngestServer) DeliverEvent(ctx context.Context, req *connect.Req
 	if !ok {
 		return nil, connect.NewError(connect.CodeInternal, errors.New("no webhook caller"))
 	}
-	body, err := json.Marshal(req.Msg.AsInterface())
+	body, err := marshalEventBody(req.Msg)
 	if err != nil {
 		return nil, invalidArgument("event body is not valid JSON")
 	}
@@ -368,9 +368,24 @@ func eventWebhookAlias(ingest http.Handler) http.Handler {
 		r2.Header.Set(HeaderWebhookID, r.PathValue("webhook_id"))
 		r2.URL.Path = ajsv1connect.WebhookIngestServiceDeliverEventProcedure
 		r2.URL.RawPath = ""
-		if r.ContentLength == 0 {
+		empty := r.ContentLength == 0
+		if !empty && r.ContentLength < 0 && r.Body != nil {
+			// A chunked body: read one byte to see whether it is empty.
+			var first [1]byte
+			n, err := io.ReadFull(r.Body, first[:])
+			if n == 0 && err != nil {
+				empty = errors.Is(err, io.EOF)
+			} else {
+				r2.Body = struct {
+					io.Reader
+					io.Closer
+				}{io.MultiReader(bytes.NewReader(first[:n]), r.Body), r.Body}
+			}
+		}
+		if empty {
 			r2.Body = io.NopCloser(strings.NewReader("null"))
 			r2.ContentLength = int64(len("null"))
+			r2.Header.Set("Content-Type", "application/json")
 		}
 		ingest.ServeHTTP(w, r2)
 	})

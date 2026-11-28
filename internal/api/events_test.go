@@ -233,3 +233,13 @@ func TestGetRunEventWaits(t *testing.T) {
 		t.Fatalf("received wait %v", w)
 	}
 }
+
+func TestSendEventBodyIsNotHTMLEscaped(t *testing.T) {
+	h := newHarness(t)
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	h.deploy(admin, "a")
+	body, _ := structpb.NewValue(strings.Repeat("<", 20000))
+	if _, err := send(admin, "a", "month_end_close", body); err != nil {
+		t.Fatalf("SendEvent with a compact body of 20 KB: %v", err)
+	}
+}

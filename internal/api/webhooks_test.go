@@ -340,6 +340,61 @@ func TestEventWebhookEmptyBody(t *testing.T) {
 	}
 }
 
+func TestEventWebhookEmptyBodyWithoutContentType(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "ping")
+	r := e.h.post(path, secret, "", nil)
+	if r.status != http.StatusOK || r.eventID == "" {
+		t.Fatalf("no content type: %+v", r)
+	}
+	if body, _ := e.storedBody(t, r.eventID); body != "null" {
+		t.Fatalf("stored body %q, want null", body)
+	}
+
+	// A chunked body that reads empty (ContentLength -1) is the same.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.h.srv.URL+path, io.NopCloser(strings.NewReader("")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(api.HeaderWebhookSecret, secret)
+	resp, err := e.h.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("chunked empty body: %d %s", resp.StatusCode, data)
+	}
+
+	// A chunked body with content is passed through unchanged.
+	req, err = http.NewRequestWithContext(context.Background(), http.MethodPost, e.h.srv.URL+path, io.NopCloser(strings.NewReader(`{"n":1}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(api.HeaderWebhookSecret, secret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = e.h.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("chunked body: %d %s", resp.StatusCode, data)
+	}
+}
+
+func TestEventWebhookBodyIsNotHTMLEscaped(t *testing.T) {
+	e := newWebhookEnv(t)
+	path, secret := e.createEventWebhook(t, "ping")
+	// 20000 '<' are 20 KB compact but 120 KB once escaped as \u003c.
+	r := e.h.post(path, secret, "application/json", []byte(`"`+strings.Repeat("<", 20000)+`"`))
+	if r.status != http.StatusOK || r.eventID == "" {
+		t.Fatalf("reply = %+v, want 200", r)
+	}
+}
+
 func TestEventWebhookBadSecretIsRefused(t *testing.T) {
 	e := newWebhookEnv(t)
 	h := e.h

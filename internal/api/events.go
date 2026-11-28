@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,6 +9,7 @@ import (
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
@@ -32,7 +34,7 @@ func (s *RunServer) SendEvent(ctx context.Context, req *connect.Request[ajsv1.Se
 	}
 	body := json.RawMessage("null")
 	if v := m.GetBody(); v != nil {
-		if body, err = json.Marshal(v.AsInterface()); err != nil {
+		if body, err = marshalEventBody(v); err != nil {
 			return nil, invalidArgument("event body is not valid JSON")
 		}
 	}
@@ -46,6 +48,19 @@ func (s *RunServer) SendEvent(ctx context.Context, req *connect.Request[ajsv1.Se
 		delivered = append(delivered, id.String())
 	}
 	return connect.NewResponse(&ajsv1.SendEventResponse{EventId: got.ID.String(), DeliveredTo: delivered}), nil
+}
+
+// marshalEventBody encodes an event body as compact JSON without HTML
+// escaping, so that "<", ">" and "&" count as one byte against the 64 KiB
+// limit.
+func marshalEventBody(v *structpb.Value) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v.AsInterface()); err != nil {
+		return nil, err
+	}
+	return json.RawMessage(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))), nil
 }
 
 // eventDeliveryError maps an error of Service.DeliverEvent to an API error.
