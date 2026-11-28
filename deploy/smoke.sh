@@ -131,7 +131,8 @@ e2e_examples() {
   local token="$1" spec_dir="$2" api="$3" repo mcp tool bin pair temporal status=0
   repo="$(cd "$here/.." && pwd)"
   for pair in research:research approval_pipeline:approval_pipeline \
-    scheduled:digest flaky:flaky_tool client_reports:client_reports; do
+    scheduled:digest flaky:flaky_tool client_reports:client_reports \
+    catalogue:catalogue; do
     "${compose[@]}" run --rm --no-deps -T python-worker spec "examples.${pair%%:*}" \
       --job "${pair##*:}" >"$spec_dir/${pair##*:}.json" || return 1
   done

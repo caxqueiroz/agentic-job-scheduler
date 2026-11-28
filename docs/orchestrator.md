@@ -134,6 +134,17 @@ is never overwritten. A started attempt also records its resolved inputs,
 redacted (secret-looking keys and token shapes) before the write; inputs
 over 64 KiB are not recorded.
 
+### Late runs
+
+When the spec has `late_after`, the workflow starts a timer for the run's
+due time: the scheduled time of a scheduled run (the search attribute
+`TemporalScheduledStartTime`), the workflow start time otherwise, plus
+`late_after`. When it fires with the run still going, or when the run is
+about to end after that time, the local activity `ajs.IndexRunLate` sets
+`runs.late_at` to the due time and counts the run once in `ajs_runs_late_total`.
+A failed write is logged and the run goes on. A run without `late_after`
+has no timer and no activity, so its history is unchanged.
+
 ## Retry from a task
 
 `RunJob` answers the `ajs.reuse_snapshot` query with its own state: each
@@ -211,6 +222,7 @@ metrics:
 | Metric | Kind | Labels | Counts |
 |--------|------|--------|--------|
 | `ajs_runs_finished_total` | counter | `status`, `trigger` | Runs that ended |
+| `ajs_runs_late_total` | counter | `trigger` | Runs that went past their job's late_after |
 | `ajs_run_duration_seconds` | histogram | `status`, `trigger` | Start to end of each run that ended (1 s to 7 days buckets) |
 | `ajs_task_attempts_total` | counter | `status`, `error_type` | Task attempts that ran and ended |
 | `ajs_llm_tokens_total` | counter | `direction` (`input`, `output`) | Tokens of those attempts |

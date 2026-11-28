@@ -29,7 +29,7 @@ not used in this version.
 |---------|--------------|-------|
 | `ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD]` | Builds the spec with the Python SDK (`CMD -m ajs.cli spec MODULE`) and uploads it with its code reference | admin |
 | `ajs run JOB [--version N] [--input FILE\|JSON\|-] [--wait] [--poll D] [--timeout D]` | Starts a run; `--wait` follows it until it ends | run (and read for `--wait`) |
-| `ajs runs [--job NAME] [--status S,...] [--limit N] [--page-token T]` | Lists runs, newest first | read |
+| `ajs runs [--job NAME] [--status S,...] [--late] [--limit N] [--page-token T]` | Lists runs, newest first; `--late` only those past their job's `late_after` | read |
 | `ajs status RUN` | Shows a run, every task attempt, and the run's token use and cost | read |
 | `ajs logs RUN [--task ID] [--item N] [--attempt N] [--follow]` | Prints task logs; `--follow` keeps going until the run ends | read |
 | `ajs cancel RUN` | Asks the scheduler to cancel a run | run |
@@ -103,6 +103,10 @@ attempt, failed ones included: `input_tokens`, `output_tokens`, `cost_pusd`
 (pico-USD, exact), `cost_usd` and `cost_complete` (false when a model had no
 price). The text output prints the total on a `Usage:` line and marks
 reused tasks.
+
+A run that went past its job's `late_after` shows `running (late by 40 min)`
+in `ajs runs` and a `Late by:  40 min` line in `ajs status`; with `--json`,
+`late_by` holds the same text.
 
 ### Calendars
 

@@ -73,8 +73,11 @@ input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on
 the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
-`ListRuns` filters by job, statuses, triggers and creation time, newest
-first.
+`ListRuns` filters by job, statuses, triggers, creation time and `late`
+(only runs that went past their job's `late_after`), newest first.
+A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
+late it is: until it ends, now minus `late_at`; after, `finished_at` minus
+`late_at`.
 `GetRun` returns the run with its task attempts, the outputs of each
 succeeded attempt, and the inputs each attempt was started with as the
 orchestrator recorded them, with secrets redacted the same way as in

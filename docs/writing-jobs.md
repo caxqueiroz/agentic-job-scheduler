@@ -206,6 +206,23 @@ Deploying fails if the calendar doesn't exist. After the holidays a calendar
 lists through (`holidays_through`), runs skip only weekends; the schedule
 warns about this from 60 days before.
 
+## Late runs
+
+```python
+@ajs.job(late_after=timedelta(hours=2),
+         schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br"))
+```
+
+A run is late when it is still running `late_after` after its reference
+time: the scheduled time for a scheduled run, the start of the run for every
+other run (a retry included). The run is not cancelled or changed. It is
+flagged once, with `late_at` set to that due time, and shown as `late by 40
+min` by `ajs runs`, `ajs status`, the MCP tool `get_run` and the UI; a run
+that ends after its due time is late too, whatever its status. Deploying
+fails with `late_after must be positive`, or with `late_after (3h) must be
+shorter than run_timeout (2h)` when `run_timeout` is set. See
+[`catalogue.py`](../examples/catalogue.py).
+
 ## Logs and context
 
 Inside a task, `ajs.current_task()` has the run id, task id, fan-out item,

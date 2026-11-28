@@ -11,10 +11,10 @@ the command line of a Temporal CLI that reaches the stack's Temporal (for
 example `docker compose ... exec -T temporal temporal`); the suite uses it to
 trigger the digest schedule at once instead of waiting for its next cron tick.
 
-<spec dir> holds research.json, approval_pipeline.json, digest.json and
-flaky_tool.json (from `ajs spec`). The worker serving the examples must use
-the token's namespace, the stub provider, examples/prices.json and
-examples/tools.json.
+<spec dir> holds research.json, approval_pipeline.json, digest.json,
+flaky_tool.json, client_reports.json and catalogue.json (from `ajs spec`).
+The worker serving the examples must use the token's namespace, the stub
+provider, examples/prices.json and examples/tools.json.
 
 Every example runs through every interface (12 cells), plus a webhook-started
 research run; the checks print one ok/FAIL line each, prefixed with the cell.
@@ -31,6 +31,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -1022,6 +1023,104 @@ def scheduled_cells(c: Checks, api: API, cli: CLI, mcp: MCP, temporal: str) -> N
     check_digest(c, "digest/mcp", mcp.get(run_id), "schedule")
 
 
+# ---- late runs: a run past its job's late_after is flagged, then stays so ----
+
+
+def spec_version(python: str, document: Mapping[str, Any]) -> str:
+    """The version of a spec document, from the SDK (run through --python)."""
+    code = (
+        "import json, sys; from ajs.spec import compute_version; "
+        "print(compute_version(json.load(sys.stdin)))"
+    )
+    proc = subprocess.run(
+        [*shlex.split(python), "-c", code],
+        input=json.dumps(document),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"compute_version exited {proc.returncode}: {proc.stderr}")
+    return proc.stdout.strip()
+
+
+def seconds(duration: Any) -> float:
+    """A protojson Duration such as "4.2s", in seconds."""
+    return float(str(duration).removesuffix("s"))
+
+
+def late_cells(c: Checks, api: API, cli: CLI, mcp: MCP, python: str, spec_dir: Path) -> None:
+    cell = "late/api"
+    original = spec_dir / "catalogue.json"
+    spec = json.loads(original.read_text())
+    # The calendar br exists since event_cells; a run is late after two seconds here.
+    spec["lateAfter"] = "2s"
+    spec["version"] = spec_version(python, spec)
+    short_spec = spec_dir / "catalogue-late-2s.json"
+    short_spec.write_text(json.dumps(spec))
+    api.deploy("catalogue", short_spec)
+
+    run_id = api.start("catalogue", {"delay_seconds": 6})
+
+    def flagged() -> dict[str, Any] | None:
+        run = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+        if run.get("lateAt"):
+            return run
+        if short(run.get("status")) in TERMINAL:
+            raise RuntimeError(f"run {run_id} ended before it was flagged late: {run}")
+        return None
+
+    running = wait_until(f"run {run_id} to be late", flagged, RUN_TIMEOUT, interval=0.5)
+    c.expect(
+        cell,
+        short(running.get("status")) == "running",
+        f"GetRun has lateAt while the run runs ({running.get('status')})",
+    )
+
+    code, out = cli.run("runs", "--late", "--job", "catalogue")
+    listed = [r for r in (out or {}).get("runs", []) if r.get("run_id") == run_id]
+    c.expect("late/cli", code == 0 and bool(listed), "ajs runs --late lists the late run")
+    got = mcp.c.call("get_run", {"run_id": run_id})
+    c.expect(
+        "late/mcp",
+        got["run"].get("late") is True,
+        f"get_run says the run is late ({got['run'].get('late')})",
+    )
+
+    api.wait(run_id)
+    done = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+    c.expect(cell, short(done.get("status")) == "succeeded", f"the late run succeeded ({done})")
+    late_by = seconds(done.get("lateBy", "0s"))
+    c.expect(cell, late_by >= 4, f"lateBy is at least 4s ({done.get('lateBy')})")
+    time.sleep(2)
+    again = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+    c.expect(
+        cell,
+        again.get("lateBy") == done.get("lateBy") and again.get("lateAt") == done.get("lateAt"),
+        f"lateBy stays the same once the run ended ({done.get('lateBy')}, {again.get('lateBy')})",
+    )
+
+    on_time = api.wait(api.start("catalogue", {"delay_seconds": 0}))
+    run = api.c.call("ajs.v1.RunService/GetRun", {"runId": on_time.view.run_id})["run"]
+    c.expect(
+        cell,
+        on_time.view.status == "succeeded" and not run.get("lateAt"),
+        f"a run that ends in time succeeds with no lateAt ({run})",
+    )
+
+    # Back to the example's own spec: the last version has late_after 2h.
+    version = api.deploy("catalogue", original)
+    got = api.c.call(
+        "ajs.v1.JobService/GetJobVersion", {"jobName": "catalogue", "version": version}
+    )
+    c.expect(
+        cell,
+        got["version"]["spec"].get("lateAfter") == "7200s",
+        f"the last version has late_after 2h ({got['version']['spec'].get('lateAfter')})",
+    )
+
+
 def cell(c: Checks, name: str, fn: Callable[[], None]) -> None:
     """Run one group of cells; an exception fails it without stopping the rest."""
     try:
@@ -1081,6 +1180,10 @@ def main() -> int:
         (
             "events",
             lambda: event_cells(c, api, cli, mcp, args.api, args.namespace, spec_dir),
+        ),
+        (
+            "late",
+            lambda: late_cells(c, api, cli, mcp, args.python, spec_dir),
         ),
         ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, args.temporal)),
     ]

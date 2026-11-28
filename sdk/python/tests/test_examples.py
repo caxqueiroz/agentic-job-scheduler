@@ -26,6 +26,7 @@ JOBS = {
     "examples.scheduled": "digest",
     "examples.flaky": "flaky_tool",
     "examples.client_reports": "client_reports",
+    "examples.catalogue": "catalogue",
 }
 
 
@@ -84,6 +85,19 @@ def test_client_reports_waits_for_the_close_event_then_builds() -> None:
     }
     assert {(e["from"], e["to"]) for e in doc["edges"]} == {("month_end_close", "build_reports")}
     assert doc["schedule"]["calendar"] == "br"
+
+
+def test_catalogue_is_late_after_two_hours_and_binds_the_delay() -> None:
+    doc = spec("examples.catalogue")
+    assert doc["lateAfter"] == "7200s"
+    assert doc["schedule"]["calendar"] == "br"
+    ts = {t["id"]: t for t in doc["tasks"]}
+    assert ts["resolve_entities"]["inputs"]["delay_seconds"] == {
+        "jobInput": {"field": "delay_seconds"}
+    }
+    assert {(e["from"], e["to"]) for e in doc["edges"]} == {
+        ("resolve_entities", "refresh_catalogue")
+    }
 
 
 def test_digest_runs_every_minute_with_empty_inputs() -> None:
