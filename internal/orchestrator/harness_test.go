@@ -55,6 +55,14 @@ type fakeStore struct {
 	approvals   map[string]db.UpsertApprovalParams
 	approvalLog []string
 
+	// Event waits: the rows written, the write log, and what lookups find.
+	eventWaits   map[string]db.UpsertEventWaitParams
+	eventWaitLog []string
+	eventWaitErr error
+	storedEvent  *db.JobEvent
+	findErr      error
+	lookups      []db.FindJobEventParams
+
 	// What OrchestratorFinishRun returns for the first terminal write of a
 	// run; later writes return no row, like the query.
 	trigger     string
@@ -186,6 +194,45 @@ func (f *fakeStore) UpsertApproval(_ context.Context, arg db.UpsertApprovalParam
 	f.approvals[arg.TaskID] = arg
 	f.approvalLog = append(f.approvalLog, arg.TaskID+"="+arg.Status)
 	return nil
+}
+
+// UpsertEventWait keeps the first ended status, like the real query.
+func (f *fakeStore) UpsertEventWait(_ context.Context, arg db.UpsertEventWaitParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.eventWaitErr != nil {
+		return f.eventWaitErr
+	}
+	if f.eventWaits == nil {
+		f.eventWaits = map[string]db.UpsertEventWaitParams{}
+	}
+	if cur, ok := f.eventWaits[arg.TaskID]; ok && cur.Status != "waiting" {
+		return nil
+	}
+	f.eventWaits[arg.TaskID] = arg
+	f.eventWaitLog = append(f.eventWaitLog, arg.TaskID+"="+arg.Status)
+	return nil
+}
+
+// FindJobEvent returns storedEvent when it is in the window, else no row.
+func (f *fakeStore) FindJobEvent(_ context.Context, arg db.FindJobEventParams) (db.JobEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lookups = append(f.lookups, arg)
+	if f.findErr != nil {
+		return db.JobEvent{}, f.findErr
+	}
+	e := f.storedEvent
+	if e == nil || e.Name != arg.Name || e.ReceivedAt.Before(arg.Since) {
+		return db.JobEvent{}, pgx.ErrNoRows
+	}
+	return *e, nil
+}
+
+func (f *fakeStore) eventWait(taskID string) db.UpsertEventWaitParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.eventWaits[taskID]
 }
 
 func (f *fakeStore) approval(taskID string) db.UpsertApprovalParams {

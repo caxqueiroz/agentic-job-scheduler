@@ -25,6 +25,7 @@ var replayShapes = []string{
 	"linear", "fan_out_in", "conditional", "retry_then_success", "retry_then_failure",
 	"task_timeout", "run_timeout", "cancel", "required_failure", "optional_failure", "scheduled",
 	"scheduled_cancel_during_create", "scheduled_create_failed", "approval", "retry_from_task", "summarize_failure",
+	"event_wait",
 }
 
 // TestReplayRecordedHistories replays histories recorded on a real Temporal

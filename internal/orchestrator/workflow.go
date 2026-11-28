@@ -110,7 +110,7 @@ var (
 // RunJob executes a run's task graph. Registered as runs.WorkflowName.
 func RunJob(ctx workflow.Context, in runs.WorkflowInput) (RunResult, error) {
 	bg, _ := workflow.NewDisconnectedContext(ctx)
-	r := &runner{in: in, bg: bg, fan: map[string]*taskRun{}, seenRequests: map[string]bool{}}
+	r := &runner{in: in, bg: bg, fan: map[string]*taskRun{}, seenRequests: map[string]bool{}, seenEvents: map[string]bool{}}
 	return r.run(ctx)
 }
 
@@ -162,6 +162,12 @@ type runner struct {
 	approvals    workflow.ReceiveChannel
 	waiting      []*approvalWait
 	seenRequests map[string]bool
+
+	// Event tasks waiting for their event, in start order, and the ids of
+	// events already delivered.
+	events     workflow.ReceiveChannel
+	eventWaits []*eventWait
+	seenEvents map[string]bool
 }
 
 func (r *runner) run(ctx workflow.Context) (RunResult, error) {
@@ -217,6 +223,8 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 	r.graphCtx, r.cancelGraph = workflow.WithCancel(ctx)
 	r.results = workflow.NewChannel(r.bg)
 	r.approvals = workflow.GetSignalChannel(ctx, runs.ApprovalSignalName)
+	// Getting a signal channel adds no commands, so older histories replay.
+	r.events = workflow.GetSignalChannel(ctx, runs.EventSignalName)
 	r.ctx, r.timeout = ctx, timeout
 	if timeout > 0 {
 		r.deadline = workflow.NewTimer(r.graphCtx, remaining)
@@ -254,6 +262,7 @@ func (r *runner) run(ctx workflow.Context) (RunResult, error) {
 			r.handle(res)
 		})
 		r.addApprovalCases(sel)
+		r.addEventCases(sel)
 		if r.deadline != nil {
 			sel.AddFuture(r.deadline, func(workflow.Future) {})
 		}
@@ -365,6 +374,14 @@ func (r *runner) startTask(id string) {
 			return
 		}
 		r.startApproval(id, t)
+		return
+	case ajsv1.TaskKind_TASK_KIND_EVENT:
+		if t.GetFanOut() != nil {
+			r.failNow(id, temporal.NewNonRetryableApplicationError(
+				"an event task cannot fan out", ErrTypeUnsupportedFanOut, nil))
+			return
+		}
+		r.startEvent(id, t)
 		return
 	}
 	if fo := t.GetFanOut(); fo != nil {
@@ -578,6 +595,7 @@ func (r *runner) shutdown(status, msg string) (RunResult, error) {
 	r.shuttingDown = true
 	r.cancelGraph()
 	r.cancelApprovals()
+	r.cancelEvents()
 	for r.inflight > 0 {
 		var res itemResult
 		r.results.Receive(r.bg, &res)
@@ -722,6 +740,8 @@ func kindName(k ajsv1.TaskKind) string {
 		return "tool"
 	case ajsv1.TaskKind_TASK_KIND_APPROVAL:
 		return "approval"
+	case ajsv1.TaskKind_TASK_KIND_EVENT:
+		return "event"
 	}
 	return "python"
 }

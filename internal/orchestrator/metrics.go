@@ -38,6 +38,7 @@ type Metrics struct {
 var knownErrorTypes = map[string]bool{
 	ErrTypeBinding: true, ErrTypeIdempotencyKey: true, ErrTypeInvalidApproval: true, ErrTypeInvalidResult: true,
 	ErrTypeUnsupportedFanOut: true, ErrTypeUnsupportedKind: true, ErrTypeRateLimited: true, "ProviderError": true,
+	ErrTypeEventNotReceived: true, ErrTypeEventWaitUnavailable: true, ErrTypeInvalidEvent: true,
 	"ModelRefusal": true, "AgentConfigError": true, "InvalidModelOutput": true, "InvalidToolArguments": true,
 	"ToolError": true, "ToolTimeout": true, "UnknownTool": true, "InvalidInput": true, "Timeout": true,
 	"InvalidTaskInput": true, "InvalidOutput": true, "OutputTooLarge": true, "AgentTaskError": true,

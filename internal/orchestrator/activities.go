@@ -56,6 +56,8 @@ type IndexStore interface {
 	OrchestratorFinishRun(ctx context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error)
 	UpsertTaskRun(ctx context.Context, arg db.UpsertTaskRunParams) (int64, error)
 	UpsertApproval(ctx context.Context, arg db.UpsertApprovalParams) error
+	UpsertEventWait(ctx context.Context, arg db.UpsertEventWaitParams) error
+	FindJobEvent(ctx context.Context, arg db.FindJobEventParams) (db.JobEvent, error)
 }
 
 // Activities are the orchestrator's own activities: loading a run and

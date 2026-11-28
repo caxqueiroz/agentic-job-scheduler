@@ -284,6 +284,72 @@ func TestIndexUsageAndApprovals(t *testing.T) {
 	}
 }
 
+// TestIndexEventWait writes event waits and looks up stored events in
+// Postgres: the first ended status is kept, and lookups are scoped by
+// namespace, run and window.
+func TestIndexEventWait(t *testing.T) {
+	ctx := context.Background()
+	p := newPG(t, spec("events", []*ajsv1.TaskSpec{pyTask("a")}))
+	a := &Activities{Load: p.q, Index: p.q}
+	runID := p.newRun(t, map[string]any{})
+	find := FindEventInput{NamespaceID: p.ns.String(), RunID: runID.String(), Name: "month_end_close", Since: time.Now().Add(-time.Hour)}
+	if got, err := a.FindEvent(ctx, find); err != nil || got != nil {
+		t.Fatalf("before any event: %+v, %v", got, err)
+	}
+	row, err := p.q.InsertJobEvent(ctx, db.InsertJobEventParams{
+		NamespaceID: p.ns, JobID: p.job, Name: "month_end_close", Body: []byte(`{"period":"2026-11"}`), Source: "api",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ended := start.Add(time.Hour)
+	eventID := row.ID
+	wait := EventWaitUpdate{
+		NamespaceID: p.ns.String(), RunID: runID.String(), TaskID: "wait", Name: "month_end_close",
+		Since: start.Add(-time.Hour), StartedAt: start, Deadline: start.Add(10 * time.Hour), Status: runs.EventWaiting,
+	}
+	received := wait
+	received.Status, received.EventID, received.EndedAt = runs.EventReceived, eventID.String(), &ended
+	late := wait
+	late.Status, late.EndedAt = runs.EventTimedOut, &ended
+	for _, w := range []EventWaitUpdate{wait, received, late, wait} {
+		if err := a.IndexEventWait(ctx, w); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Another namespace writes nothing.
+	cross := wait
+	cross.NamespaceID, cross.TaskID = uuid.NewString(), "other"
+	if err := a.IndexEventWait(ctx, cross); err != nil {
+		t.Fatal(err)
+	}
+	list, err := p.q.ListEventWaits(ctx, db.ListEventWaitsParams{NamespaceID: p.ns, RunID: runID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Status != runs.EventReceived || list[0].EventID == nil || *list[0].EventID != eventID ||
+		!list[0].EndedAt.Time.Equal(ended) || list[0].JobID != p.job || !list[0].Since.Equal(wait.Since) {
+		t.Fatalf("event waits %+v", list)
+	}
+
+	got, err := a.FindEvent(ctx, find)
+	if err != nil || got == nil || got.EventID != row.ID.String() || got.Name != "month_end_close" ||
+		!got.ReceivedAt.Equal(row.ReceivedAt) || string(got.Body) != `{"period": "2026-11"}` {
+		t.Fatalf("found %+v, %v", got, err)
+	}
+	for name, in := range map[string]FindEventInput{
+		"other name":      {NamespaceID: find.NamespaceID, RunID: find.RunID, Name: "payroll_done", Since: find.Since},
+		"after the event": {NamespaceID: find.NamespaceID, RunID: find.RunID, Name: find.Name, Since: row.ReceivedAt.Add(time.Second)},
+		"other namespace": {NamespaceID: uuid.NewString(), RunID: find.RunID, Name: find.Name, Since: find.Since},
+	} {
+		if got, err := a.FindEvent(ctx, in); err != nil || got != nil {
+			t.Fatalf("%s: %+v, %v", name, got, err)
+		}
+	}
+}
+
 func TestIndexKeepsCancelling(t *testing.T) {
 	ctx := context.Background()
 	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
