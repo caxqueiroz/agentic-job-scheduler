@@ -5,3 +5,7 @@ import { isTerminal } from "../../status";
 export function gridPollMs(data: GetTaskGridResponse | undefined): number {
   return data?.runs.some((r) => !isTerminal(r.status)) ? 5000 : 30_000;
 }
+
+// The numbers of runs the grid's Options menu offers; 25 is the default.
+export const runCounts = [10, 25, 50, 100];
+export const defaultRuns = 25;

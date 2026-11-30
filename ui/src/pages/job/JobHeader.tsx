@@ -1,6 +1,5 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Box, Flex, Heading, Icon, Switch, Text } from "@chakra-ui/react";
-import { Code, ConnectError } from "@connectrpc/connect";
 import { useState, type ReactNode } from "react";
 import { LuWorkflow } from "react-icons/lu";
 
@@ -13,6 +12,7 @@ import { StateIcon } from "../../ui/StateIcon";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
 import { stamp, stampUtc } from "./stamp";
+import { useSchedule } from "./useSchedule";
 
 const needsRun = "Needs a token with the run scope";
 
@@ -24,21 +24,6 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       </Text>
       <Box overflowWrap="anywhere">{children}</Box>
     </Box>
-  );
-}
-
-// useSchedule shares its key with the Schedule tab and the Overview, so one
-// request serves all three.
-export function useSchedule(name: string) {
-  const { schedules } = useClients();
-  return useQuery(`schedule:${name}`, () =>
-    schedules.getSchedule({ jobName: name }).then(
-      (r) => r.schedule ?? null,
-      (err: unknown) => {
-        if (ConnectError.from(err).code === Code.NotFound) return null;
-        throw err;
-      },
-    ),
   );
 }
 

@@ -13,11 +13,7 @@ import { ErrorState, Loading } from "../../ui/States";
 import { useQuery } from "../../useQuery";
 import { useSearchState } from "../../useSearchState";
 import { useClients } from "../../useSession";
-import { gridPollMs } from "./gridPoll";
-
-// The numbers of runs the Options menu offers; 25 is the default.
-export const runCounts = [10, 25, 50, 100];
-export const defaultRuns = 25;
+import { defaultRuns, gridPollMs, runCounts } from "./gridPoll";
 
 // One column per run: a 14 px square plus a 4 px gap. The duration bar above
 // is 6 px wide, centred in it.
