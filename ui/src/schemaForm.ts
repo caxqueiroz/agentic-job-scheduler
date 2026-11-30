@@ -113,6 +113,17 @@ function parseJson(s: string): { ok: true; value: JsonValue } | { ok: false } {
   }
 }
 
+const decimal = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+// parseNumber reads a decimal number. Infinity, 1e999 and the 0x10 style of
+// Number() are refused, so only a finite JSON-style number gets through.
+function parseNumber(raw: string): number | undefined {
+  const t = raw.trim();
+  if (!decimal.test(t)) return undefined;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : undefined;
+}
+
 function numberError(f: { integer: boolean; minimum?: number; maximum?: number }, n: number): string | undefined {
   if (f.integer && !Number.isInteger(n)) return "Must be a whole number";
   if (f.minimum !== undefined && n < f.minimum) return `Must be at least ${f.minimum}`;
@@ -150,9 +161,9 @@ export function inputsFromValues(fields: Field[], values: FormValues): { inputs:
         inputs[f.name] = raw;
         break;
       case "number": {
-        const n = Number(raw);
-        const err = Number.isNaN(n) ? "Must be a number" : numberError(f, n);
-        if (err) errors[f.name] = err;
+        const n = parseNumber(raw);
+        const err = n === undefined ? "Must be a number" : numberError(f, n);
+        if (err || n === undefined) errors[f.name] = err ?? "Must be a number";
         else inputs[f.name] = n;
         break;
       }
@@ -162,9 +173,9 @@ export function inputsFromValues(fields: Field[], values: FormValues): { inputs:
           inputs[f.name] = items;
           break;
         }
-        const nums = items.map(Number);
-        if (nums.some((n) => Number.isNaN(n))) errors[f.name] = "Every item must be a number";
-        else inputs[f.name] = nums;
+        const nums = items.map(parseNumber);
+        if (nums.some((n) => n === undefined)) errors[f.name] = "Every item must be a number";
+        else inputs[f.name] = nums as number[];
         break;
       }
       case "json": {

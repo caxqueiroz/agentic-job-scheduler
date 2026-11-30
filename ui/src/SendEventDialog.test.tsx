@@ -47,6 +47,53 @@ describe("SendEventDialog", () => {
     expect(b.sendEvent).not.toHaveBeenCalled();
   });
 
+  it("counts bytes, not characters, for the 64 KiB limit", async () => {
+    const { b } = show(backend(), { defaultName: "go" });
+    const u = userEvent.setup();
+    const text = JSON.stringify({ x: "é".repeat(40000) });
+    expect(text.length).toBeLessThan(64 * 1024);
+    fireEvent.change(await screen.findByLabelText("Body (JSON)"), { target: { value: text } });
+    expect(screen.getByText("The body is larger than 64 KiB")).toBeInTheDocument();
+    await u.click(send());
+    expect(b.sendEvent).not.toHaveBeenCalled();
+  });
+
+  it("accepts a body of exactly 64 KiB and refuses one byte more", async () => {
+    const { b } = show(backend(), { defaultName: "go" });
+    const u = userEvent.setup();
+    // {"x":""} is 8 bytes.
+    const body = (n: number) => JSON.stringify({ x: "a".repeat(n) });
+    expect(new TextEncoder().encode(body(65528)).length).toBe(65536);
+    const field = await screen.findByLabelText("Body (JSON)");
+    fireEvent.change(field, { target: { value: body(65529) } });
+    expect(screen.getByText("The body is larger than 64 KiB")).toBeInTheDocument();
+    await u.click(send());
+    expect(b.sendEvent).not.toHaveBeenCalled();
+    fireEvent.change(field, { target: { value: body(65528) } });
+    expect(screen.queryByText("The body is larger than 64 KiB")).not.toBeInTheDocument();
+    await u.click(send());
+    await waitFor(() => expect(b.sendEvent).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ["a leading digit", "1abc", false],
+    ["an empty name", "", false],
+    ["63 characters", "a".repeat(63), true],
+    ["64 characters", "a".repeat(64), false],
+  ])("name pattern: %s", async (_label, name, ok) => {
+    const { b } = show(backend());
+    const u = userEvent.setup();
+    const field = await screen.findByLabelText("Event name");
+    if (name !== "") fireEvent.change(field, { target: { value: name } });
+    await u.click(send());
+    if (ok) {
+      await waitFor(() => expect(b.sendEvent).toHaveBeenCalledOnce());
+    } else {
+      expect(screen.getByText("Use lower-case letters, digits and _; start with a letter")).toBeInTheDocument();
+      expect(b.sendEvent).not.toHaveBeenCalled();
+    }
+  });
+
   it("sends the parsed body, shows the result and calls onSent", async () => {
     const onSent = vi.fn();
     const b = backend({ sendEventDeliveredTo: ["aaaaaaaa-2222-3333-4444-555555555555"] });

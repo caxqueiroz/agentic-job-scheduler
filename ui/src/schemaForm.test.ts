@@ -51,6 +51,18 @@ describe("inputsFromValues", () => {
     expect(r.errors).toEqual({ t: "Required" });
   });
 
+  it("refuses numbers that are not finite decimals", () => {
+    const n = f({ kind: "number", name: "n", integer: false });
+    for (const bad of ["Infinity", "-Infinity", "1e999", "0x10", "0b1", "NaN", "1,5"]) {
+      expect(inputsFromValues([n], { n: bad }).errors.n, bad).toBe("Must be a number");
+    }
+    expect(inputsFromValues([n], { n: "1e3" }).inputs.n).toBe(1000);
+    expect(inputsFromValues([n], { n: "-.5" }).inputs.n).toBe(-0.5);
+    const ln = f({ kind: "list", name: "l", itemKind: "number" });
+    expect(inputsFromValues([ln], { l: "1\n1e999" }).errors.l).toBe("Every item must be a number");
+    expect(inputsFromValues([ln], { l: "1\n0x10" }).errors.l).toBe("Every item must be a number");
+  });
+
   it("checks numbers", () => {
     const n = f({ kind: "number", name: "n", integer: true, minimum: 2, maximum: 5 });
     expect(inputsFromValues([n], { n: "3.5" }).errors.n).toBe("Must be a whole number");
