@@ -7,6 +7,7 @@ import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { useClients } from "../useSession";
 import { filterableRunStatuses, filterableRunTriggers, isTerminal, runStatus, runTrigger } from "../status";
 import { usePageChrome } from "../shell/pageChrome";
+import { ListTabs } from "../ui/ListTabs";
 import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
@@ -58,6 +59,7 @@ export function RunsPage() {
   usePageChrome({ crumbs: [{ value: "Runs" }] });
   return (
     <>
+      <ListTabs current="Runs" />
       <PageHeader title="Runs" />
       <RunsBrowser />
     </>
