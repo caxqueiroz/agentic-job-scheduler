@@ -90,6 +90,15 @@ schedule later. After a delete:
 Nothing is removed from Postgres: versions are immutable and runs keep
 their history.
 
+**Tool tasks calling mutual-TLS services.** Client certificates
+(`ajs.ClientTLS`, with an optional expected server name) and a fresh
+signed caller assertion on every request (`ajs.CallerAssertion`, the
+service-auth v1 contract) are set in the job definition and used by the
+Python task workers; the API only stores them in the job spec, as names of
+files mounted on the workers, never key material. See
+[writing-jobs.md](writing-jobs.md) ("Tools behind mutual TLS" and "Signed
+caller assertions") and [deploying.md](deploying.md) for `AJS_SECRETS_DIR`.
+
 **RunService.** `StartRun` validates the inputs against the version's
 input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on

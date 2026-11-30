@@ -148,23 +148,31 @@ def from_config(config: Mapping[str, object], task: str) -> CallerAssertion | No
     if not crypto_available():
         raise AgentConfigError(task, EXTRA_HINT)
     assertion: CallerAssertion | None = None
-    if isinstance(raw, Mapping) and set(raw) == _CONFIG_KEYS:
-        try:
-            assertion = CallerAssertion(
-                issuer=raw["iss"],
-                audience=raw["aud"],
-                tenant=raw["tenant"],
-                principal=raw["principal"],
-                purpose=raw["purpose"],
-                key_id=raw["kid"],
-                signing_key=raw["signing_key"],
-                lifetime=raw["lifetime"],
-            )
-        except SpecError:
-            assertion = None
+    try:
+        assertion = from_definition(raw)
+    except SpecError:
+        assertion = None
     if assertion is None:
         raise AgentConfigError(task, "assertion has missing, unknown or invalid settings")
     return assertion
+
+
+def from_definition(raw: object) -> CallerAssertion:
+    """An ``assertion`` setting given as config in a job definition; raises
+    :class:`SpecError` as :class:`CallerAssertion` does, the missing extra
+    included."""
+    if not isinstance(raw, Mapping) or set(raw) != _CONFIG_KEYS:
+        raise SpecError([f"assertion must set exactly {', '.join(sorted(_CONFIG_KEYS))}"])
+    return CallerAssertion(
+        issuer=raw["iss"],
+        audience=raw["aud"],
+        tenant=raw["tenant"],
+        principal=raw["principal"],
+        purpose=raw["purpose"],
+        key_id=raw["kid"],
+        signing_key=raw["signing_key"],
+        lifetime=raw["lifetime"],
+    )
 
 
 def _b64(data: bytes) -> str:

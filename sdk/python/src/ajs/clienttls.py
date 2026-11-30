@@ -94,6 +94,16 @@ class ClientTLS:
         return out
 
 
+def from_definition(raw: object) -> ClientTLS:
+    """A ``tls`` setting given as config in a job definition; raises
+    :class:`SpecError` as :class:`ClientTLS` does."""
+    if not isinstance(raw, Mapping) or not set(_FIELDS) <= set(raw) <= {*_FIELDS, *_OPTIONAL}:
+        raise SpecError(["tls must set cert, key and ca, and optionally server_name"])
+    return ClientTLS(
+        cert=raw["cert"], key=raw["key"], ca=raw["ca"], server_name=raw.get("server_name")
+    )
+
+
 def from_config(config: Mapping[str, object], task: str) -> ClientTLS | None:
     """The ``tls`` setting of a task's config; None when there is none.
 
@@ -199,6 +209,9 @@ def ssl_context(tls: ClientTLS, task: str, env: Mapping[str, str] | None = None)
         ctx.verify_mode = ssl.CERT_REQUIRED
         ctx.check_hostname = True
         ctx.load_verify_locations(cafile=str(ca))
+        # Whatever stricter checks this Python's default client context
+        # applies (3.13 adds VERIFY_X509_STRICT, for example).
+        ctx.verify_flags = ssl.create_default_context(cafile=str(ca)).verify_flags
         ctx.load_cert_chain(certfile=str(cert), keyfile=str(key), password=_no_password)
         ctx.expected_name = tls.server_name
     except (ssl.SSLError, OSError, ValueError):

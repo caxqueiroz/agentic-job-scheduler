@@ -300,9 +300,12 @@ def test_the_server_certificate_is_still_verified_with_a_server_name(pki: Pki) -
 
 
 def test_verification_is_never_turned_off(pki: Pki) -> None:
+    default_flags = ssl.create_default_context().verify_flags
     for tls in (TLS, ajs.ClientTLS(TLS.cert, TLS.key, TLS.ca, server_name=SERVER_NAME)):
         ctx = clienttls.ssl_context(tls, "t")
         assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+        # At least as strict as this Python's default client context.
+        assert ctx.verify_flags & default_flags == default_flags
 
 
 @pytest.mark.parametrize(

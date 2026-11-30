@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final, Literal, overload
 
+from ajs import clienttls, serviceauth
 from ajs.clienttls import ClientTLS
 from ajs.errors import SpecError
 from ajs.serviceauth import CallerAssertion
@@ -364,6 +365,22 @@ def _task_decorator(
     return wrap
 
 
+def _check_tool_auth(config: Mapping[str, object] | None) -> None:
+    """A tool task's tls and assertion settings are checked when the job is
+    defined, whether they came from tool_task(tls=..., assertion=...) or as
+    raw config: names, server name, claims and the serviceauth extra."""
+    if not config:
+        return
+    if "tls" in config:
+        clienttls.from_definition(config["tls"])
+    if "assertion" in config:
+        if "tls" not in config:
+            raise SpecError(
+                ["assertion needs tls: its sub claim is the client certificate's SPIFFE ID"]
+            )
+        serviceauth.from_definition(config["assertion"])
+
+
 @overload
 def task(fn: TaskFunction, /) -> Task: ...
 @overload
@@ -405,6 +422,8 @@ def task(
     ``optional=True`` lets the run go on when the task fails; the tasks
     downstream of it are skipped.
     """
+    if kind == "tool":
+        _check_tool_auth(config)
     return _task_decorator(
         fn,
         kind,
@@ -479,14 +498,6 @@ def tool_task(
     every request, as ``Authorization: Bearer``; see
     :class:`~ajs.serviceauth.CallerAssertion`.
     """
-    if assertion is not None and tls is None:
-        raise SpecError(
-            ["assertion needs tls: its sub claim is the client certificate's SPIFFE ID"]
-        )
-    reserved = sorted({"tls", "assertion"} & set(config or {}))
-    if reserved:
-        # Only the typed settings are checked when the job is defined.
-        raise SpecError([f"set {k} with tool_task({k}=...), not in config" for k in reserved])
     merged: dict[str, object] = dict(config or {})
     if tool is not None:
         merged["tool"] = tool

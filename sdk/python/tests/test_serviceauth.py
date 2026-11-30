@@ -175,12 +175,45 @@ def test_an_assertion_needs_tls() -> None:
         ajs.tool_task(tool="ranker.rank", idempotency="idempotent", assertion=assertion())
 
 
-@pytest.mark.parametrize("key", ["tls", "assertion"])
-def test_tls_and_assertion_cannot_bypass_their_checks_through_config(key: str) -> None:
-    # Raw config would skip the definition-time checks (names, the extra).
-    raw = {key: {"anything": "goes"}}
-    with pytest.raises(ajs.SpecError, match=rf"tool_task\({key}=\.\.\.\)"):
-        ajs.tool_task(tool="ranker.rank", idempotency="idempotent", config=raw)
+def _declare(path: str, config: dict[str, Any]) -> None:
+    """Declares a tool task with raw config, through tool_task or task."""
+    if path == "tool_task":
+        ajs.tool_task(tool="ranker.rank", idempotency="idempotent", config=config)
+    else:
+        ajs.task(kind="tool", idempotency="idempotent", config={"tool": "ranker.rank", **config})
+
+
+RAW_OK = {"tls": TLS.to_config(), "assertion": assertion().to_config()}
+
+
+@pytest.mark.parametrize("path", ["tool_task", "task"])
+@pytest.mark.parametrize(
+    ("config", "match"),
+    [
+        ({"tls": {"anything": "goes"}}, "tls must set"),
+        ({"tls": {**TLS.to_config(), "cert": "../escape.crt"}}, "tls cert"),
+        ({"assertion": assertion().to_config()}, "needs tls"),
+        ({**RAW_OK, "assertion": {**assertion().to_config(), "lifetime": 3600}}, "lifetime"),
+        ({**RAW_OK, "assertion": {"iss": "i"}}, "assertion must set"),
+    ],
+)
+def test_raw_tls_and_assertion_config_is_checked_when_defined(
+    path: str, config: dict[str, Any], match: str
+) -> None:
+    # However a tool task gets its tls and assertion settings, the
+    # definition-time checks apply.
+    with pytest.raises(ajs.SpecError, match=match):
+        _declare(path, config)
+
+
+@pytest.mark.parametrize("path", ["tool_task", "task"])
+def test_raw_assertion_config_without_the_extra_fails_when_defined(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _declare(path, RAW_OK)  # fine with the extra
+    monkeypatch.setattr(serviceauth, "crypto_available", lambda: False)
+    with pytest.raises(ajs.SpecError, match=r"ajs\[serviceauth\]"):
+        _declare(path, RAW_OK)
 
 
 def test_without_the_extra_a_definition_fails(monkeypatch: pytest.MonkeyPatch) -> None:
