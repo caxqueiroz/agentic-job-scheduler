@@ -1,41 +1,43 @@
 import { Box } from "@chakra-ui/react";
 
-// Sparkline is a tiny line of percentages (0 to 100), one point per bucket.
-// A null point (no finished runs) breaks the line. Plain SVG, no chart
-// library, so it costs nothing on the first load.
-export function Sparkline({ points, label, color, width = 112, height = 28 }: { points: readonly (number | null)[]; label: string; color: string; width?: number; height?: number }) {
-  const pad = 2;
-  const n = points.length;
-  const x = (i: number) => (n <= 1 ? width / 2 : pad + (i * (width - 2 * pad)) / (n - 1));
-  // The low end follows the data (to the 10 below its minimum), so a rate
-  // that moves between 95 and 100 still shows its dips.
-  const defined = points.filter((v): v is number => v !== null);
-  const lo = defined.length ? Math.max(0, Math.floor((Math.min(...defined) - 10) / 10) * 10) : 0;
-  const y = (v: number) => pad + ((100 - v) * (height - 2 * pad)) / (100 - lo);
-  // Runs of defined points, each drawn as one polyline (or a dot alone).
-  const runs: [number, number][][] = [];
-  let cur: [number, number][] = [];
-  points.forEach((v, i) => {
-    if (v === null) {
-      if (cur.length) runs.push(cur);
-      cur = [];
-      return;
-    }
-    cur.push([x(i), y(v)]);
-  });
-  if (cur.length) runs.push(cur);
+export type HourBar = { label: string; succeeded: number; failed: number };
+
+// HourBars is a strip of one bar per hour, as wide as its card: the height is
+// the hour's finished runs (at least 15% when there are any) and the red top
+// is the failed share. Hovering a bar names the hour, the counts and the rate.
+// An hour with no finished runs is a faint stub. Plain SVG, no chart library.
+export function HourBars({ bars, label, height = 32 }: { bars: readonly HourBar[]; label: string; height?: number }) {
+  const n = Math.max(bars.length, 1);
+  const pitch = 10;
+  const gap = 3;
+  const width = n * pitch;
+  const max = Math.max(1, ...bars.map((b) => b.succeeded + b.failed));
   return (
-    <Box as="span" display="inline-flex" color={color} flex={`0 1 ${width}px`} minW="40px" role="img" aria-label={label} title={label}>
-      {/* It shrinks to fit a narrow card; the stroke keeps its width. */}
-      <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-        <line x1={pad} x2={width - pad} y1={height - pad} y2={height - pad} stroke="currentColor" strokeOpacity="0.2" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-        {runs.map((r, i) =>
-          r.length === 1 ? (
-            <circle key={i} cx={r[0][0]} cy={r[0][1]} r="1.75" fill="currentColor" />
-          ) : (
-            <polyline key={i} points={r.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-          ),
-        )}
+    <Box role="img" aria-label={label} w="full" h={`${height}px`}>
+      <svg width="100%" height={height} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" style={{ display: "block" }}>
+        {bars.map((b, i) => {
+          const done = b.succeeded + b.failed;
+          const x = i * pitch + gap / 2;
+          const w = pitch - gap;
+          if (done === 0) {
+            return (
+              <rect key={i} x={x} y={height - 2} width={w} height={2} rx={1} fill="var(--chakra-colors-card-border)">
+                <title>{`${b.label}: no finished runs`}</title>
+              </rect>
+            );
+          }
+          const h = Math.max(0.15, done / max) * height;
+          const failH = (b.failed / done) * h;
+          const rate = Math.round((b.succeeded * 100) / done);
+          return (
+            <g key={i}>
+              <rect data-bucket="" x={x} y={height - h} width={w} height={h} rx={1} fill="var(--chakra-colors-state-succeeded-solid)">
+                <title>{`${b.label}: ${b.succeeded} succeeded, ${b.failed} failed (${rate}%)`}</title>
+              </rect>
+              {b.failed > 0 && <rect x={x} y={height - h} width={w} height={Math.max(failH, 2)} rx={1} fill="var(--chakra-colors-state-failed-solid)" pointerEvents="none" />}
+            </g>
+          );
+        })}
       </svg>
     </Box>
   );

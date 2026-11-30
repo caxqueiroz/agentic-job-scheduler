@@ -76,9 +76,34 @@ describe("HomePage", () => {
     const running = screen.getByRole("link", { name: /Running now/ });
     expect(running).toHaveAttribute("href", "/jobs?status=running");
     expect(running).toHaveTextContent("2");
-    const active = screen.getByRole("link", { name: /Active schedules/ });
-    expect(active).toHaveAttribute("href", "/jobs?scheduled=1");
-    expect(active).toHaveTextContent("1");
+    // The number is what the link lists: every scheduled job, paused included.
+    const scheduledJobs = screen.getByRole("link", { name: /Scheduled jobs/ });
+    expect(scheduledJobs).toHaveAttribute("href", "/jobs?scheduled=1");
+    await waitFor(() => expect(scheduledJobs).toHaveTextContent("2"));
+    expect(scheduledJobs).toHaveTextContent("1 active · 1 paused");
+  });
+
+  it("one failing job listing breaks only its own card", async () => {
+    const now = Date.now();
+    const sched = create(JobScheduleSchema, { jobName: "x", cron: "0 * * * *" });
+    const slow = run({ id: "aaaaaaaa-0000-0000-0000-000000000000", jobName: "slow", createdAt: timestampFromMs(now - hour), startedAt: timestampFromMs(now - hour) });
+    const b = backend({
+      runs: [slow],
+      jobSummaries: [create(JobSummarySchema, { name: "r", schedule: sched, recentRuns: [create(RunBriefSchema, { id: "r1", status: RunStatus.RUNNING })] })],
+    });
+    b.listJobSummaries.mockImplementation((req) => {
+      if (req.latestStatuses.includes(RunStatus.FAILED)) throw new ConnectError("failed listing broke", Code.Internal);
+    });
+    open(b);
+    const kpis = await card("Stats");
+    expect(await within(kpis).findAllByRole("alert")).toHaveLength(1);
+    const running = within(kpis).getByRole("link", { name: /Running now/ });
+    await waitFor(() => expect(running).toHaveTextContent("1"));
+    expect(within(kpis).getByRole("link", { name: /Scheduled jobs/ })).toHaveTextContent("1");
+    // Needs attention keeps the late run and says the failed-jobs part failed.
+    const attention = await card("Needs attention");
+    expect(await within(attention).findByText("slow")).toBeInTheDocument();
+    expect(within(attention).getByRole("alert")).toHaveTextContent("failed listing broke");
   });
 
   it("KPI counts page through every job", async () => {
@@ -102,7 +127,9 @@ describe("HomePage", () => {
     const rate = await screen.findByRole("link", { name: /Success rate \(24 h\)/ });
     await waitFor(() => expect(rate).toHaveTextContent("75%"));
     expect(rate.getAttribute("href")).toMatch(/^\/runs\?after=\d{4}-\d\d-\d\dT\d\d%3A\d\d$/);
-    expect(within(rate).getByRole("img", { name: "Hourly success rate" })).toBeInTheDocument();
+    const spark = within(rate).getByRole("img", { name: "Hourly runs, succeeded and failed" });
+    expect(spark.querySelectorAll("rect[data-bucket]")).toHaveLength(2);
+    expect(spark.querySelector("rect[data-bucket] title")?.textContent).toMatch(/1 succeeded, 1 failed \(50%\)/);
     const req = b.getRunStats.mock.calls.find((c) => c[0].bucket === StatsBucket.HOUR && Math.abs(spanMs(c[0]) - day) < 5000);
     expect(req).toBeDefined();
   });
@@ -262,24 +289,34 @@ describe("HomePage", () => {
     expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
   });
 
-  it("upcoming shows the next 8 runs by day, skipping paused, with words", async () => {
-    const base = Date.now() + hour;
-    const a = Array.from({ length: 8 }, (_, i) => base + i * 2 * hour);
-    const c = Array.from({ length: 8 }, (_, i) => base + hour + i * 2 * hour);
-    open(backend({ scheduledJobs: [scheduled("alpha", a), scheduled("beta", c), scheduled("frozen", [base - 1], { paused: true })] }));
+  it("upcoming shows each job once at its next run, by day, skipping paused, with words", async () => {
+    const t = Date.now();
+    const everyMinute = Array.from({ length: 30 }, (_, i) => t + (i + 1) * 60_000);
+    open(
+      backend({
+        scheduledJobs: [
+          scheduled("digest", everyMinute),
+          scheduled("catalogue", [t + 30 * 60_000, t + day]),
+          scheduled("reports", [t + 2 * hour]),
+          scheduled("frozen", [t + 2 * 60_000], { paused: true }),
+        ],
+      }),
+    );
     const section = await card("Upcoming");
     const rows = await within(section).findAllByRole("listitem");
-    expect(rows).toHaveLength(8);
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["digest", "catalogue", "reports"]);
     expect(within(section).queryByText("frozen")).not.toBeInTheDocument();
-    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta"]);
-    expect(within(rows[0]).getByText("rule of alpha")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("rule of digest")).toBeInTheDocument();
     expect(within(section).queryByText(/\* \* \*/)).not.toBeInTheDocument();
-    // The groups are the local days of those runs.
     const today = localDayKey(new Date());
-    const days = new Set([a[0], c[3]].map((t) => (localDayKey(new Date(t)) === today ? "Today" : "Tomorrow")));
-    for (const d of days) {
-      expect(within(section).getByText(d)).toBeInTheDocument();
-    }
+    expect(within(section).getByText(localDayKey(new Date(t + 60_000)) === today ? "Today" : "Tomorrow")).toBeInTheDocument();
+  });
+
+  it("upcoming shows at most 8 jobs", async () => {
+    const t = Date.now();
+    open(backend({ scheduledJobs: Array.from({ length: 10 }, (_, i) => scheduled(`job${i}`, [t + (i + 1) * 60_000])) }));
+    const section = await card("Upcoming");
+    expect(await within(section).findAllByRole("listitem")).toHaveLength(8);
   });
 
   it("empty upcoming says so", async () => {

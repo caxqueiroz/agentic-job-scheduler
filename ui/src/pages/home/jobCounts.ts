@@ -27,15 +27,18 @@ async function listAllJobs(insights: Clients["insights"], filter: { latestStatus
   return jobs;
 }
 
-export type JobCounts = { failed: number; running: number; active: number; failedJobs: JobSummary[] };
+export type JobListKind = "failed" | "running" | "scheduled";
 
-// jobCounts counts jobs whose latest run failed or is running, and jobs that
-// have a schedule which is not paused. failedJobs feeds Needs attention.
-export async function jobCounts(insights: Clients["insights"]): Promise<JobCounts> {
-  const [failed, running, scheduled] = await Promise.all([
-    listAllJobs(insights, { latestStatuses: [RunStatus.FAILED] }),
-    listAllJobs(insights, { latestStatuses: [RunStatus.RUNNING] }),
-    listAllJobs(insights, { hasSchedule: true }),
-  ]);
-  return { failed: failed.length, running: running.length, active: scheduled.filter((j) => j.schedule && !j.schedule.paused).length, failedJobs: failed };
+const filters: Record<JobListKind, { latestStatuses?: RunStatus[]; hasSchedule?: boolean }> = {
+  failed: { latestStatuses: [RunStatus.FAILED] },
+  running: { latestStatuses: [RunStatus.RUNNING] },
+  scheduled: { hasSchedule: true },
+};
+
+// jobList is every job behind one Home card: jobs whose latest run failed,
+// jobs whose latest run is running, or jobs with a schedule (paused or not,
+// like the Jobs page's Scheduled filter). One listing per card, so a listing
+// that fails breaks only its own card.
+export function jobList(insights: Clients["insights"], kind: JobListKind): Promise<JobSummary[]> {
+  return listAllJobs(insights, filters[kind]);
 }

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { JobSummarySchema, RunBriefSchema, RunStatsSchema, ScheduledJobSchema, StatsBucket } from "../../gen/ajs/v1/insights_pb";
 import { RunSchema, RunStatus } from "../../gen/ajs/v1/run_pb";
 import { JobScheduleSchema } from "../../gen/ajs/v1/schedule_pb";
-import { attentionItems } from "./attention";
+import { attentionItems, hasMore } from "./attention";
 import { chartRows, statsBucket, successRate } from "./stats";
 import { upcomingGroups } from "./upcoming";
 
@@ -70,6 +70,13 @@ describe("attentionItems", () => {
   });
 });
 
+describe("hasMore", () => {
+  it("is true when any answered list has another page", () => {
+    expect(hasMore([{ nextPageToken: "" }, undefined, { nextPageToken: "x" }])).toBe(true);
+    expect(hasMore([{ nextPageToken: "" }, undefined])).toBe(false);
+  });
+});
+
 describe("upcomingGroups", () => {
   const sched = (job: string, times: number[], paused = false) =>
     create(ScheduledJobSchema, {
@@ -77,10 +84,14 @@ describe("upcomingGroups", () => {
       runTimes: times.map(timestampFromMs),
     });
 
-  it("takes the next 8 runs, skips paused ones, and groups them by local day", () => {
+  it("takes each job once at its next run, skips paused ones, and groups them by local day", () => {
     const t = now.getTime();
     // 10:00 local now: +1h and +13h are today, +15h is tomorrow, +40h the day after.
-    const groups = upcomingGroups([sched("a", [t + hour, t + 15 * hour, t + 40 * hour]), sched("b", [t + 13 * hour]), sched("p", [t + 2 * hour], true)], now, 8);
+    const groups = upcomingGroups(
+      [sched("a", [t + hour, t + 2 * hour, t + 3 * hour]), sched("b", [t + 13 * hour]), sched("c", [t + 15 * hour]), sched("d", [t + 40 * hour]), sched("p", [t + 2 * hour], true)],
+      now,
+      8,
+    );
     expect(groups.map((g) => g.label)).toEqual(["Today", "Tomorrow", "Thu, Dec 3"]);
     expect(groups[0].items.map((u) => u.job)).toEqual(["a", "b"]);
     expect(groups[0].items[0].rule).toBe("rule of a");
@@ -89,8 +100,8 @@ describe("upcomingGroups", () => {
 
   it("stops at the limit", () => {
     const t = now.getTime();
-    const times = Array.from({ length: 20 }, (_, i) => t + (i + 1) * 60_000);
-    const groups = upcomingGroups([sched("a", times)], now, 8);
-    expect(groups.flatMap((g) => g.items)).toHaveLength(8);
+    const jobs = Array.from({ length: 20 }, (_, i) => sched(`j${i}`, [t + (i + 1) * 60_000]));
+    const groups = upcomingGroups(jobs, now, 8);
+    expect(groups.flatMap((g) => g.items).map((u) => u.job)).toEqual(["j0", "j1", "j2", "j3", "j4", "j5", "j6", "j7"]);
   });
 });

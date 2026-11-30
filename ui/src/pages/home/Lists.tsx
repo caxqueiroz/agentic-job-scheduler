@@ -3,14 +3,13 @@ import { Box, Button, Flex, Grid, Icon, Stack, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { LuCalendarClock, LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
 
-import type { ScheduledJob } from "../../gen/ajs/v1/insights_pb";
+import type { JobSummary, ScheduledJob } from "../../gen/ajs/v1/insights_pb";
 import { statusStyle } from "../../theme";
 import { relativeTime, utcTitle } from "../../time";
 import { StateIcon } from "../../ui/StateIcon";
 import { useQuery, type Query } from "../../useQuery";
 import { useClients } from "../../useSession";
-import { attentionItems, reasonStatus, type Reason } from "./attention";
-import { type JobCounts } from "./jobCounts";
+import { attentionItems, hasMore, reasonStatus, type Reason } from "./attention";
 import { panelOf, panelOfAll } from "./panel";
 import { HomeCard, HomeLink } from "./parts";
 import { upcomingGroups } from "./upcoming";
@@ -45,29 +44,39 @@ function ReasonBadge({ reason }: { reason: Reason }) {
   );
 }
 
-const Count = ({ n }: { n: number }) => (
-  <Text as="span" fontSize="12px" color="fg.muted" fontVariantNumeric="tabular-nums">
+// Count is the number of rows; "20+" when a list has more than it loaded.
+const Count = ({ n, more }: { n: number; more: boolean }) => (
+  <Text as="span" fontSize="12px" color="fg.muted" fontVariantNumeric="tabular-nums" title={more ? `More than ${n}: some lists stop at ${runPage} runs` : undefined}>
     {n}
+    {more && "+"}
   </Text>
 );
 
-export function NeedsAttention({ counts }: { counts: Query<JobCounts> }) {
+// Each kind of run lists at most runPage; the card says when one has more.
+const runPage = 20;
+
+export function NeedsAttention({ failedJobs }: { failedJobs: Query<JobSummary[]> }) {
   const { runs } = useClients();
-  const late = useQuery("home:late", () => runs.listRuns({ late: true, createdAfter: timestampFromMs(Date.now() - day), pageSize: 20 }), { pollMs });
-  const approval = useQuery("home:waiting:approval", () => runs.listRuns({ waitingForApproval: true, pageSize: 20 }), { pollMs });
-  const event = useQuery("home:waiting:event", () => runs.listRuns({ waitingForEvent: true, pageSize: 20 }), { pollMs });
+  const late = useQuery("home:late", () => runs.listRuns({ late: true, createdAfter: timestampFromMs(Date.now() - day), pageSize: runPage }), { pollMs });
+  const approval = useQuery("home:waiting:approval", () => runs.listRuns({ waitingForApproval: true, pageSize: runPage }), { pollMs });
+  const event = useQuery("home:waiting:event", () => runs.listRuns({ waitingForEvent: true, pageSize: runPage }), { pollMs });
   const [all, setAll] = useState(false);
   const items = attentionItems({
-    failedJobs: counts.data?.failedJobs ?? [],
+    failedJobs: failedJobs.data ?? [],
     late: late.data?.runs ?? [],
     approval: approval.data?.runs ?? [],
     event: event.data?.runs ?? [],
   });
+  const more = hasMore([late.data, approval.data, event.data]);
   const now = new Date();
-  const q = panelOfAll([counts, late, approval, event]);
+  // Each source stands alone: the rows of the lists that loaded show beside
+  // the error (and Retry) of one that did not.
+  const sources = [failedJobs, late, approval, event];
+  const failed = panelOfAll(sources);
+  const q = { ...failed, ready: sources.every((s) => s.data !== undefined || s.error !== null) };
   return (
-    <HomeCard title="Needs attention" icon={LuTriangleAlert} q={q} actions={q.ready && <Count n={items.length} />}>
-      {items.length === 0 ? (
+    <HomeCard title="Needs attention" icon={LuTriangleAlert} q={q} actions={q.ready && <Count n={items.length} more={more} />}>
+      {items.length === 0 && q.error ? null : items.length === 0 ? (
         <Flex align="center" gap="2" color="fg.muted" fontSize="13px" py="2">
           <Icon as={LuCircleCheck} aria-hidden="true" color="state.succeeded.solid" />
           <span>Nothing needs attention.</span>
@@ -95,8 +104,13 @@ export function NeedsAttention({ counts }: { counts: Query<JobCounts> }) {
           </Stack>
           {items.length > shown && (
             <Button size="xs" variant="ghost" mt="2" color="link" onClick={() => setAll(!all)}>
-              {all ? "Show fewer" : `View all (${items.length})`}
+              {all ? "Show fewer" : `View all (${items.length}${more ? "+" : ""})`}
             </Button>
+          )}
+          {more && (
+            <Text fontSize="12px" color="fg.muted" mt="2">
+              Showing the newest {runPage} late or waiting runs of each kind.
+            </Text>
           )}
         </>
       )}
@@ -133,7 +147,7 @@ export function Upcoming({ q }: { q: Query<{ schedules: ScheduledJob[] }> }) {
                   <Grid
                     as="li"
                     key={`${u.job}@${u.at.getTime()}`}
-                    templateColumns="44px minmax(0, 1fr) minmax(0, 1.2fr)"
+                    templateColumns="44px minmax(0, 0.8fr) minmax(0, 1.6fr)"
                     alignItems="center"
                     gap="3"
                     h="32px"

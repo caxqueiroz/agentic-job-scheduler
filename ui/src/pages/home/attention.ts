@@ -41,3 +41,8 @@ export function attentionItems(src: { failedJobs: readonly JobSummary[]; late: r
   add(src.event, "Waiting for event");
   return items.sort((a, b) => b.at - a.at);
 }
+
+// hasMore is true when any answered list has another page: its count is a floor.
+export function hasMore(pages: readonly ({ nextPageToken: string } | undefined)[]): boolean {
+  return pages.some((p) => p !== undefined && p.nextPageToken !== "");
+}
