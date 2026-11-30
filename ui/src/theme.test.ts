@@ -19,9 +19,9 @@ const numeric = (e: Record<string, string | number>) =>
 
 // The dynamic labels summaryLabel produces for tasks and fan-outs.
 const T = TaskRunStatus;
-const open: Completion = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
-const done: Completion = { runFinished: true, runSucceeded: true, downstreamStarted: true, upstreamFailed: false };
-const stopped: Completion = { runFinished: true, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
+const open: Completion = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false, upstreamCancelled: false };
+const done: Completion = { ...open, runFinished: true, runSucceeded: true, downstreamStarted: true };
+const stopped: Completion = { ...open, runFinished: true };
 const summaryLabels = [
   summaryLabel(undefined, false),
   summaryLabel(undefined, true, open),

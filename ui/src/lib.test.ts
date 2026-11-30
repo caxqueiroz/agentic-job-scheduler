@@ -203,7 +203,7 @@ describe("fan-out rows", () => {
 });
 
 describe("fan-out completion", () => {
-  const none = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
+  const none = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false, upstreamCancelled: false };
   const one = (...instances: TaskRunStatus[]): TaskSummary => ({ instances });
 
   it.each<[string, TaskSummary | undefined, Completion, string]>([
@@ -216,7 +216,7 @@ describe("fan-out completion", () => {
     // Empty fan-outs record no rows at all.
     ["empty, run still going", undefined, none, "not started"],
     ["empty, run failed (maybe never reached)", undefined, { ...none, runFinished: true }, "did not run"],
-    ["empty, run succeeded", undefined, { runFinished: true, runSucceeded: true, downstreamStarted: false, upstreamFailed: false }, "succeeded (no items)"],
+    ["empty, run succeeded", undefined, { ...none, runFinished: true, runSucceeded: true }, "succeeded (no items)"],
     ["empty, successor started", undefined, { ...none, downstreamStarted: true }, "succeeded (no items)"],
     // A row under the task's own id is task-level evidence.
     ["the whole task was skipped", { task: TaskRunStatus.SKIPPED, instances: [] }, none, "skipped"],
@@ -238,6 +238,7 @@ describe("fan-out completion", () => {
       runSucceeded: true,
       downstreamStarted: false,
       upstreamFailed: false,
+      upstreamCancelled: false,
     });
   });
 });
@@ -352,6 +353,23 @@ describe("tasks that never ran and retries", () => {
   it("says did not run for a task that never ran on a cancelled run", () => {
     const runs = [taskRun("a", 1, T.CANCELLED, 0, 1)];
     expect(stateIn(runs, RunStatus.CANCELLED, "b")).toBe("did not run");
+  });
+
+  it("says did not run for skip rows the shutdown wrote below a cancelled task", () => {
+    const skip = (id: string) => ({ ...taskRun(id, 1, T.SKIPPED, 1), startedAt: undefined });
+    const runs = [taskRun("a", 1, T.CANCELLED, 0, 1), skip("b"), skip("c")];
+    expect(stateIn(runs, RunStatus.CANCELLED, "b")).toBe("did not run");
+    // Through tasks that never started, too.
+    expect(stateIn(runs, RunStatus.CANCELLED, "c")).toBe("did not run");
+    // A fan-out with a cancelled instance counts as cancelled.
+    expect(stateIn([taskRun("a[0]", 1, T.SUCCEEDED, 0, 1), taskRun("a[1]", 1, T.CANCELLED, 0, 1), skip("b")], RunStatus.CANCELLED, "b")).toBe("did not run");
+  });
+
+  it("keeps skipped for a skip below a task that succeeded (a false condition)", () => {
+    const skip = (id: string) => ({ ...taskRun(id, 1, T.SKIPPED, 1), startedAt: undefined });
+    const runs = [taskRun("a", 1, T.SUCCEEDED, 0, 1), skip("b"), skip("c")];
+    expect(stateIn(runs, RunStatus.SUCCEEDED, "b")).toBe("skipped");
+    expect(stateIn(runs, RunStatus.SUCCEEDED, "c")).toBe("skipped");
   });
 
   it("keeps not started while the run goes on", () => {

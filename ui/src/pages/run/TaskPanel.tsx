@@ -91,7 +91,9 @@ export function TaskPanel() {
   const one = picked > 0 && shown.length === 1 && !wholeFanOut ? shown[0] : null;
   const [taskLabel] = waitKind(summaryLabel(summary, wholeFanOut, completion), taskId, ctx.approvals, ctx.eventWaits);
   const label = one ? waitKind(taskStatus(one.status), taskId, ctx.approvals, ctx.eventWaits)[0] : taskLabel;
-  const showBadge = one !== null || summary !== undefined || (wholeFanOut && finished);
+  // A task with no attempt has a state once the run has finished (it did not
+  // run, or an upstream task failed); before that, no badge.
+  const showBadge = one !== null || summary !== undefined || (wholeFanOut && finished) || isTerminal(run.status);
   const starts = shown.map((a) => ms(a.startedAt)).filter((x) => x !== null);
   const startMs = starts.length > 0 ? Math.min(...starts) : null;
   const ends = one ? [one] : latest;

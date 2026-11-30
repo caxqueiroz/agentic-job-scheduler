@@ -258,6 +258,10 @@ export type Completion = {
   // A task upstream of this one, directly or through tasks that never ran,
   // failed: this one never runs because of it.
   upstreamFailed: boolean;
+  // Likewise one was cancelled. A cancel skips nothing downstream; only the
+  // run's shutdown does, so a skip row below a cancelled task is a task the
+  // run stopped before, not one a false condition skipped.
+  upstreamCancelled: boolean;
 };
 
 // fanOutFinished reports whether the evidence shows a fan-out task has
@@ -295,6 +299,7 @@ export function summaryLabel(s: TaskSummary | undefined, fanOut: boolean, c?: Co
     // A skipped row has no attempt that started (the orchestrator records it
     // without a start time).
     if (s.task === TaskRunStatus.SKIPPED && c?.upstreamFailed) return upstreamFailedLabel;
+    if (s.task === TaskRunStatus.SKIPPED && c?.upstreamCancelled) return ["did not run", "neutral"];
     if (retrying > 0) return ["retrying", "warn"];
     return taskStatus(s.task);
   }
@@ -325,15 +330,21 @@ function failedIn(s: TaskSummary | undefined): boolean {
   return failed > (s?.retrying ?? 0);
 }
 
+// cancelledIn reports whether a task, or one of its instances, was cancelled.
+function cancelledIn(s: TaskSummary | undefined): boolean {
+  return [s?.task, ...(s?.instances ?? [])].includes(TaskRunStatus.CANCELLED);
+}
+
 // noAttemptStarted reports whether a task has no attempt that started: no
 // row at all, or only the start-less row of a skip.
 function noAttemptStarted(s: TaskSummary | undefined): boolean {
   return s === undefined || (s.instances.length === 0 && s.task === TaskRunStatus.SKIPPED);
 }
 
-// upstreamFailed reports whether a task upstream of id failed, directly or
-// through tasks that never started themselves.
-function upstreamFailed(
+// upstreamIs reports whether a task upstream of id is one hit says, directly
+// or through tasks that never started themselves.
+function upstreamIs(
+  hit: (s: TaskSummary | undefined) => boolean,
   id: string,
   edges: readonly { from: string; to: string }[],
   summaries: ReadonlyMap<string, TaskSummary>,
@@ -343,7 +354,7 @@ function upstreamFailed(
   return edges.some((e) => {
     if (e.to !== id || seen.has(e.from)) return false;
     const u = summaries.get(e.from);
-    return failedIn(u) || (noAttemptStarted(u) && upstreamFailed(e.from, edges, summaries, seen));
+    return hit(u) || (noAttemptStarted(u) && upstreamIs(hit, e.from, edges, summaries, seen));
   });
 }
 
@@ -364,7 +375,8 @@ export function completionOf(
       const started = [...(d?.instances ?? []), ...(d?.task !== undefined ? [d.task] : [])];
       return started.some((st) => st !== TaskRunStatus.SKIPPED);
     }),
-    upstreamFailed: upstreamFailed(id, edges, summaries),
+    upstreamFailed: upstreamIs(failedIn, id, edges, summaries),
+    upstreamCancelled: upstreamIs(cancelledIn, id, edges, summaries),
   };
 }
 

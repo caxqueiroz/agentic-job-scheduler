@@ -463,6 +463,27 @@ describe("task states that are not an attempt's own", () => {
     await waitFor(() => expect(graphLine("publish")).toHaveTextContent("did not run"));
   });
 
+  it("says did not run for the skip row a cancelled run's shutdown wrote, in the graph and the task header", async () => {
+    const skipped = { ...taskRun("publish", 1, TaskRunStatus.SKIPPED, 6), startedAt: undefined };
+    const b = backend({
+      runs: [run({ status: RunStatus.CANCELLED, finishedAt: finished })],
+      taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize", 1, TaskRunStatus.CANCELLED, 5, 6), skipped],
+    });
+    const view = renderApp(b, base);
+    await waitFor(() => expect(graphLine("publish")).toHaveTextContent("did not run"));
+    view.unmount();
+    renderApp(b, `${base}/tasks/publish`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    await waitFor(() => expect(within(pane).getByText("did not run", { selector: "h1 .badge" })).toBeInTheDocument());
+  });
+
+  it("titles a task with no attempt on a finished run with its state", async () => {
+    const b = backend({ runs: [run({ status: RunStatus.FAILED, finishedAt: finished })], taskRuns: [taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom")] });
+    renderApp(b, `${base}/tasks/summarize`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    await waitFor(() => expect(within(pane).getByText("upstream failed", { selector: "h1 .badge" })).toBeInTheDocument());
+  });
+
   it("says retrying while a failed attempt waits for its retry, and keeps each attempt's own outcome", async () => {
     // fetch allows 3 attempts (specJSON); the run goes on.
     const b = backend({ taskRuns: [taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom")] });
