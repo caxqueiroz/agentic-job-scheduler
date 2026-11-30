@@ -4,10 +4,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
-import { HealthState, JobSummarySchema, RunBriefSchema, ScheduledJobSchema } from "../gen/ajs/v1/insights_pb";
+import { HealthState, JobSummarySchema, RunBriefSchema, RunStatsSchema, ScheduledJobSchema, StatsBucket } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
 import { JobScheduleSchema } from "../gen/ajs/v1/schedule_pb";
 import { backend, renderApp, run, type Backend } from "../test/backend";
+import { localDayKey } from "../time";
 import { splitPercent } from "./home/percent";
 
 const component = (name: string, state: HealthState, detail = "") => ({ component: name, state, detail });
@@ -43,10 +44,21 @@ function open(b: Backend) {
   return renderApp(b, "/");
 }
 
+// card is the section a heading titles.
+async function card(name: string) {
+  return (await screen.findByRole("heading", { name })).closest("section") as HTMLElement;
+}
+
 const spanMs = (req: { from?: { seconds: bigint }; to?: { seconds: bigint } }) => (Number(req.to?.seconds) - Number(req.from?.seconds)) * 1000;
 
+const failedJob = (name: string, runId: string, atMs: number) =>
+  create(JobSummarySchema, {
+    name,
+    recentRuns: [create(RunBriefSchema, { id: runId, status: RunStatus.FAILED, createdAt: timestampFromMs(atMs), finishedAt: timestampFromMs(atMs) })],
+  });
+
 describe("HomePage", () => {
-  it("stat pills count jobs and link to filtered lists", async () => {
+  it("KPI cards count jobs and link to filtered lists", async () => {
     const sched = (paused: boolean) => create(JobScheduleSchema, { jobName: "x", cron: "0 * * * *", paused });
     const latest = (status: RunStatus) => [create(RunBriefSchema, { id: "r", status })];
     open(
@@ -61,42 +73,66 @@ describe("HomePage", () => {
     const failed = await screen.findByRole("link", { name: /Failed jobs/ });
     expect(failed).toHaveAttribute("href", "/jobs?status=failed");
     await waitFor(() => expect(failed).toHaveTextContent("1"));
-    const running = screen.getByRole("link", { name: /Running jobs/ });
+    const running = screen.getByRole("link", { name: /Running now/ });
     expect(running).toHaveAttribute("href", "/jobs?status=running");
     expect(running).toHaveTextContent("2");
-    const active = screen.getByRole("link", { name: /Active jobs/ });
+    const active = screen.getByRole("link", { name: /Active schedules/ });
     expect(active).toHaveAttribute("href", "/jobs?scheduled=1");
     expect(active).toHaveTextContent("1");
   });
 
-  it("stat counts page through every job", async () => {
+  it("KPI counts page through every job", async () => {
     const jobs = Array.from({ length: 5 }, (_, i) =>
       create(JobSummarySchema, { name: `j${i}`, recentRuns: [create(RunBriefSchema, { id: `r${i}`, status: RunStatus.RUNNING })] }),
     );
     open(backend({ jobSummaries: jobs, summaryPageSize: 2 }));
-    const running = await screen.findByRole("link", { name: /Running jobs/ });
+    const running = await screen.findByRole("link", { name: /Running now/ });
     await waitFor(() => expect(running).toHaveTextContent("5"));
   });
 
-  it("health pills show each component's state and hover detail", async () => {
+  it("success rate is a percentage of the last 24 hours with an hourly sparkline", async () => {
+    const t = Date.now();
+    const b = backend({
+      runStats: {
+        total: { succeeded: 3, failed: 1 },
+        buckets: [create(RunStatsSchema, { start: timestampFromMs(t - hour), succeeded: 1, failed: 1 }), create(RunStatsSchema, { start: timestampFromMs(t), succeeded: 2 })],
+      },
+    });
+    open(b);
+    const rate = await screen.findByRole("link", { name: /Success rate \(24 h\)/ });
+    await waitFor(() => expect(rate).toHaveTextContent("75%"));
+    expect(rate.getAttribute("href")).toMatch(/^\/runs\?after=\d{4}-\d\d-\d\dT\d\d%3A\d\d$/);
+    expect(within(rate).getByRole("img", { name: "Hourly success rate" })).toBeInTheDocument();
+    const req = b.getRunStats.mock.calls.find((c) => c[0].bucket === StatsBucket.HOUR && Math.abs(spanMs(c[0]) - day) < 5000);
+    expect(req).toBeDefined();
+  });
+
+  it("success rate with no finished runs shows a dash", async () => {
+    open(backend({ runStats: { total: { running: 2 }, buckets: [] } }));
+    const rate = await screen.findByRole("link", { name: /Success rate/ });
+    await waitFor(() => expect(rate).toHaveTextContent("—"));
+    expect(rate).not.toHaveTextContent("NaN");
+  });
+
+  it("health lists each component with its state word and detail", async () => {
     const components = allOk.map((c) =>
       c.component === "temporal"
         ? component("temporal", HealthState.DOWN, "connection refused")
         : c.component === "orchestrator"
-          ? component("orchestrator", HealthState.DEGRADED)
+          ? component("orchestrator", HealthState.DEGRADED, "last pass 27 s ago")
           : c,
     );
     open(backend({ health: { apiVersion: "t", components, workers: { state: HealthState.OK, activeJobs: 4, activeJobsWithWorkers: 3 } } }));
-    const heading = await screen.findByRole("heading", { name: "Health" });
-    const section = heading.closest("section") as HTMLElement;
-    const temporal = await within(section).findByText("Temporal");
-    const pill = temporal.closest("[data-state]") as HTMLElement;
-    expect(pill).toHaveAttribute("data-state", "down");
-    expect(pill).toHaveAttribute("title", "connection refused");
-    expect(within(pill).getByRole("img", { name: "Down" })).toBeInTheDocument();
+    const section = await card("Health");
+    const rows = await within(section).findAllByRole("listitem");
+    const temporal = rows.find((r) => within(r).queryByText("Temporal")) as HTMLElement;
+    expect(temporal).toHaveAttribute("data-state", "down");
+    expect(within(temporal).getByText("connection refused")).toBeInTheDocument();
+    expect(within(temporal).getByText("Down")).toBeInTheDocument();
     const degraded = section.querySelector('[data-state="degraded"]') as HTMLElement;
     expect(within(degraded).getByText("Orchestrator")).toBeInTheDocument();
-    expect(section.querySelector('[data-state="ok"]')).not.toBeNull();
+    expect(within(degraded).getByText("last pass 27 s ago")).toBeInTheDocument();
+    expect(within(section).getAllByText("OK", { exact: true }).length).toBeGreaterThan(0);
     for (const l of ["API", "Postgres", "Run reconciler", "Schedule reconciler", "Slack alerts"]) {
       expect(within(section).getByText(l)).toBeInTheDocument();
     }
@@ -123,24 +159,28 @@ describe("HomePage", () => {
     expect(await screen.findByText("No active jobs")).toBeInTheDocument();
   });
 
-  it("history defaults to 24 hours and asks for stats in UTC", async () => {
+  it("runs over time defaults to 24 hours, bucketed per hour in the browser's zone", async () => {
     const b = backend();
     open(b);
+    const chart = await card("Runs over time");
+    const select = within(chart).getByRole("combobox", { name: "Range" });
+    expect(select).toHaveValue("24h");
     await waitFor(() => expect(b.getRunStats).toHaveBeenCalled());
     const req = b.getRunStats.mock.calls[0][0];
-    expect(req.timeZone).toBe("UTC");
+    expect(req.timeZone).toBe("America/Sao_Paulo");
+    expect(req.bucket).toBe(StatsBucket.HOUR);
     expect(Math.abs(spanMs(req) - day)).toBeLessThan(5000);
-    expect(screen.getByRole("combobox", { name: "Range" })).toHaveValue("24h");
   });
 
-  it("changing the range re-queries with the right from", async () => {
+  it("changing the range re-queries per day with the right from", async () => {
     const b = backend();
     open(b);
     await waitFor(() => expect(b.getRunStats).toHaveBeenCalledTimes(1));
     fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "7d" } });
     await waitFor(() => expect(b.getRunStats).toHaveBeenCalledTimes(2));
-    expect(Math.abs(spanMs(b.getRunStats.mock.calls[1][0]) - 7 * day)).toBeLessThan(5000);
-    await waitFor(() => expect(b.listRuns.mock.calls.filter((c) => c[0].late)).toHaveLength(2));
+    const req = b.getRunStats.mock.calls[1][0];
+    expect(Math.abs(spanMs(req) - 7 * day)).toBeLessThan(5000);
+    expect(req.bucket).toBe(StatsBucket.DAY);
   });
 
   it("the range options are the five windows", async () => {
@@ -152,15 +192,33 @@ describe("HomePage", () => {
     expect(labels).toEqual(["Last hour", "Last 12 hours", "Last 24 hours", "Last 7 days", "Last 30 days"]);
   });
 
-  it("the runs card has one row per state and percentages that add up to 100", async () => {
-    open(backend({ runStats: { total: { pending: 1, running: 1, succeeded: 1, failed: 0, cancelled: 0 } } }));
-    const heading = await screen.findByRole("heading", { name: "3 Runs" });
-    const card = heading.closest("section") as HTMLElement;
-    const rows = within(card).getAllByRole("listitem");
-    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["pending", "running", "succeeded", "failed", "cancelled"]);
+  it("the chart loads lazily and has its data as a table", async () => {
+    const start = Date.parse("2026-12-01T13:00:00Z");
+    open(
+      backend({
+        runStats: {
+          total: { succeeded: 4, failed: 1 },
+          buckets: [create(RunStatsSchema, { start: timestampFromMs(start), succeeded: 3, failed: 1 }), create(RunStatsSchema, { start: timestampFromMs(start + hour), succeeded: 1 })],
+        },
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "Runs over time" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByRole("rowheader")).toHaveTextContent("10:00");
+    expect(within(table).getByRole("columnheader", { name: "Succeeded" })).toBeInTheDocument();
+  });
+
+  it("run states has one row per state and percentages that add up to 100", async () => {
+    open(backend({ runStats: { total: { pending: 1, running: 1, succeeded: 1, failed: 0, cancelled: 0, late: 2 } } }));
+    const section = await card("Run states");
+    await within(section).findByText("3 runs");
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["succeeded", "failed", "running", "pending", "cancelled"]);
     const pcts = rows.map((r) => Number((within(r).getByText(/%$/).textContent ?? "").replace("%", "")));
     expect(pcts.reduce((a, b) => a + b, 0)).toBe(100);
-    expect(within(rows[3]).getByText("0%")).toBeInTheDocument();
+    expect(within(rows[1]).getByText("0%")).toBeInTheDocument();
+    expect(within(section).getByRole("link", { name: "2 late runs" })).toHaveAttribute("href", "/runs?late=1");
   });
 
   it("splitPercent adds up to 100 and handles zero", () => {
@@ -170,78 +228,97 @@ describe("HomePage", () => {
     expect(splitPercent([1, 2, 4, 8, 16]).reduce((a, b) => a + b, 0)).toBe(100);
   });
 
-  it("late and waiting lists late and waiting runs, newest first", async () => {
+  it("needs attention merges failed jobs and late or waiting runs, newest first", async () => {
     const now = Date.now();
     const slow = run({ id: "aaaaaaaa-0000-0000-0000-000000000000", jobName: "slow", createdAt: timestampFromMs(now - 3 * hour), startedAt: timestampFromMs(now - 3 * hour) });
-    const gated = run({ id: "bbbbbbbb-0000-0000-0000-000000000000", jobName: "gated", createdAt: timestampFromMs(now - hour), startedAt: timestampFromMs(now - hour) });
-    const b = backend({ runs: [slow, gated] });
+    const b = backend({ runs: [slow], jobSummaries: [failedJob("broken", "ffffffff-0000-0000-0000-000000000000", now - hour)] });
     open(b);
-    const card = (await screen.findByRole("heading", { name: "Late and waiting" })).closest("section") as HTMLElement;
-    expect(await within(card).findByText("slow")).toBeInTheDocument();
-    const names = within(card)
-      .getAllByRole("listitem")
-      .map((r) => within(r).getAllByRole("link")[0].textContent);
-    expect(names).toEqual(["gated", "slow"]);
+    const section = await card("Needs attention");
+    expect(await within(section).findByText("slow")).toBeInTheDocument();
+    const rows = within(section).getAllByRole("listitem");
+    expect(rows.map((r) => within(r).getAllByRole("link")[0].textContent)).toEqual(["broken", "slow"]);
+    expect(within(rows[0]).getByText("Failed")).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("img", { name: "failed" })).toBeInTheDocument();
+    expect(within(rows[0]).getByRole("link", { name: "Run ffffffff-0000-0000-0000-000000000000" })).toHaveAttribute("href", "/runs/ffffffff-0000-0000-0000-000000000000");
+    expect(within(rows[1]).getByText("Late")).toBeInTheDocument();
     expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ late: true }));
     expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForApproval: true }));
     expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForEvent: true }));
   });
 
-  it("late and waiting says so when empty", async () => {
-    open(backend({ runs: [] }));
-    expect(await screen.findByText("Nothing is late or waiting.")).toBeInTheDocument();
+  it("needs attention shows 8 rows, then View all shows the rest", async () => {
+    const now = Date.now();
+    const jobs = Array.from({ length: 11 }, (_, i) => failedJob(`job${String(i).padStart(2, "0")}`, `run-${i}`, now - i * hour));
+    open(backend({ runs: [], jobSummaries: jobs }));
+    const section = await card("Needs attention");
+    await within(section).findByText("job00");
+    expect(within(section).getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(within(section).getByRole("button", { name: "View all (11)" }));
+    expect(within(section).getAllByRole("listitem")).toHaveLength(11);
   });
 
-  it("next runs shows the earliest 10 across schedules, skipping paused, with words", async () => {
+  it("needs attention says so when empty", async () => {
+    open(backend({ runs: [] }));
+    expect(await screen.findByText("Nothing needs attention.")).toBeInTheDocument();
+  });
+
+  it("upcoming shows the next 8 runs by day, skipping paused, with words", async () => {
     const base = Date.now() + hour;
     const a = Array.from({ length: 8 }, (_, i) => base + i * 2 * hour);
     const c = Array.from({ length: 8 }, (_, i) => base + hour + i * 2 * hour);
     open(backend({ scheduledJobs: [scheduled("alpha", a), scheduled("beta", c), scheduled("frozen", [base - 1], { paused: true })] }));
-    const table = await screen.findByRole("table", { name: "Next runs" });
-    const rows = within(table).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(10);
-    expect(within(table).queryByText("frozen")).not.toBeInTheDocument();
-    const names = rows.map((r) => within(r).getAllByRole("link")[0].textContent);
-    expect(names).toEqual(["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta"]);
+    const section = await card("Upcoming");
+    const rows = await within(section).findAllByRole("listitem");
+    expect(rows).toHaveLength(8);
+    expect(within(section).queryByText("frozen")).not.toBeInTheDocument();
+    expect(rows.map((r) => within(r).getByRole("link").textContent)).toEqual(["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta"]);
     expect(within(rows[0]).getByText("rule of alpha")).toBeInTheDocument();
-    expect(within(rows[0]).getByText(/America\/Sao_Paulo/)).toBeInTheDocument();
-    expect(within(table).queryByText(/\* \* \*/)).not.toBeInTheDocument();
+    expect(within(section).queryByText(/\* \* \*/)).not.toBeInTheDocument();
+    // The groups are the local days of those runs.
+    const today = localDayKey(new Date());
+    const days = new Set([a[0], c[3]].map((t) => (localDayKey(new Date(t)) === today ? "Today" : "Tomorrow")));
+    for (const d of days) {
+      expect(within(section).getByText(d)).toBeInTheDocument();
+    }
   });
 
-  it("empty next runs says so", async () => {
+  it("empty upcoming says so", async () => {
     open(backend());
     expect(await screen.findByText("No runs scheduled in the next 7 days.")).toBeInTheDocument();
   });
 
-  it("coverage warning shows once per distinct text", async () => {
+  it("coverage warnings are one banner with each distinct text once", async () => {
     const w = "Calendar br has no holidays after 2026-12-31.";
     open(backend({ scheduledJobs: [scheduled("a", [], { warning: w }), scheduled("b", [], { warning: w }), scheduled("c", [], { warning: "Other." })] }));
     expect(await screen.findAllByText(w)).toHaveLength(1);
     expect(screen.getByText("Other.")).toBeInTheDocument();
+    expect(screen.getAllByRole("status", { name: "Coverage warnings" })).toHaveLength(1);
   });
 
-  it("a failing history shows its own error and Retry while health still renders", async () => {
+  it("a failing stats call shows its own error and Retry while health still renders", async () => {
     const b = backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.OK } } });
     b.getRunStats.mockImplementation(() => {
       throw new ConnectError("stats broke", Code.Internal);
     });
     open(b);
-    const history = (await screen.findByRole("heading", { name: "History" })).closest("section") as HTMLElement;
-    expect(await within(history).findByRole("alert")).toBeInTheDocument();
-    expect(within(history).getByRole("button", { name: "Retry" })).toBeInTheDocument();
-    const health = screen.getByRole("heading", { name: "Health" }).closest("section") as HTMLElement;
+    const chart = await card("Runs over time");
+    expect(await within(chart).findByRole("alert")).toBeInTheDocument();
+    expect(within(chart).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    const health = await card("Health");
     expect(await within(health).findByText("Slack alerts")).toBeInTheDocument();
     expect(within(health).queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  it("a failing stats block shows its own error and Retry", async () => {
-    const b = backend();
+  it("a failing job count shows its own error and Retry while success rate still renders", async () => {
+    const b = backend({ runStats: { total: { succeeded: 1 } } });
     b.listJobSummaries.mockImplementation(() => {
       throw new ConnectError("jobs broke", Code.Internal);
     });
     open(b);
-    const stats = (await screen.findByRole("heading", { name: "Stats" })).closest("section") as HTMLElement;
-    expect(await within(stats).findByRole("alert")).toBeInTheDocument();
-    expect(within(stats).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    const kpis = await card("Stats");
+    expect(await within(kpis).findAllByRole("alert")).not.toHaveLength(0);
+    expect(within(kpis).getAllByRole("button", { name: "Retry" }).length).toBeGreaterThan(0);
+    const rate = screen.getByRole("link", { name: /Success rate/ });
+    await waitFor(() => expect(rate).toHaveTextContent("100%"));
   });
 });

@@ -27,15 +27,15 @@ async function listAllJobs(insights: Clients["insights"], filter: { latestStatus
   return jobs;
 }
 
-export type JobCounts = { failed: number; running: number; active: number };
+export type JobCounts = { failed: number; running: number; active: number; failedJobs: JobSummary[] };
 
 // jobCounts counts jobs whose latest run failed or is running, and jobs that
-// have a schedule which is not paused.
+// have a schedule which is not paused. failedJobs feeds Needs attention.
 export async function jobCounts(insights: Clients["insights"]): Promise<JobCounts> {
   const [failed, running, scheduled] = await Promise.all([
     listAllJobs(insights, { latestStatuses: [RunStatus.FAILED] }),
     listAllJobs(insights, { latestStatuses: [RunStatus.RUNNING] }),
     listAllJobs(insights, { hasSchedule: true }),
   ]);
-  return { failed: failed.length, running: running.length, active: scheduled.filter((j) => j.schedule && !j.schedule.paused).length };
+  return { failed: failed.length, running: running.length, active: scheduled.filter((j) => j.schedule && !j.schedule.paused).length, failedJobs: failed };
 }
