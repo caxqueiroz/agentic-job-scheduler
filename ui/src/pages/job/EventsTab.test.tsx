@@ -54,10 +54,10 @@ describe("EventsTab", () => {
     await screen.findByText("order_paid", { selector: "td" });
     expect(screen.queryByText("order_refunded", { selector: "td" })).not.toBeInTheDocument();
     expect(b.listJobEvents.mock.calls[0][0].name).toBe("order_paid");
-    expect(screen.getByRole("textbox", { name: "Event name" })).toHaveValue("order_paid");
+    expect(screen.getByRole("textbox", { name: "Exact event name" })).toHaveValue("order_paid");
 
-    await userEvent.clear(screen.getByRole("textbox", { name: "Event name" }));
-    await userEvent.type(screen.getByRole("textbox", { name: "Event name" }), "order_refunded");
+    await userEvent.clear(screen.getByRole("textbox", { name: "Exact event name" }));
+    await userEvent.type(screen.getByRole("textbox", { name: "Exact event name" }), "order_refunded{Enter}");
     await screen.findByText("order_refunded", { selector: "td" });
     await waitFor(() => expect(b.listJobEvents.mock.calls.at(-1)?.[0].name).toBe("order_refunded"));
   });
@@ -78,6 +78,44 @@ describe("EventsTab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     await waitFor(() => expect(b.listJobEvents.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() => expect(screen.queryByText("ev_55", { selector: "td" })).not.toBeInTheDocument());
+  });
+
+  it("sends no request while typing; Enter sends one with the full name", async () => {
+    const b = backend({ jobEvents: { digest: [jobEvent("e1", "order_paid")] } });
+    show(b);
+    await screen.findByText("order_paid", { selector: "td" });
+    const before = b.listJobEvents.mock.calls.length;
+    const box = screen.getByRole("textbox", { name: "Exact event name" });
+    await userEvent.type(box, "order_pa");
+    expect(b.listJobEvents.mock.calls.length).toBe(before);
+    await userEvent.type(box, "id{Enter}");
+    await waitFor(() => expect(b.listJobEvents.mock.calls.length).toBe(before + 1));
+    expect(b.listJobEvents.mock.calls.at(-1)?.[0].name).toBe("order_paid");
+  });
+
+  it("drops a Load more result that arrives after the filter changed", async () => {
+    const events = Array.from({ length: 60 }, (_, i) => jobEvent(`e${i}`, `ev_${i}`));
+    const b = backend({ jobEvents: { digest: events } });
+    let release: () => void = () => {};
+    show(b);
+    await screen.findByText("ev_0", { selector: "td" });
+    // Hold the next page answer.
+    const gate = new Promise<void>((r) => (release = r));
+    b.holdListJobEvents = (req) => (req.pageToken ? gate : undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(b.listJobEvents.mock.calls.at(-1)?.[0].pageToken).not.toBe(""));
+    await userEvent.type(screen.getByRole("textbox", { name: "Exact event name" }), "ev_1{Enter}");
+    await waitFor(() => expect(b.listJobEvents.mock.calls.at(-1)?.[0].name).toBe("ev_1"));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText("ev_55", { selector: "td" })).not.toBeInTheDocument();
+  });
+
+  it("says when the open waits are capped", async () => {
+    const waits = Array.from({ length: 60 }, (_, i) => eventWait(`t${i}`, { runId: runID }));
+    const b = backend({ jobEventWaits: { digest: waits } });
+    show(b);
+    expect(await screen.findByText("Showing the first 50 open waits.")).toBeInTheDocument();
   });
 
   it("shows the webhooks with their paths to an admin session", async () => {

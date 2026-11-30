@@ -13,6 +13,7 @@
 //   webhooks        Webhook[] (by jobName)        spy listWebhooks(req)
 //                   (PermissionDenied unless scopes holds ADMIN, but the
 //                   spy still records the call: assert not.toHaveBeenCalled())
+//   holdListJobEvents  holds a ListJobEvents answer until its promise settles.
 //   insightsError   fails the three Insights RPCs; eventsError the two event
 //                   RPCs; webhooksError ListWebhooks.
 // Builders: runBrief, taskCell, gridRow, taskStats, jobFailure, jobEvent,
@@ -346,6 +347,8 @@ export type Backend = {
   // When set, ListRuns waits for the promise it returns before answering, so
   // a test can hold a response in flight.
   holdListRuns?: (req: ListRunsRequest) => Promise<void> | undefined;
+  // Likewise for ListJobEvents: the answer waits for the returned promise.
+  holdListJobEvents?: (req: ListJobEventsRequest) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<(runId: string) => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
@@ -677,12 +680,13 @@ export function transportFor(b: Backend) {
             await b.holdListRuns?.(req);
             return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
           },
-          listJobEvents(req, ctx) {
+          async listJobEvents(req, ctx) {
             authed(ctx.requestHeader);
             b.listJobEvents(req);
             if (b.eventsError) throw b.eventsError;
             const all = (b.jobEvents[req.jobName] ?? []).filter((e) => !req.name || e.name === req.name);
             const p = page(all, req.pageSize, req.pageToken);
+            await b.holdListJobEvents?.(req);
             return { events: p.items, nextPageToken: p.next };
           },
           listJobEventWaits(req, ctx) {

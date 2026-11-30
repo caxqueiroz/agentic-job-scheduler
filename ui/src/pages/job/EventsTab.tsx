@@ -1,7 +1,7 @@
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate, ValueSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Button, Code, HStack, Input, Text } from "@chakra-ui/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../../api";
@@ -78,7 +78,14 @@ function WaitsSection({ name }: { name: string }) {
   return (
     <Panel title="Open event waits" q={q}>
       {(data) => (
-        <WaitsTable waits={data.waits.filter((w) => w.status === EventWaitStatus.WAITING)} />
+        <>
+          <WaitsTable waits={data.waits.filter((w) => w.status === EventWaitStatus.WAITING)} />
+          {data.nextPageToken && (
+            <Text mt="2" fontSize="sm" color="fg.muted">
+              Showing the first {pageSize} open waits.
+            </Text>
+          )}
+        </>
       )}
     </Panel>
   );
@@ -132,11 +139,23 @@ function EventsSection({ name }: { name: string }) {
   const [more, setMore] = useState<{ items: JobEvent[]; token: string | null }>({ items: [], token: null });
   const [moreError, setMoreError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Bumped whenever the first page is reset, so a Load more answer that was
+  // in flight for an older filter or before a Refresh is dropped.
+  const generation = useRef(0);
   const resetMore = () => {
+    generation.current++;
     setMore({ items: [], token: null });
     setMoreError(null);
+    setBusy(false);
   };
   useEffect(resetMore, [first.data, filter]);
+  // The input applies on Enter or blur: the server matches names exactly, so a
+  // request per keystroke would only ask for partial names.
+  const [draft, setDraft] = useState(filter);
+  useEffect(() => setDraft(filter), [filter]);
+  const apply = () => {
+    if (draft !== filter) setState({ event: draft });
+  };
   const refresh = () => {
     resetMore();
     first.reload();
@@ -144,15 +163,17 @@ function EventsSection({ name }: { name: string }) {
 
   const token = more.token ?? first.data?.nextPageToken ?? "";
   const loadMore = async () => {
+    const gen = generation.current;
     setBusy(true);
     setMoreError(null);
     try {
       const res = await runs.listJobEvents({ jobName: name, name: filter, pageSize, pageToken: token });
+      if (gen !== generation.current) return;
       setMore((m) => ({ items: [...m.items, ...res.events], token: res.nextPageToken }));
     } catch (err) {
-      setMoreError(errorMessage(err));
+      if (gen === generation.current) setMoreError(errorMessage(err));
     } finally {
-      setBusy(false);
+      if (gen === generation.current) setBusy(false);
     }
   };
 
@@ -163,10 +184,14 @@ function EventsSection({ name }: { name: string }) {
     <Section title="Recent events">
       <HStack mb="3" gap="2" align="center">
         <Input
-          aria-label="Event name"
-          placeholder="Filter by event name"
-          value={filter}
-          onChange={(e) => setState({ event: e.target.value })}
+          aria-label="Exact event name"
+          placeholder="Exact event name"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={apply}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") apply();
+          }}
           maxW="xs"
         />
         <Button variant="outline" onClick={refresh}>
