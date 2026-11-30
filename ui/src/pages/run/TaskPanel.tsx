@@ -235,9 +235,8 @@ export function TaskPanel() {
 }
 
 // TaskActions are the task's actions: retry the run from this task once the
-// run finished without succeeding and the task ran and failed or was
-// cancelled, decide its approval (with a comment), send a
-// waited-for event. Each shows only when it applies and is disabled, with the
+// run finished without succeeding and the task ran, decide its approval
+// (with a comment), send a waited-for event. Each shows only when it applies and is disabled, with the
 // reason, without its scope. The page keys it by task row, so a comment or an
 // error never carries over to another task.
 function TaskActions({ ctx, taskId, attempts }: { ctx: RunContext; taskId: string; attempts: readonly TaskRun[] }) {
@@ -252,8 +251,10 @@ function TaskActions({ ctx, taskId, attempts }: { ctx: RunContext; taskId: strin
   const { run } = ctx;
   const scopes = session?.scopes ?? [];
   const mayRun = hasScope(scopes, Scope.RUN);
-  // A task that never started has nothing to retry from.
-  const ran = attempts.some((a) => a.status === TaskRunStatus.FAILED || a.status === TaskRunStatus.CANCELLED);
+  // Any task that ran can be retried from, succeeded ones included: the
+  // server reuses the outputs of every task whose upstream tasks succeeded
+  // (PlanReuse). A task that never started (no row, or a skip) cannot.
+  const ran = attempts.some((a) => a.startedAt !== undefined);
   const canRetry = isTerminal(run.status) && run.status !== RunStatus.SUCCEEDED && ran;
   const approvals = ctx.approvals.filter((a) => a.taskId === taskId);
   const eventWait = ctx.eventWaits.find((w) => w.taskId === taskId && w.status === EventWaitStatus.WAITING);

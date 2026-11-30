@@ -405,7 +405,7 @@ describe("task actions", () => {
     expect(within(await pane()).queryByRole("button", { name: "Retry from this task" })).not.toBeInTheDocument();
   });
 
-  it("offers Retry from this task on a failed or cancelled task, not on one that succeeded", async () => {
+  it("offers Retry from this task on any task that ran, succeeded ones included", async () => {
     const b = failedRunBackend({
       taskRuns: [
         taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
@@ -413,12 +413,21 @@ describe("task actions", () => {
         taskRun("publish", 1, TaskRunStatus.CANCELLED, 20, 21),
       ],
     });
-    const view = renderApp(b, taskPath("publish"));
+    // The server reuses any task whose upstream tasks succeeded, so a
+    // succeeded task can be run again with what follows.
+    for (const task of ["publish", "fetch", "summarize"]) {
+      const view = renderApp(b, taskPath(task));
+      await heading(new RegExp(`^${task}`));
+      expect(within(await pane()).getByRole("button", { name: "Retry from this task" })).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("offers no Retry from this task on a skipped task, which never started", async () => {
+    const skipped = { ...taskRun("publish", 1, TaskRunStatus.SKIPPED, 20), startedAt: undefined };
+    const b = failedRunBackend({ taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 20, "boom"), skipped] });
+    renderApp(b, taskPath("publish"));
     await heading(/^publish/);
-    expect(within(await pane()).getByRole("button", { name: "Retry from this task" })).toBeInTheDocument();
-    view.unmount();
-    renderApp(b, taskPath("fetch"));
-    await heading(/^fetch/);
     expect(within(await pane()).queryByRole("button", { name: "Retry from this task" })).not.toBeInTheDocument();
   });
 
