@@ -61,6 +61,22 @@ describe("two panes", () => {
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/jobs/digest/overview");
   });
 
+  it("keeps the Runs tab's page when the left pane changes", async () => {
+    const runs = Array.from({ length: 30 }, (_, i) =>
+      run({ id: `${String(i).padStart(8, "0")}-0000-0000-0000-000000000000`, status: RunStatus.SUCCEEDED }),
+    );
+    renderApp(backend({ taskGrid: grid, runs }), "/jobs/digest/runs");
+    const right = await screen.findByRole("region", { name: "Job details" });
+    await userEvent.selectOptions(await within(right).findByRole("combobox", { name: "Rows per page" }), "25");
+    await within(right).findByText("25+ runs");
+    await userEvent.click(within(right).getByRole("button", { name: /Older/ }));
+    expect(await within(right).findByText("Page 2")).toBeInTheDocument();
+    const toolbar = await screen.findByRole("toolbar", { name: "Grid or graph" });
+    await userEvent.click(within(toolbar).getByRole("button", { name: "Graph" }));
+    expect(await screen.findByRole("region", { name: "Job graph" })).toBeInTheDocument();
+    expect(within(right).getByText("Page 2")).toBeInTheDocument();
+  });
+
   it("opens on the graph for ?pane=graph", async () => {
     renderApp(backend(), "/jobs/digest/overview?pane=graph");
     expect(await screen.findByRole("region", { name: "Job graph" })).toBeInTheDocument();

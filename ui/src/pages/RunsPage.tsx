@@ -90,7 +90,9 @@ export function RunsBrowser({ fixedJob }: { fixedJob?: string }) {
     for (const [k, v] of toParams(fixedJob === undefined ? f : { ...f, job: "" })) next.append(k, v);
     setParams(next);
   };
-  const key = params.toString();
+  // The list starts over at page 1 when a filter changes, and only then: a
+  // job page's own parameters (?pane, ?runs, ?version) keep the page.
+  const key = toParams(filters).toString();
   return (
     <>
       <RunsToolbar filters={filters} hideJob={fixedJob !== undefined} onChange={apply} />
