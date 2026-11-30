@@ -1683,6 +1683,182 @@ func (x *GetTaskStatsResponse) GetTasks() []*TaskStats {
 	return nil
 }
 
+type JobFailure struct {
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	RunId        string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	FinishedAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	FailureClass FailureClass           `protobuf:"varint,3,opt,name=failure_class,json=failureClass,proto3,enum=ajs.v1.FailureClass" json:"failure_class,omitempty"`
+	// The task the explanation blames; empty for a run-level failure.
+	TaskId string `protobuf:"bytes,4,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	// One line, redacted (the explanation's summary line).
+	Summary       string `protobuf:"bytes,5,opt,name=summary,proto3" json:"summary,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobFailure) Reset() {
+	*x = JobFailure{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobFailure) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobFailure) ProtoMessage() {}
+
+func (x *JobFailure) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobFailure.ProtoReflect.Descriptor instead.
+func (*JobFailure) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *JobFailure) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *JobFailure) GetFinishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishedAt
+	}
+	return nil
+}
+
+func (x *JobFailure) GetFailureClass() FailureClass {
+	if x != nil {
+		return x.FailureClass
+	}
+	return FailureClass_FAILURE_CLASS_UNSPECIFIED
+}
+
+func (x *JobFailure) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *JobFailure) GetSummary() string {
+	if x != nil {
+		return x.Summary
+	}
+	return ""
+}
+
+type ListJobFailuresRequest struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	JobName string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	// Default 5, at most 20.
+	Limit         int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobFailuresRequest) Reset() {
+	*x = ListJobFailuresRequest{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobFailuresRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobFailuresRequest) ProtoMessage() {}
+
+func (x *ListJobFailuresRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobFailuresRequest.ProtoReflect.Descriptor instead.
+func (*ListJobFailuresRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *ListJobFailuresRequest) GetJobName() string {
+	if x != nil {
+		return x.JobName
+	}
+	return ""
+}
+
+func (x *ListJobFailuresRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListJobFailuresResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Newest first.
+	Failures      []*JobFailure `protobuf:"bytes,1,rep,name=failures,proto3" json:"failures,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobFailuresResponse) Reset() {
+	*x = ListJobFailuresResponse{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobFailuresResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobFailuresResponse) ProtoMessage() {}
+
+func (x *ListJobFailuresResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobFailuresResponse.ProtoReflect.Descriptor instead.
+func (*ListJobFailuresResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *ListJobFailuresResponse) GetFailures() []*JobFailure {
+	if x != nil {
+		return x.Failures
+	}
+	return nil
+}
+
 var File_ajs_v1_insights_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_insights_proto_rawDesc = "" +
@@ -1821,7 +1997,20 @@ const file_ajs_v1_insights_proto_rawDesc = "" +
 	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
 	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\"?\n" +
 	"\x14GetTaskStatsResponse\x12'\n" +
-	"\x05tasks\x18\x01 \x03(\v2\x11.ajs.v1.TaskStatsR\x05tasks*\xa2\x01\n" +
+	"\x05tasks\x18\x01 \x03(\v2\x11.ajs.v1.TaskStatsR\x05tasks\"\xce\x01\n" +
+	"\n" +
+	"JobFailure\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12;\n" +
+	"\vfinished_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishedAt\x129\n" +
+	"\rfailure_class\x18\x03 \x01(\x0e2\x14.ajs.v1.FailureClassR\ffailureClass\x12\x17\n" +
+	"\atask_id\x18\x04 \x01(\tR\x06taskId\x12\x18\n" +
+	"\asummary\x18\x05 \x01(\tR\asummary\"I\n" +
+	"\x16ListJobFailuresRequest\x12\x19\n" +
+	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x05R\x05limit\"I\n" +
+	"\x17ListJobFailuresResponse\x12.\n" +
+	"\bfailures\x18\x01 \x03(\v2\x12.ajs.v1.JobFailureR\bfailures*\xa2\x01\n" +
 	"\vHealthState\x12\x1c\n" +
 	"\x18HEALTH_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fHEALTH_STATE_OK\x10\x01\x12\x19\n" +
@@ -1834,14 +2023,15 @@ const file_ajs_v1_insights_proto_rawDesc = "" +
 	"\x11STATS_BUCKET_HOUR\x10\x01\x12\x14\n" +
 	"\x10STATS_BUCKET_DAY\x10\x02\x12\x15\n" +
 	"\x11STATS_BUCKET_WEEK\x10\x03\x12\x16\n" +
-	"\x12STATS_BUCKET_MONTH\x10\x042\xf1\x03\n" +
+	"\x12STATS_BUCKET_MONTH\x10\x042\xc7\x04\n" +
 	"\x0fInsightsService\x12T\n" +
 	"\x0fGetSystemHealth\x12\x1e.ajs.v1.GetSystemHealthRequest\x1a\x1f.ajs.v1.GetSystemHealthResponse\"\x00\x12W\n" +
 	"\x10ListJobSummaries\x12\x1f.ajs.v1.ListJobSummariesRequest\x1a .ajs.v1.ListJobSummariesResponse\"\x00\x12H\n" +
 	"\vGetRunStats\x12\x1a.ajs.v1.GetRunStatsRequest\x1a\x1b.ajs.v1.GetRunStatsResponse\"\x00\x12N\n" +
 	"\rListSchedules\x12\x1c.ajs.v1.ListSchedulesRequest\x1a\x1d.ajs.v1.ListSchedulesResponse\"\x00\x12H\n" +
 	"\vGetTaskGrid\x12\x1a.ajs.v1.GetTaskGridRequest\x1a\x1b.ajs.v1.GetTaskGridResponse\"\x00\x12K\n" +
-	"\fGetTaskStats\x12\x1b.ajs.v1.GetTaskStatsRequest\x1a\x1c.ajs.v1.GetTaskStatsResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\fGetTaskStats\x12\x1b.ajs.v1.GetTaskStatsRequest\x1a\x1c.ajs.v1.GetTaskStatsResponse\"\x00\x12T\n" +
+	"\x0fListJobFailures\x12\x1e.ajs.v1.ListJobFailuresRequest\x1a\x1f.ajs.v1.ListJobFailuresResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_insights_proto_rawDescOnce sync.Once
@@ -1856,7 +2046,7 @@ func file_ajs_v1_insights_proto_rawDescGZIP() []byte {
 }
 
 var file_ajs_v1_insights_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_ajs_v1_insights_proto_goTypes = []any{
 	(HealthState)(0),                 // 0: ajs.v1.HealthState
 	(StatsBucket)(0),                 // 1: ajs.v1.StatsBucket
@@ -1881,75 +2071,84 @@ var file_ajs_v1_insights_proto_goTypes = []any{
 	(*TaskStats)(nil),                // 20: ajs.v1.TaskStats
 	(*GetTaskStatsRequest)(nil),      // 21: ajs.v1.GetTaskStatsRequest
 	(*GetTaskStatsResponse)(nil),     // 22: ajs.v1.GetTaskStatsResponse
-	(*timestamppb.Timestamp)(nil),    // 23: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 24: google.protobuf.Duration
-	(RunStatus)(0),                   // 25: ajs.v1.RunStatus
-	(*JobSchedule)(nil),              // 26: ajs.v1.JobSchedule
-	(*Holiday)(nil),                  // 27: ajs.v1.Holiday
-	(TaskRunStatus)(0),               // 28: ajs.v1.TaskRunStatus
+	(*JobFailure)(nil),               // 23: ajs.v1.JobFailure
+	(*ListJobFailuresRequest)(nil),   // 24: ajs.v1.ListJobFailuresRequest
+	(*ListJobFailuresResponse)(nil),  // 25: ajs.v1.ListJobFailuresResponse
+	(*timestamppb.Timestamp)(nil),    // 26: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 27: google.protobuf.Duration
+	(RunStatus)(0),                   // 28: ajs.v1.RunStatus
+	(*JobSchedule)(nil),              // 29: ajs.v1.JobSchedule
+	(*Holiday)(nil),                  // 30: ajs.v1.Holiday
+	(TaskRunStatus)(0),               // 31: ajs.v1.TaskRunStatus
+	(FailureClass)(0),                // 32: ajs.v1.FailureClass
 }
 var file_ajs_v1_insights_proto_depIdxs = []int32{
 	0,  // 0: ajs.v1.ComponentHealth.state:type_name -> ajs.v1.HealthState
-	23, // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
-	24, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
+	26, // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
+	27, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
 	0,  // 3: ajs.v1.WorkerHealth.state:type_name -> ajs.v1.HealthState
 	2,  // 4: ajs.v1.GetSystemHealthResponse.components:type_name -> ajs.v1.ComponentHealth
 	3,  // 5: ajs.v1.GetSystemHealthResponse.workers:type_name -> ajs.v1.WorkerHealth
-	23, // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
-	25, // 7: ajs.v1.RunBrief.status:type_name -> ajs.v1.RunStatus
-	23, // 8: ajs.v1.RunBrief.created_at:type_name -> google.protobuf.Timestamp
-	23, // 9: ajs.v1.RunBrief.started_at:type_name -> google.protobuf.Timestamp
-	23, // 10: ajs.v1.RunBrief.finished_at:type_name -> google.protobuf.Timestamp
-	24, // 11: ajs.v1.RunBrief.duration:type_name -> google.protobuf.Duration
-	26, // 12: ajs.v1.JobSummary.schedule:type_name -> ajs.v1.JobSchedule
-	23, // 13: ajs.v1.JobSummary.next_run_at:type_name -> google.protobuf.Timestamp
+	26, // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
+	28, // 7: ajs.v1.RunBrief.status:type_name -> ajs.v1.RunStatus
+	26, // 8: ajs.v1.RunBrief.created_at:type_name -> google.protobuf.Timestamp
+	26, // 9: ajs.v1.RunBrief.started_at:type_name -> google.protobuf.Timestamp
+	26, // 10: ajs.v1.RunBrief.finished_at:type_name -> google.protobuf.Timestamp
+	27, // 11: ajs.v1.RunBrief.duration:type_name -> google.protobuf.Duration
+	29, // 12: ajs.v1.JobSummary.schedule:type_name -> ajs.v1.JobSchedule
+	26, // 13: ajs.v1.JobSummary.next_run_at:type_name -> google.protobuf.Timestamp
 	6,  // 14: ajs.v1.JobSummary.recent_runs:type_name -> ajs.v1.RunBrief
-	23, // 15: ajs.v1.ListJobSummariesRequest.range_from:type_name -> google.protobuf.Timestamp
-	25, // 16: ajs.v1.ListJobSummariesRequest.latest_statuses:type_name -> ajs.v1.RunStatus
+	26, // 15: ajs.v1.ListJobSummariesRequest.range_from:type_name -> google.protobuf.Timestamp
+	28, // 16: ajs.v1.ListJobSummariesRequest.latest_statuses:type_name -> ajs.v1.RunStatus
 	7,  // 17: ajs.v1.ListJobSummariesResponse.jobs:type_name -> ajs.v1.JobSummary
-	23, // 18: ajs.v1.RunStats.start:type_name -> google.protobuf.Timestamp
-	24, // 19: ajs.v1.RunStats.duration_p50:type_name -> google.protobuf.Duration
-	24, // 20: ajs.v1.RunStats.duration_p95:type_name -> google.protobuf.Duration
-	23, // 21: ajs.v1.GetRunStatsRequest.from:type_name -> google.protobuf.Timestamp
-	23, // 22: ajs.v1.GetRunStatsRequest.to:type_name -> google.protobuf.Timestamp
+	26, // 18: ajs.v1.RunStats.start:type_name -> google.protobuf.Timestamp
+	27, // 19: ajs.v1.RunStats.duration_p50:type_name -> google.protobuf.Duration
+	27, // 20: ajs.v1.RunStats.duration_p95:type_name -> google.protobuf.Duration
+	26, // 21: ajs.v1.GetRunStatsRequest.from:type_name -> google.protobuf.Timestamp
+	26, // 22: ajs.v1.GetRunStatsRequest.to:type_name -> google.protobuf.Timestamp
 	1,  // 23: ajs.v1.GetRunStatsRequest.bucket:type_name -> ajs.v1.StatsBucket
 	10, // 24: ajs.v1.GetRunStatsResponse.buckets:type_name -> ajs.v1.RunStats
 	10, // 25: ajs.v1.GetRunStatsResponse.total:type_name -> ajs.v1.RunStats
-	26, // 26: ajs.v1.ScheduledJob.schedule:type_name -> ajs.v1.JobSchedule
-	23, // 27: ajs.v1.ScheduledJob.run_times:type_name -> google.protobuf.Timestamp
-	27, // 28: ajs.v1.ScheduledJob.holidays:type_name -> ajs.v1.Holiday
-	23, // 29: ajs.v1.ListSchedulesRequest.from:type_name -> google.protobuf.Timestamp
-	23, // 30: ajs.v1.ListSchedulesRequest.to:type_name -> google.protobuf.Timestamp
+	29, // 26: ajs.v1.ScheduledJob.schedule:type_name -> ajs.v1.JobSchedule
+	26, // 27: ajs.v1.ScheduledJob.run_times:type_name -> google.protobuf.Timestamp
+	30, // 28: ajs.v1.ScheduledJob.holidays:type_name -> ajs.v1.Holiday
+	26, // 29: ajs.v1.ListSchedulesRequest.from:type_name -> google.protobuf.Timestamp
+	26, // 30: ajs.v1.ListSchedulesRequest.to:type_name -> google.protobuf.Timestamp
 	13, // 31: ajs.v1.ListSchedulesResponse.schedules:type_name -> ajs.v1.ScheduledJob
-	28, // 32: ajs.v1.TaskCell.status:type_name -> ajs.v1.TaskRunStatus
-	23, // 33: ajs.v1.TaskCell.started_at:type_name -> google.protobuf.Timestamp
-	23, // 34: ajs.v1.TaskCell.finished_at:type_name -> google.protobuf.Timestamp
+	31, // 32: ajs.v1.TaskCell.status:type_name -> ajs.v1.TaskRunStatus
+	26, // 33: ajs.v1.TaskCell.started_at:type_name -> google.protobuf.Timestamp
+	26, // 34: ajs.v1.TaskCell.finished_at:type_name -> google.protobuf.Timestamp
 	16, // 35: ajs.v1.GridRow.cells:type_name -> ajs.v1.TaskCell
 	6,  // 36: ajs.v1.GetTaskGridResponse.runs:type_name -> ajs.v1.RunBrief
 	17, // 37: ajs.v1.GetTaskGridResponse.rows:type_name -> ajs.v1.GridRow
-	24, // 38: ajs.v1.TaskStats.duration_p50:type_name -> google.protobuf.Duration
-	24, // 39: ajs.v1.TaskStats.duration_p95:type_name -> google.protobuf.Duration
-	24, // 40: ajs.v1.TaskStats.previous_p50:type_name -> google.protobuf.Duration
-	23, // 41: ajs.v1.GetTaskStatsRequest.from:type_name -> google.protobuf.Timestamp
-	23, // 42: ajs.v1.GetTaskStatsRequest.to:type_name -> google.protobuf.Timestamp
+	27, // 38: ajs.v1.TaskStats.duration_p50:type_name -> google.protobuf.Duration
+	27, // 39: ajs.v1.TaskStats.duration_p95:type_name -> google.protobuf.Duration
+	27, // 40: ajs.v1.TaskStats.previous_p50:type_name -> google.protobuf.Duration
+	26, // 41: ajs.v1.GetTaskStatsRequest.from:type_name -> google.protobuf.Timestamp
+	26, // 42: ajs.v1.GetTaskStatsRequest.to:type_name -> google.protobuf.Timestamp
 	20, // 43: ajs.v1.GetTaskStatsResponse.tasks:type_name -> ajs.v1.TaskStats
-	4,  // 44: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
-	8,  // 45: ajs.v1.InsightsService.ListJobSummaries:input_type -> ajs.v1.ListJobSummariesRequest
-	11, // 46: ajs.v1.InsightsService.GetRunStats:input_type -> ajs.v1.GetRunStatsRequest
-	14, // 47: ajs.v1.InsightsService.ListSchedules:input_type -> ajs.v1.ListSchedulesRequest
-	18, // 48: ajs.v1.InsightsService.GetTaskGrid:input_type -> ajs.v1.GetTaskGridRequest
-	21, // 49: ajs.v1.InsightsService.GetTaskStats:input_type -> ajs.v1.GetTaskStatsRequest
-	5,  // 50: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
-	9,  // 51: ajs.v1.InsightsService.ListJobSummaries:output_type -> ajs.v1.ListJobSummariesResponse
-	12, // 52: ajs.v1.InsightsService.GetRunStats:output_type -> ajs.v1.GetRunStatsResponse
-	15, // 53: ajs.v1.InsightsService.ListSchedules:output_type -> ajs.v1.ListSchedulesResponse
-	19, // 54: ajs.v1.InsightsService.GetTaskGrid:output_type -> ajs.v1.GetTaskGridResponse
-	22, // 55: ajs.v1.InsightsService.GetTaskStats:output_type -> ajs.v1.GetTaskStatsResponse
-	50, // [50:56] is the sub-list for method output_type
-	44, // [44:50] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	26, // 44: ajs.v1.JobFailure.finished_at:type_name -> google.protobuf.Timestamp
+	32, // 45: ajs.v1.JobFailure.failure_class:type_name -> ajs.v1.FailureClass
+	23, // 46: ajs.v1.ListJobFailuresResponse.failures:type_name -> ajs.v1.JobFailure
+	4,  // 47: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
+	8,  // 48: ajs.v1.InsightsService.ListJobSummaries:input_type -> ajs.v1.ListJobSummariesRequest
+	11, // 49: ajs.v1.InsightsService.GetRunStats:input_type -> ajs.v1.GetRunStatsRequest
+	14, // 50: ajs.v1.InsightsService.ListSchedules:input_type -> ajs.v1.ListSchedulesRequest
+	18, // 51: ajs.v1.InsightsService.GetTaskGrid:input_type -> ajs.v1.GetTaskGridRequest
+	21, // 52: ajs.v1.InsightsService.GetTaskStats:input_type -> ajs.v1.GetTaskStatsRequest
+	24, // 53: ajs.v1.InsightsService.ListJobFailures:input_type -> ajs.v1.ListJobFailuresRequest
+	5,  // 54: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
+	9,  // 55: ajs.v1.InsightsService.ListJobSummaries:output_type -> ajs.v1.ListJobSummariesResponse
+	12, // 56: ajs.v1.InsightsService.GetRunStats:output_type -> ajs.v1.GetRunStatsResponse
+	15, // 57: ajs.v1.InsightsService.ListSchedules:output_type -> ajs.v1.ListSchedulesResponse
+	19, // 58: ajs.v1.InsightsService.GetTaskGrid:output_type -> ajs.v1.GetTaskGridResponse
+	22, // 59: ajs.v1.InsightsService.GetTaskStats:output_type -> ajs.v1.GetTaskStatsResponse
+	25, // 60: ajs.v1.InsightsService.ListJobFailures:output_type -> ajs.v1.ListJobFailuresResponse
+	54, // [54:61] is the sub-list for method output_type
+	47, // [47:54] is the sub-list for method input_type
+	47, // [47:47] is the sub-list for extension type_name
+	47, // [47:47] is the sub-list for extension extendee
+	0,  // [0:47] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_insights_proto_init() }
@@ -1967,7 +2166,7 @@ func file_ajs_v1_insights_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_insights_proto_rawDesc), len(file_ajs_v1_insights_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   21,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

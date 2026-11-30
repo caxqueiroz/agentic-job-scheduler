@@ -51,6 +51,9 @@ const (
 	// InsightsServiceGetTaskStatsProcedure is the fully-qualified name of the InsightsService's
 	// GetTaskStats RPC.
 	InsightsServiceGetTaskStatsProcedure = "/ajs.v1.InsightsService/GetTaskStats"
+	// InsightsServiceListJobFailuresProcedure is the fully-qualified name of the InsightsService's
+	// ListJobFailures RPC.
+	InsightsServiceListJobFailuresProcedure = "/ajs.v1.InsightsService/ListJobFailures"
 )
 
 // InsightsServiceClient is a client for the ajs.v1.InsightsService service.
@@ -74,6 +77,10 @@ type InsightsServiceClient interface {
 	// GetTaskStats returns per-task duration percentiles, failures, tokens and
 	// cost of a job's runs created in a range, for the job page's Overview.
 	GetTaskStats(context.Context, *connect.Request[v1.GetTaskStatsRequest]) (*connect.Response[v1.GetTaskStatsResponse], error)
+	// ListJobFailures returns a job's most recent failed runs with the failure
+	// class and a one-line explanation, for the job page's Overview. It never
+	// asks for a language model summary.
+	ListJobFailures(context.Context, *connect.Request[v1.ListJobFailuresRequest]) (*connect.Response[v1.ListJobFailuresResponse], error)
 }
 
 // NewInsightsServiceClient constructs a client for the ajs.v1.InsightsService service. By default,
@@ -123,6 +130,12 @@ func NewInsightsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(insightsServiceMethods.ByName("GetTaskStats")),
 			connect.WithClientOptions(opts...),
 		),
+		listJobFailures: connect.NewClient[v1.ListJobFailuresRequest, v1.ListJobFailuresResponse](
+			httpClient,
+			baseURL+InsightsServiceListJobFailuresProcedure,
+			connect.WithSchema(insightsServiceMethods.ByName("ListJobFailures")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -134,6 +147,7 @@ type insightsServiceClient struct {
 	listSchedules    *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
 	getTaskGrid      *connect.Client[v1.GetTaskGridRequest, v1.GetTaskGridResponse]
 	getTaskStats     *connect.Client[v1.GetTaskStatsRequest, v1.GetTaskStatsResponse]
+	listJobFailures  *connect.Client[v1.ListJobFailuresRequest, v1.ListJobFailuresResponse]
 }
 
 // GetSystemHealth calls ajs.v1.InsightsService.GetSystemHealth.
@@ -166,6 +180,11 @@ func (c *insightsServiceClient) GetTaskStats(ctx context.Context, req *connect.R
 	return c.getTaskStats.CallUnary(ctx, req)
 }
 
+// ListJobFailures calls ajs.v1.InsightsService.ListJobFailures.
+func (c *insightsServiceClient) ListJobFailures(ctx context.Context, req *connect.Request[v1.ListJobFailuresRequest]) (*connect.Response[v1.ListJobFailuresResponse], error) {
+	return c.listJobFailures.CallUnary(ctx, req)
+}
+
 // InsightsServiceHandler is an implementation of the ajs.v1.InsightsService service.
 type InsightsServiceHandler interface {
 	// GetSystemHealth reports the state of the API's parts and of the workers.
@@ -187,6 +206,10 @@ type InsightsServiceHandler interface {
 	// GetTaskStats returns per-task duration percentiles, failures, tokens and
 	// cost of a job's runs created in a range, for the job page's Overview.
 	GetTaskStats(context.Context, *connect.Request[v1.GetTaskStatsRequest]) (*connect.Response[v1.GetTaskStatsResponse], error)
+	// ListJobFailures returns a job's most recent failed runs with the failure
+	// class and a one-line explanation, for the job page's Overview. It never
+	// asks for a language model summary.
+	ListJobFailures(context.Context, *connect.Request[v1.ListJobFailuresRequest]) (*connect.Response[v1.ListJobFailuresResponse], error)
 }
 
 // NewInsightsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -232,6 +255,12 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(insightsServiceMethods.ByName("GetTaskStats")),
 		connect.WithHandlerOptions(opts...),
 	)
+	insightsServiceListJobFailuresHandler := connect.NewUnaryHandler(
+		InsightsServiceListJobFailuresProcedure,
+		svc.ListJobFailures,
+		connect.WithSchema(insightsServiceMethods.ByName("ListJobFailures")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.InsightsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case InsightsServiceGetSystemHealthProcedure:
@@ -246,6 +275,8 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 			insightsServiceGetTaskGridHandler.ServeHTTP(w, r)
 		case InsightsServiceGetTaskStatsProcedure:
 			insightsServiceGetTaskStatsHandler.ServeHTTP(w, r)
+		case InsightsServiceListJobFailuresProcedure:
+			insightsServiceListJobFailuresHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -277,4 +308,8 @@ func (UnimplementedInsightsServiceHandler) GetTaskGrid(context.Context, *connect
 
 func (UnimplementedInsightsServiceHandler) GetTaskStats(context.Context, *connect.Request[v1.GetTaskStatsRequest]) (*connect.Response[v1.GetTaskStatsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.GetTaskStats is not implemented"))
+}
+
+func (UnimplementedInsightsServiceHandler) ListJobFailures(context.Context, *connect.Request[v1.ListJobFailuresRequest]) (*connect.Response[v1.ListJobFailuresResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.ListJobFailures is not implemented"))
 }

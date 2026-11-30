@@ -37,6 +37,11 @@ service InsightsService {
   // GetTaskStats returns per-task duration percentiles, failures, tokens and
   // cost of a job's runs created in a range, for the job page's Overview.
   rpc GetTaskStats(GetTaskStatsRequest) returns (GetTaskStatsResponse) {}
+
+  // ListJobFailures returns a job's most recent failed runs with the failure
+  // class and a one-line explanation, for the job page's Overview. It never
+  // asks for a language model summary.
+  rpc ListJobFailures(ListJobFailuresRequest) returns (ListJobFailuresResponse) {}
 }
 
 enum HealthState {
@@ -263,4 +268,25 @@ message GetTaskStatsRequest {
 message GetTaskStatsResponse {
   // By duration_p50 descending, tasks without a p50 last, then by task_id.
   repeated TaskStats tasks = 1;
+}
+
+message JobFailure {
+  string run_id = 1;
+  google.protobuf.Timestamp finished_at = 2;
+  FailureClass failure_class = 3;
+  // The task the explanation blames; empty for a run-level failure.
+  string task_id = 4;
+  // One line, redacted (the explanation's summary line).
+  string summary = 5;
+}
+
+message ListJobFailuresRequest {
+  string job_name = 1;
+  // Default 5, at most 20.
+  int32 limit = 2;
+}
+
+message ListJobFailuresResponse {
+  // Newest first.
+  repeated JobFailure failures = 1;
 }

@@ -60,27 +60,43 @@ func (s *RunServer) ExplainFailure(ctx context.Context, req *connect.Request[ajs
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: p.NamespaceID, RunID: id})
+	in, err := s.failureInput(ctx, p.NamespaceID, r)
 	if err != nil {
-		return nil, s.internalError(ctx, "list task runs failed", err)
+		return nil, err
 	}
-	run, err := runToProto(r, s.now())
+	e := explain.Failure(in)
+	if req.Msg.GetIncludeLlmSummary() && s.summaries.Enabled && e.GetStatus() == ajsv1.RunStatus_RUN_STATUS_FAILED {
+		s.addSummary(ctx, p.NamespaceID, id, e)
+	}
+	return connect.NewResponse(&ajsv1.ExplainFailureResponse{Explanation: e}), nil
+}
+
+// failureInput gathers what explain.Failure needs for a run: its task
+// attempts, the job graph, and the inputs and last log lines of the failed
+// tasks. It never asks for a language model summary; ExplainFailure does that
+// after it, and only when asked.
+func (h *handlers) failureInput(ctx context.Context, nsID uuid.UUID, r runRow) (explain.FailureInput, error) {
+	rows, err := h.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: nsID, RunID: r.ID})
 	if err != nil {
-		return nil, s.internalError(ctx, "encode run failed", err)
+		return explain.FailureInput{}, h.internalError(ctx, "list task runs failed", err)
+	}
+	run, err := runToProto(r, h.now())
+	if err != nil {
+		return explain.FailureInput{}, h.internalError(ctx, "encode run failed", err)
 	}
 	in := explain.FailureInput{Run: run, Inputs: map[string]map[string]any{}, Logs: map[string][]*ajsv1.LogLine{}}
 	last := map[string]db.TaskRun{}
 	for _, t := range rows {
 		tr, err := taskRunToProto(t)
 		if err != nil {
-			return nil, s.internalError(ctx, "encode task run failed", err)
+			return explain.FailureInput{}, h.internalError(ctx, "encode task run failed", err)
 		}
 		in.TaskRuns = append(in.TaskRuns, tr)
 		if cur, ok := last[t.TaskID]; !ok || t.Attempt >= cur.Attempt {
 			last[t.TaskID] = t
 		}
 	}
-	if g := s.graphOf(ctx, p.NamespaceID, r.JobVersionID); g != nil {
+	if g := h.graphOf(ctx, nsID, r.JobVersionID); g != nil {
 		in.Upstream = g.UpstreamAll()
 		in.Optional = map[string]bool{}
 		for _, tid := range g.IDs() {
@@ -91,15 +107,11 @@ func (s *RunServer) ExplainFailure(ctx context.Context, req *connect.Request[ajs
 		if t.Status != runs.StatusFailed && t.Status != "cancelled" {
 			continue
 		}
-		if err := s.addFailedTaskDetail(ctx, p.NamespaceID, id, row, t, &in); err != nil {
-			return nil, err
+		if err := h.addFailedTaskDetail(ctx, nsID, r.ID, row, t, &in); err != nil {
+			return explain.FailureInput{}, err
 		}
 	}
-	e := explain.Failure(in)
-	if req.Msg.GetIncludeLlmSummary() && s.summaries.Enabled && e.GetStatus() == ajsv1.RunStatus_RUN_STATUS_FAILED {
-		s.addSummary(ctx, p.NamespaceID, id, e)
-	}
-	return connect.NewResponse(&ajsv1.ExplainFailureResponse{Explanation: e}), nil
+	return in, nil
 }
 
 // graphOf returns the task graph of a job version, or nil when its spec
