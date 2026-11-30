@@ -74,7 +74,7 @@ describe("sign-out", () => {
       runs: [run({ id: "aaaaaaaa-0000-0000-0000-000000000001", status: RunStatus.FAILED })],
       holdListRuns: () => (calls++ === 0 ? held : undefined),
     });
-    renderApp(b, "/jobs");
+    renderApp(b, "/runs");
     const user = userEvent.setup();
     expect(await screen.findByText("alpha")).toBeInTheDocument();
     await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
@@ -88,31 +88,10 @@ describe("sign-out", () => {
     expect(await screen.findByRole("link", { name: "digest" })).toBeInTheDocument();
 
     act(() => release());
-    expect(await screen.findByText("succeeded")).toBeInTheDocument();
-    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    const table = screen.getByRole("table");
+    expect(await within(table).findByText("succeeded")).toBeInTheDocument();
+    expect(within(table).queryByText("failed")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "aaaaaaaa" })).not.toBeInTheDocument();
-  });
-});
-
-describe("jobs page", () => {
-  it("lists jobs with last run status and schedule, and searches by name", async () => {
-    const b = backend({
-      jobs: [job("digest"), job("cleanup", 1)],
-      versions: [version("digest", 2), version("cleanup", 1, { tasks: [{ id: "sweep" }] })],
-      runs: [run({ status: RunStatus.FAILED })],
-    });
-    renderApp(b, "/jobs");
-
-    const digest = (await screen.findByRole("link", { name: "digest" })).closest("tr")!;
-    expect(await within(digest).findByText("failed")).toBeInTheDocument();
-    expect(within(digest).getByText("0 6 * * * (UTC)")).toBeInTheDocument();
-    const cleanup = screen.getByRole("link", { name: "cleanup" }).closest("tr")!;
-    expect(await within(cleanup).findByText("never run")).toBeInTheDocument();
-    expect(within(cleanup).getByText("manual")).toBeInTheDocument();
-
-    await userEvent.type(screen.getByLabelText("Search"), "clean");
-    expect(screen.queryByRole("link", { name: "digest" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "cleanup" })).toBeInTheDocument();
   });
 });
 

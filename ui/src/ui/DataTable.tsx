@@ -7,6 +7,7 @@ import {
   useTable,
   type ColumnDef,
   type RowData,
+  type SortingState,
 } from "@tanstack/react-table";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown } from "react-icons/lu";
 
@@ -29,14 +30,30 @@ type Props<T extends RowData> = {
   // Shown instead of the table when there are no rows.
   empty: string;
   getRowId: (row: T) => string;
+  // Controlled sorting, for a page that keeps it in the URL. Without both,
+  // the table keeps its own sort state.
+  sorting?: SortingState;
+  onSortingChange?: (sorting: SortingState) => void;
 };
 
 // DataTable is a table on TanStack Table, in a box that scrolls sideways so a
 // wide table never widens the page.
-export function DataTable<T extends RowData>({ columns, data, caption, empty, getRowId }: Props<T>) {
+export function DataTable<T extends RowData>({ columns, data, caption, empty, getRowId, sorting, onSortingChange }: Props<T>) {
   // Sorting is off unless a column turns it on.
   const cols = columns.map((c) => ({ enableSorting: false, ...c }) as DataColumn<T>);
-  const table = useTable({ features, columns: cols, data, getRowId });
+  const controlled = sorting !== undefined && onSortingChange !== undefined;
+  const table = useTable({
+    features,
+    columns: cols,
+    data,
+    getRowId,
+    ...(controlled
+      ? {
+          state: { sorting },
+          onSortingChange: (u) => onSortingChange(typeof u === "function" ? u(sorting) : u),
+        }
+      : {}),
+  });
 
   if (data.length === 0) {
     return <EmptyState>{empty}</EmptyState>;

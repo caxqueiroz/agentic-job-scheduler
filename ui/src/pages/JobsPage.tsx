@@ -1,73 +1,177 @@
-import { Button, Field, Input, Text } from "@chakra-ui/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { timestampDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Alert, Badge, Button, Checkbox, Field, Flex, Input, NativeSelect, Switch, Text } from "@chakra-ui/react";
+import type { SortingState } from "@tanstack/react-table";
+import { useEffect, useMemo, useState } from "react";
 
-import { errorMessage } from "../api";
-import { formatTime, none } from "../format";
-import type { Job } from "../gen/ajs/v1/job_pb";
-import { useClients } from "../useSession";
-import { parseSpec, scheduleOf } from "../spec";
-import { runStatus } from "../status";
+import { errorMessage, hasScope } from "../api";
+import { none } from "../format";
+import type { JobSummary } from "../gen/ajs/v1/insights_pb";
+import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { filterableRunStatuses, runStatus } from "../status";
+import { relativeTime, utcTitle, zoneTime } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
 import { PageHeader } from "../ui/PageHeader";
+import { RunBars } from "../ui/RunBars";
 import { ErrorState, Loading } from "../ui/States";
 import { StatusBadge } from "../ui/StatusBadge";
 import { useQuery } from "../useQuery";
+import { useSearchState } from "../useSearchState";
+import { useClients, useSession } from "../useSession";
 
-type Page = { jobs: Job[]; next: string; loading: boolean; error: string | null };
+const pollMs = () => 30_000;
+const pageSize = 500;
+const day = 24 * 3_600_000;
+const defaults = { q: "", status: "", scheduled: "", sort: "name", desc: "" };
+const noRunScope = "Needs a token with the run scope";
+
+// statusByName maps a status name of the URL to its RunStatus; an unknown name
+// is no filter.
+function statusByName(name: string): RunStatus | undefined {
+  return filterableRunStatuses.find((s) => runStatus(s)[0] === name);
+}
+
+// successRate is succeeded over succeeded plus failed, or null with neither.
+function successRate(j: JobSummary): number | null {
+  const done = j.succeeded + j.failed;
+  return done === 0 ? null : j.succeeded / done;
+}
 
 export function JobsPage() {
-  const { jobs } = useClients();
-  const [page, setPage] = useState<Page>({ jobs: [], next: "", loading: true, error: null });
-  const [search, setSearch] = useState("");
+  const { insights, schedules } = useClients();
+  const { session } = useSession();
+  const canRun = hasScope(session?.scopes ?? [], Scope.RUN);
+  const [f, set] = useSearchState(defaults);
 
-  const load = useCallback(
-    async (pageToken: string) => {
-      setPage((p) => ({ ...p, loading: true, error: null }));
-      try {
-        const res = await jobs.listJobs({ pageToken, pageSize: 100 });
-        setPage((p) => ({
-          jobs: pageToken ? [...p.jobs, ...res.jobs] : res.jobs,
-          next: res.nextPageToken,
-          loading: false,
-          error: null,
-        }));
-      } catch (err) {
-        setPage((p) => ({ ...p, loading: false, error: errorMessage(err) }));
-      }
-    },
-    [jobs],
-  );
+  // The search box types freely and writes to the URL after a pause.
+  const [text, setText] = useState(f.q);
   useEffect(() => {
-    void load("");
-  }, [load]);
+    if (text === f.q) {
+      return;
+    }
+    const t = setTimeout(() => set({ q: text }), 300);
+    return () => clearTimeout(t);
+  }, [text, f.q, set]);
 
-  const q = search.trim().toLowerCase();
-  const shown = q ? page.jobs.filter((j) => j.name.toLowerCase().includes(q)) : page.jobs;
-  const columns = useMemo(() => jobColumns(), []);
+  const status = statusByName(f.status);
+  const scheduled = f.scheduled === "1";
+  const filterKey = `${f.q}|${status ?? ""}|${scheduled}`;
+  const [pause, setPause] = useState<{ error: string | null }>({ error: null });
+
+  const request = (pageToken: string) => {
+    return insights.listJobSummaries({
+      nameContains: f.q,
+      latestStatuses: status === undefined ? [] : [status],
+      hasSchedule: scheduled ? true : undefined,
+      rangeFrom: timestampFromMs(Date.now() - 30 * day),
+      recentRuns: 14,
+      pageSize,
+      pageToken,
+    });
+  };
+  const first = useQuery(`jobs:${filterKey}`, () => request(""), { pollMs });
+
+  // Later pages are kept with the filter they were fetched for.
+  const [more, setMore] = useState<{ key: string; rows: JobSummary[]; next: string | null; busy: boolean; error: string | null }>({
+    key: "",
+    rows: [],
+    next: null,
+    busy: false,
+    error: null,
+  });
+  const extra = more.key === filterKey ? more : null;
+  const loadMore = async (token: string) => {
+    setMore({ key: filterKey, rows: extra?.rows ?? [], next: token, busy: true, error: null });
+    try {
+      const res = await request(token);
+      setMore((m) => ({ key: filterKey, rows: [...(m.key === filterKey ? m.rows : []), ...res.jobs], next: res.nextPageToken, busy: false, error: null }));
+    } catch (err) {
+      setMore((m) => ({ ...m, busy: false, error: errorMessage(err) }));
+    }
+  };
+  const nextToken = extra ? extra.next : (first.data?.nextPageToken ?? "");
+
+  const rows = useMemo(() => {
+    const all = [...(first.data?.jobs ?? []), ...(extra?.rows ?? [])];
+    const seen = new Set<string>();
+    return all.filter((j) => !seen.has(j.name) && seen.add(j.name));
+  }, [first.data, extra]);
+
+  const toggle = async (j: JobSummary, active: boolean) => {
+    setPause({ error: null });
+    try {
+      if (active) {
+        await schedules.resumeSchedule({ jobName: j.name });
+      } else {
+        await schedules.pauseSchedule({ jobName: j.name, note: "" });
+      }
+      first.reload();
+    } catch (err) {
+      setPause({ error: `Couldn't ${active ? "resume" : "pause"} ${j.name}: ${errorMessage(err)}` });
+    }
+  };
+
+  const columns = useMemo(() => jobColumns(canRun, toggle), [canRun, schedules, first.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sorting: SortingState = [{ id: f.sort, desc: f.desc === "1" }];
+  const filtered = f.q !== "" || status !== undefined || scheduled;
 
   return (
     <>
       <PageHeader title="Jobs" />
-      <Field.Root maxW="sm" mb="4">
-        <Field.Label>Search</Field.Label>
-        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Job name" />
-      </Field.Root>
-      {page.error && <ErrorState message={page.error} onRetry={() => void load("")} />}
-      {page.loading && page.jobs.length === 0 ? (
+      <Flex gap="4" wrap="wrap" align="flex-end" mb="4">
+        <Field.Root w="64">
+          <Field.Label>Search</Field.Label>
+          <Input type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder="Job name" />
+        </Field.Root>
+        <Field.Root w="44">
+          <Field.Label>Latest status</Field.Label>
+          <NativeSelect.Root>
+            <NativeSelect.Field value={f.status} onChange={(e) => set({ status: e.target.value })}>
+              <option value="">Any</option>
+              {filterableRunStatuses.map((s) => (
+                <option key={s} value={runStatus(s)[0]}>
+                  {runStatus(s)[0]}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </Field.Root>
+        <Checkbox.Root checked={scheduled} onCheckedChange={(e) => set({ scheduled: e.checked === true ? "1" : "" })}>
+          <Checkbox.HiddenInput />
+          <Checkbox.Control />
+          <Checkbox.Label>Scheduled only</Checkbox.Label>
+        </Checkbox.Root>
+      </Flex>
+      {pause.error && (
+        <Alert.Root status="error" mb="4" role="alert">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{pause.error}</Alert.Description>
+          </Alert.Content>
+        </Alert.Root>
+      )}
+      {first.error && <ErrorState message={first.error} onRetry={first.reload} />}
+      {first.loading && !first.data ? (
         <Loading />
       ) : (
-        <DataTable
-          columns={columns}
-          data={shown}
-          caption="Jobs"
-          empty={q ? "No job matches." : "No jobs deployed yet."}
-          getRowId={(j) => j.name}
-        />
+        first.data && (
+          <DataTable
+            columns={columns}
+            data={rows}
+            caption="Jobs"
+            empty={filtered ? "No job matches." : "No jobs deployed yet."}
+            getRowId={(j) => j.name}
+            sorting={sorting}
+            onSortingChange={(s) => set({ sort: s[0]?.id ?? "name", desc: s[0]?.desc ? "1" : "" })}
+          />
+        )
       )}
-      {page.loading && page.jobs.length > 0 && <Loading />}
-      {page.next && !page.loading && (
-        <Button mt="3" variant="outline" onClick={() => void load(page.next)}>
+      {extra?.error && <ErrorState message={extra.error} />}
+      {extra?.busy && <Loading />}
+      {nextToken && !extra?.busy && (
+        <Button mt="3" variant="outline" onClick={() => void loadMore(nextToken)}>
           Load more
         </Button>
       )}
@@ -75,50 +179,98 @@ export function JobsPage() {
   );
 }
 
-function jobColumns(): DataColumn<Job>[] {
-  return [
-    {
-      id: "job",
-      header: "Job",
-      cell: ({ row }) => <AppLink to={`/jobs/${encodeURIComponent(row.original.name)}`}>{row.original.name}</AppLink>,
-    },
-    { id: "version", header: "Latest version", cell: ({ row }) => `v${row.original.latestVersion}` },
-    { id: "last", header: "Last run", cell: ({ row }) => <LastRun job={row.original} /> },
-    { id: "schedule", header: "Schedule", cell: ({ row }) => <ScheduleCell job={row.original} /> },
-    { id: "updated", header: "Updated", cell: ({ row }) => formatTime(row.original.updatedAt) },
-  ];
-}
-
-// useJobInfo loads a job's schedule and latest run; the Last run and Schedule
-// cells share one query.
-function useJobInfo(job: Job) {
-  const { jobs, runs } = useClients();
-  return useQuery(`job-row:${job.name}:${job.latestVersion}`, async () => {
-    const [v, r] = await Promise.all([
-      jobs.getJobVersion({ jobName: job.name, version: 0 }),
-      runs.listRuns({ jobName: job.name, pageSize: 1 }),
-    ]);
-    return { schedule: scheduleOf(parseSpec(v.version?.spec)), last: r.runs[0] };
-  });
-}
-
-function LastRun({ job }: { job: Job }) {
-  const info = useJobInfo(job);
-  const last = info.data?.last;
-  if (last) {
-    return (
-      <AppLink to={`/runs/${last.id}`}>
-        <StatusBadge status={runStatus(last.status)[0]} />
-      </AppLink>
-    );
-  }
-  return <Text color="fg.muted">{info.loading ? "…" : info.error ? "unavailable" : "never run"}</Text>;
-}
-
-function ScheduleCell({ job }: { job: Job }) {
-  const info = useJobInfo(job);
-  if (!info.data) {
+function nextRun(j: JobSummary) {
+  if (!j.nextRunAt) {
     return none;
   }
-  return info.data.schedule ?? <Text as="span" color="fg.muted">manual</Text>;
+  const at = timestampDate(j.nextRunAt);
+  const zone = j.schedule?.timezone ?? "";
+  const title = zone ? `${utcTitle(at)} · ${zoneTime(at, zone)}` : utcTitle(at);
+  return <span title={title}>{relativeTime(at, new Date())}</span>;
+}
+
+function jobColumns(canRun: boolean, toggle: (j: JobSummary, active: boolean) => Promise<void>): DataColumn<JobSummary>[] {
+  return [
+    {
+      id: "name",
+      header: "Job",
+      enableSorting: true,
+      accessorFn: (j) => j.name,
+      cell: ({ row }) => <AppLink to={`/jobs/${encodeURIComponent(row.original.name)}`}>{row.original.name}</AppLink>,
+    },
+    {
+      id: "schedule",
+      header: "Schedule",
+      cell: ({ row }) => {
+        const s = row.original.schedule;
+        if (!s) {
+          return none;
+        }
+        return (
+          <Flex gap="2" align="center">
+            <Text as="span">{s.description}</Text>
+            {s.paused && <Badge>Paused</Badge>}
+          </Flex>
+        );
+      },
+    },
+    {
+      id: "next",
+      header: "Next run",
+      enableSorting: true,
+      sortUndefined: "last",
+      sortDescFirst: false,
+      accessorFn: (j) => (j.nextRunAt ? timestampDate(j.nextRunAt).getTime() : undefined),
+      cell: ({ row }) => nextRun(row.original),
+    },
+    {
+      id: "latest",
+      header: "Latest",
+      cell: ({ row }) => {
+        const r = row.original.recentRuns[0];
+        return r ? <StatusBadge status={runStatus(r.status)[0]} /> : none;
+      },
+    },
+    { id: "runs", header: "Recent runs", cell: ({ row }) => <RunBars runs={row.original.recentRuns} /> },
+    {
+      id: "success",
+      header: "Success (30d)",
+      enableSorting: true,
+      sortUndefined: "last",
+      sortDescFirst: false,
+      accessorFn: (j) => successRate(j) ?? undefined,
+      cell: ({ row }) => {
+        const j = row.original;
+        const rate = successRate(j);
+        if (rate === null) {
+          return none;
+        }
+        const title = `${j.succeeded} succeeded, ${j.failed} failed, ${j.cancelled} cancelled`;
+        return <span title={title}>{`${Math.round(rate * 100)}% · ${j.succeeded} of ${j.succeeded + j.failed}`}</span>;
+      },
+    },
+    {
+      id: "active",
+      header: "Active",
+      cell: ({ row }) => {
+        const j = row.original;
+        if (!j.schedule) {
+          return none;
+        }
+        const active = !j.schedule.paused;
+        return (
+          <Switch.Root
+            checked={active}
+            disabled={!canRun}
+            title={canRun ? undefined : noRunScope}
+            onCheckedChange={() => void toggle(j, !active)}
+          >
+            <Switch.HiddenInput />
+            <Switch.Control />
+            <Switch.Label>Active</Switch.Label>
+          </Switch.Root>
+        );
+      },
+    },
+  ];
 }

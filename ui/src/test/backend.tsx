@@ -196,6 +196,14 @@ export type Backend = {
   scheduledJobs: ScheduledJob[];
   // When set, the call fails with it instead of answering.
   insightsError?: ConnectError;
+  // The most jobs ListJobSummaries serves per page, to exercise paging; the
+  // page token is the offset of the next page.
+  summaryPageSize?: number;
+  // pauseSchedule and resumeSchedule record the job name. They flip the paused
+  // flag of that job's summary; scheduleError fails them.
+  pauseSchedule: ReturnType<typeof vi.fn<(jobName: string, note: string) => void>>;
+  resumeSchedule: ReturnType<typeof vi.fn<(jobName: string) => void>>;
+  scheduleError?: ConnectError;
   getSystemHealth: ReturnType<typeof vi.fn<() => void>>;
   listJobSummaries: ReturnType<typeof vi.fn<(req: ListJobSummariesRequest) => void>>;
   getRunStats: ReturnType<typeof vi.fn<(req: GetRunStatsRequest) => void>>;
@@ -240,6 +248,8 @@ export function backend(over: Partial<Backend> = {}): Backend {
     runStats: { buckets: [] },
     scheduledJobs: [],
     getSystemHealth: vi.fn(),
+    pauseSchedule: vi.fn(),
+    resumeSchedule: vi.fn(),
     listJobSummaries: vi.fn(),
     getRunStats: vi.fn(),
     listSchedules: vi.fn(),
@@ -371,7 +381,17 @@ export function transportFor(b: Backend) {
             authed(ctx.requestHeader);
             b.listJobSummaries(req);
             if (b.insightsError) throw b.insightsError;
-            return create(ListJobSummariesResponseSchema, { jobs: b.jobSummaries });
+            // Filters like the API; the latest run is recentRuns[0].
+            const all = b.jobSummaries.filter(
+              (j) =>
+                j.name.includes(req.nameContains) &&
+                (req.latestStatuses.length === 0 || req.latestStatuses.includes(j.recentRuns[0]?.status ?? RunStatus.UNSPECIFIED)) &&
+                (req.hasSchedule === undefined || (j.schedule !== undefined) === req.hasSchedule),
+            );
+            const from = Number(req.pageToken || "0");
+            const size = b.summaryPageSize ?? (req.pageSize > 0 ? req.pageSize : all.length);
+            const next = from + size < all.length ? String(from + size) : "";
+            return create(ListJobSummariesResponseSchema, { jobs: all.slice(from, from + size), nextPageToken: next });
           },
           getRunStats(req, ctx) {
             authed(ctx.requestHeader);
@@ -418,11 +438,21 @@ export function transportFor(b: Backend) {
             if (!s) throw notFound("schedule");
             return { schedule: s };
           },
-          pauseSchedule() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          pauseSchedule(req, ctx) {
+            authed(ctx.requestHeader);
+            b.pauseSchedule(req.jobName, req.note);
+            if (b.scheduleError) throw b.scheduleError;
+            const s = b.jobSummaries.find((j) => j.name === req.jobName)?.schedule;
+            if (s) s.paused = true;
+            return { schedule: s };
           },
-          resumeSchedule() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          resumeSchedule(req, ctx) {
+            authed(ctx.requestHeader);
+            b.resumeSchedule(req.jobName);
+            if (b.scheduleError) throw b.scheduleError;
+            const s = b.jobSummaries.find((j) => j.name === req.jobName)?.schedule;
+            if (s) s.paused = false;
+            return { schedule: s };
           },
         });
         router.service(JobService, {
