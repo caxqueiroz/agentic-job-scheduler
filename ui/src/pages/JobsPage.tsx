@@ -12,6 +12,7 @@ import { filterableRunStatuses, runStatus } from "../status";
 import { relativeTime, utcTitle, zoneTime } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
+import { usePageChrome } from "../shell/pageChrome";
 import { PageHeader } from "../ui/PageHeader";
 import { RunBars } from "../ui/RunBars";
 import { ErrorState, Loading } from "../ui/States";
@@ -114,6 +115,7 @@ export function JobsPage() {
 
   const columns = useMemo(() => jobColumns(canRun, toggle), [canRun, schedules, first.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorting: SortingState = [{ id: f.sort, desc: f.desc === "1" }];
+  usePageChrome({ crumbs: [{ label: "Page", value: "Jobs" }] });
   const filtered = f.q !== "" || status !== undefined || scheduled;
 
   return (

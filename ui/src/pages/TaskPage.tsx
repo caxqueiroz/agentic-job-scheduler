@@ -24,8 +24,8 @@ import {
   taskStatus,
   waitKind,
 } from "../status";
+import { usePageChrome } from "../shell/pageChrome";
 import { AppLink } from "../ui/AppLink";
-import { Crumbs } from "../ui/Crumbs";
 import { DataTable, type DataColumn } from "../ui/DataTable";
 import { JsonView } from "../ui/JsonView";
 import { PageHeader } from "../ui/PageHeader";
@@ -50,6 +50,13 @@ export function TaskPage({ id, taskId: param }: { id: string; taskId: string }) 
   const { session } = useSession();
   const res = useRun(id);
   const run = res.run;
+  usePageChrome({
+    crumbs: [
+      ...(run ? [{ label: "Job", value: run.jobName, to: `/jobs/${encodeURIComponent(run.jobName)}` }] : []),
+      { label: "Run", value: id.slice(0, 8), to: `/runs/${encodeURIComponent(id)}` },
+      { label: "Task", value: param },
+    ],
+  });
   const versionKey = run ? `${run.jobName}@${run.jobVersion}` : "";
   const version = useQuery(`run-version:${versionKey}`, async () =>
     run ? jobs.getJobVersion({ jobName: run.jobName, version: run.jobVersion }) : null,
@@ -91,7 +98,6 @@ export function TaskPage({ id, taskId: param }: { id: string; taskId: string }) 
   const columns = attemptColumns({ fanOut, runId: id, taskId, allApprovals, allEventWaits, nowMs });
   return (
     <>
-      <Crumbs items={[{ label: "Runs", to: "/runs" }, { label: id.slice(0, 8), to: `/runs/${id}` }]} />
       <PageHeader
         title={
           <>

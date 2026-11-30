@@ -62,8 +62,9 @@ describe("failure view", () => {
     await waitFor(() =>
       expect(b.retryRun).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, fromTaskId: "", trigger: RunTrigger.MANUAL })),
     );
-    expect(await screen.findByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
-    expect(screen.getByText(/Retry of/)).not.toHaveTextContent("from task");
+    const note = await screen.findByText(/Retry of/);
+    expect(within(note).getByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
+    expect(note).not.toHaveTextContent("from task");
   });
 
   it("retries from the failed task", async () => {

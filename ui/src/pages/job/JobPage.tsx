@@ -2,7 +2,7 @@ import { Box, Flex, Link, Text } from "@chakra-ui/react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useParams } from "react-router";
 
-import { Crumbs } from "../../ui/Crumbs";
+import { usePageChrome } from "../../shell/pageChrome";
 import { PageHeader } from "../../ui/PageHeader";
 import { ErrorState, Loading } from "../../ui/States";
 import { jobTabs } from "./tabs";
@@ -16,9 +16,9 @@ export function JobPage() {
   const { spec, selected, error } = useJobVersion(name);
   const search = selected > 0 ? `?version=${selected}` : "";
   const base = `/jobs/${encodeURIComponent(name)}`;
+  usePageChrome({ crumbs: [{ label: "Job", value: name, to: base }] });
   return (
     <>
-      <Crumbs items={[{ label: "Jobs", to: "/jobs" }]} />
       <PageHeader title={name}>{spec?.description && <Text mt="2">{spec.description}</Text>}</PageHeader>
       {error && <ErrorState message={error} />}
       <Box as="nav" aria-label="Job pages" overflowX="auto" borderBottomWidth="1px" mb="4">

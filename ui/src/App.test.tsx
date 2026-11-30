@@ -42,8 +42,9 @@ describe("sign-in", () => {
     await user.clear(screen.getByLabelText("API token"));
     await user.type(screen.getByLabelText("API token"), validToken);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(await screen.findByText("team-blue")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
+    expect(await screen.findByText("team-blue")).toBeInTheDocument();
     expect(b.authHeaders).toContain(`Bearer ${validToken}`);
   });
 
@@ -56,7 +57,8 @@ describe("sign-in", () => {
 
   it("signs out", async () => {
     renderApp(backend(), "/jobs");
-    await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
+    await userEvent.click(await screen.findByRole("button", { name: "User menu" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("API token")).toBeInTheDocument();
     expect(sessionStorage.getItem("ajs.token")).toBeNull();
   });
@@ -75,15 +77,18 @@ describe("sign-out", () => {
     });
     renderApp(b, "/runs");
     const user = userEvent.setup();
-    expect(await screen.findByText("alpha")).toBeInTheDocument();
     await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
 
-    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
+    expect(await screen.findByText("alpha")).toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     await user.type(await screen.findByLabelText("API token"), validToken);
     b.namespace = "beta";
     b.runs = [run({ id: "bbbbbbbb-0000-0000-0000-000000000002", status: RunStatus.SUCCEEDED })];
     await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
     expect(await screen.findByText("beta")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
     expect(await screen.findByRole("link", { name: "digest" })).toBeInTheDocument();
 
     act(() => release());
@@ -685,12 +690,13 @@ describe("shell pages", () => {
     expect(await screen.findByRole("heading", { name: "Schedules" })).toBeInTheDocument();
   });
 
-  it("shows the token name and scopes in the header", async () => {
+  it("shows the token name and scopes in the user menu", async () => {
     renderApp(backend({ tokenName: "ci-reader", scopes: [Scope.READ, Scope.RUN] }), "/jobs");
-    expect(await screen.findByText("ci-reader")).toBeInTheDocument();
-    const header = screen.getByRole("banner");
-    expect(within(header).getByText("read")).toBeInTheDocument();
-    expect(within(header).getByText("run")).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "User menu" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("ci-reader")).toBeInTheDocument();
+    expect(within(menu).getByText("read")).toBeInTheDocument();
+    expect(within(menu).getByText("run")).toBeInTheDocument();
   });
 
   it("offers Home and Schedules in the command palette", async () => {

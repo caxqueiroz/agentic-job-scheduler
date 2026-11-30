@@ -11,14 +11,35 @@ describe("app shell", () => {
     expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Calendars"]);
     expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Jobs" })).not.toHaveAttribute("aria-current");
-    expect(screen.getByText("Namespace:").textContent).toBe("Namespace: team-blue");
+    for (const l of within(nav).getAllByRole("link")) {
+      expect(l.querySelector("svg")).not.toBeNull();
+    }
     expect(screen.getByRole("button", { name: "Search (Ctrl K)" })).toBeEnabled();
+  });
+
+  it("keeps the namespace, token and scopes out of the top bar, inside the user menu", async () => {
+    renderApp(backend({ namespace: "team-blue" }), "/runs");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Runs" });
+    expect(screen.queryByText("team-blue")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "User menu" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByText("team-blue")).toBeInTheDocument();
+    expect(within(menu).getByText("Namespace")).toBeInTheDocument();
+    expect(within(menu).getByLabelText("Token scopes")).toBeInTheDocument();
+    expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("shows the Search button with its shortcut", async () => {
+    renderApp(backend(), "/runs");
+    const btn = await screen.findByRole("button", { name: "Search (Ctrl K)" });
+    expect(btn).toHaveTextContent("Search");
   });
 
   it("switches the theme from the Theme menu", async () => {
     renderApp(backend(), "/jobs");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Theme" }));
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
     await user.click(await screen.findByRole("menuitem", { name: /Dark/ }));
     await waitFor(() => expect(document.documentElement).toHaveClass("dark"));
     expect(localStorage.getItem("ajs.colorMode")).toBe("dark");
@@ -27,7 +48,8 @@ describe("app shell", () => {
   it("returns to sign-in on Sign out", async () => {
     renderApp(backend(), "/jobs");
     const user = userEvent.setup();
-    await user.click(await screen.findByRole("button", { name: "Sign out" }));
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Sign out" }));
     expect(await screen.findByLabelText("API token")).toBeInTheDocument();
     expect(sessionStorage.getItem("ajs.token")).toBeNull();
   });
@@ -38,6 +60,7 @@ describe("app shell", () => {
     const user = userEvent.setup();
     const menu = await screen.findByRole("button", { name: "Menu" });
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
     await user.click(menu);
     expect(await screen.findByRole("button", { name: "Close menu" })).toBeInTheDocument();
