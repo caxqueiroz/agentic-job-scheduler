@@ -274,8 +274,8 @@ clicks:
      write their own row after every successful pass.
    - Health shows the newest pass across replicas. It turns amber when the
      newest pass is older than 3 intervals and red when older than 10.
-5. **Server work outside `InsightsService` is in scope** and lands in
-   PR 2:
+5. **Server work outside `InsightsService` is in scope.** Each piece lands
+   in the PR whose page uses it (see the delivery order):
    - `ListRuns` filters: waiting for approval, waiting for event, failure
      class, finished range and duration range.
    - `RunService.ListJobEvents(job)` and `ListEventWaits(job, open)`, with
@@ -306,21 +306,26 @@ clicks:
    - TanStack Query;
    - today's pages moved into the shell, with no feature change and the
      e2e suite green.
-2. **InsightsService:** proto, queries, indexes and tests; health and heartbeats; job
-   summaries; Go-side run times; the `ListRuns` filters, event and wait lists, and
-   `ListWebhooks` (decision 5); `WhoAmI.token_name`.
-3. **Home, Jobs list and Schedules page:** with the calendar view.
-4. **Job page tabs:** overview, grid, graph, runs, schedule, code,
-   versions diff, and events.
-5. **Run and task pages:** grid, graph and Gantt, the task panel and live
+2. **Home, Jobs list and Schedules page**, with their server side:
+   `InsightsService.GetSystemHealth`, `ListJobSummaries`, `GetRunStats` and
+   `ListSchedules`; heartbeats; Go-side run times; the `ListRuns` waiting
+   filters; and `WhoAmI.token_name`.
+3. **Job page tabs:** overview, grid, graph, runs, schedule, code,
+   versions diff, and events. With `GetTaskGrid`, `GetTaskStats`,
+   `ListJobEvents`/`ListEventWaits` and `ListWebhooks`.
+4. **Run and task pages:** grid, graph and Gantt, the task panel and live
    logs, and every action, including the trigger form from the input
-   schema.
-6. **Insights page:** the patterns, with drill-down.
-7. **Admin:** tokens, webhooks, Slack settings and about; restyle
+   schema. With the `ListRuns` failure-class, finished-range and
+   duration-range filters.
+5. **Insights page:** the patterns, with drill-down. With `GetFailureStats`.
+6. **Admin:** tokens, webhooks, Slack settings and about; restyle
    calendars.
 
+Re-cut on 2026-11-30 so every PR ships something visible: the server work
+moved from one server-only PR into the PRs whose pages use it.
+
 The work starts once Slack alerts (business calendars PR 5) are merged,
-because PR 7 needs its `NotificationService`.
+because the Admin PR needs its `NotificationService`.
 
 ## Left to the builder
 
