@@ -1,3 +1,4 @@
+import { durationFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, waitFor } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -74,6 +75,16 @@ describe("GridTab", () => {
     expect(screen.getByText("0s")).toBeInTheDocument();
     expect(screen.getByText("30s")).toBeInTheDocument();
     expect(screen.getByText("1m 00s")).toBeInTheDocument();
+  });
+
+  it.each([
+    [400, ["400ms", "200ms", "0s"]],
+    [3_000, ["3s", "1.5s", "0s"]],
+  ])("writes a %d ms axis in ms or tenths of a second, never 0s at every tick", async (ms, ticks) => {
+    const runs = [runBrief("run-1", { duration: durationFromMs(ms) }), runBrief("run-2", { duration: durationFromMs(ms / 2) })];
+    at(backend({ taskGrid: { ...data, runs } }));
+    await screen.findAllByRole("rowheader");
+    for (const t of ticks) expect(screen.getByText(t)).toBeInTheDocument();
   });
 
   it("gives the axis a column of its own, apart from the names, with labels that do not overflow it", async () => {

@@ -67,7 +67,15 @@ function RunBar({ run, longest }: { run: RunBrief; longest: number }) {
   );
 }
 
-const axisLabel = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : formatDuration(ms));
+// axisLabel writes a tick as the Gantt does: milliseconds under a second,
+// tenths of a second under ten, whole seconds under a minute, then
+// formatDuration. A sub-second job never reads "0s" at every tick.
+function axisLabel(ms: number): string {
+  if (ms === 0) return "0s";
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 10_000) return `${Number((ms / 1000).toFixed(1))}s`;
+  return ms < 60_000 ? `${Math.round(ms / 1000)}s` : formatDuration(ms);
+}
 
 // Axis is the tiny duration scale left of the bars: the longest, half, 0. It
 // fills its own column; the labels are right-aligned and the top and bottom
