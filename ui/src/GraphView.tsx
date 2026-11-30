@@ -1,11 +1,11 @@
 import { Box, List, Text } from "@chakra-ui/react";
-import { Background, Controls, MarkerType, ReactFlow, type Edge } from "@xyflow/react";
+import { Background, BackgroundVariant, Controls, MarkerType, MiniMap, ReactFlow, type Edge } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo } from "react";
 
 import { useColorMode } from "./colorMode";
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
-import { graphNodes } from "./graphNodes";
+import { graphNodes, nodeTypes, type TaskFlowNode } from "./graphNodes";
 import { kindLabel, type JobGraph } from "./spec";
 import { taskStatus, type Tone } from "./status";
 import { AppLink } from "./ui/AppLink";
@@ -20,11 +20,16 @@ type Props = {
   statuses?: Record<string, TaskRunStatus>;
   // Link to a task's detail page.
   linkFor?: (taskId: string) => string;
+  // Called with a task's ID when its node is clicked.
+  onSelect?: (taskId: string) => void;
 };
+
+const edgeColor = "#94A3B8";
+const minimapColor = (n: { data?: unknown }) => (n.data as TaskFlowNode["data"] | undefined)?.color ?? "#CBD5E1";
 
 // GraphView draws a job's task graph and, below it, the same tasks as a list
 // (readable on a phone and by screen readers).
-export function GraphView({ graph, statusOf, statuses, linkFor }: Props) {
+export function GraphView({ graph, statusOf, statuses, linkFor, onSelect }: Props) {
   const { resolved } = useColorMode();
   const { nodes, edges } = useMemo(() => {
     const nodes = graphNodes(graph, statusOf, statuses);
@@ -33,8 +38,9 @@ export function GraphView({ graph, statusOf, statuses, linkFor }: Props) {
       source: e.from,
       target: e.to,
       animated: false,
-      style: e.conditional ? { strokeDasharray: "4 3" } : undefined,
-      markerEnd: { type: MarkerType.ArrowClosed },
+      type: "smoothstep",
+      style: { stroke: edgeColor, ...(e.conditional ? { strokeDasharray: "4 3" } : {}) },
+      markerEnd: { type: MarkerType.ArrowClosed, color: edgeColor },
     }));
     return { nodes, edges };
   }, [graph, statusOf, statuses]);
@@ -44,18 +50,21 @@ export function GraphView({ graph, statusOf, statuses, linkFor }: Props) {
   }
   return (
     <div>
-      <Box aria-hidden="true" h="360px" borderWidth="1px" rounded="md" mb="3" overflow="hidden">
+      <Box aria-hidden="true" h="360px" borderWidth="1px" borderColor="card.border" rounded="md" mb="3" overflow="hidden">
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          nodeTypes={nodeTypes}
+          onNodeClick={onSelect ? (_, node) => onSelect(node.id) : undefined}
           colorMode={resolved}
           fitView
           nodesDraggable={false}
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}
         >
-          <Background />
-          <Controls showInteractive={false} />
+          <Background variant={BackgroundVariant.Dots} />
+          <Controls showInteractive={false} position="bottom-left" />
+          <MiniMap pannable zoomable position="bottom-right" nodeColor={minimapColor} />
         </ReactFlow>
       </Box>
       <List.Root aria-label="Tasks" ps="5" gap="1">

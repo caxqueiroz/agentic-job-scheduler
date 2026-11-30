@@ -1,19 +1,17 @@
-import { screen } from "@testing-library/react";
-import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { GraphView } from "./GraphView";
+import { TaskKind } from "./gen/ajs/v1/jobspec_pb";
 import { graphNodes } from "./graphNodes";
 import type { JobGraph } from "./spec";
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
-import { iconPaths } from "./test/icons";
 import { renderApp } from "./test/render";
-import { statusStyle } from "./theme";
 
 const graph = {
   tasks: [
-    { id: "extract", kind: 0, fanOut: false },
-    { id: "load", kind: 0, fanOut: true },
+    { id: "extract", kind: TaskKind.PYTHON, fanOut: false },
+    { id: "load", kind: TaskKind.PYTHON, fanOut: true },
   ],
   edges: [{ from: "extract", to: "load", conditional: false }],
 } as JobGraph;
@@ -21,51 +19,66 @@ const graph = {
 const statusOf = (id: string): [string, "ok"] => [id === "load" ? "failed" : "succeeded", "ok"];
 
 describe("GraphView", () => {
-  it("graphNodesUseStatusColours: a failed node's style uses the failed status token", () => {
+  it("draws a node as a white box with a 2 px border in its state colour", () => {
     const nodes = graphNodes(graph, statusOf);
     const load = nodes.find((n) => n.id === "load");
+    expect(load?.type).toBe("task");
     expect(load?.style).toMatchObject({
-      borderColor: "var(--chakra-colors-status-red-border)",
-      background: "var(--chakra-colors-status-red-bg)",
-      color: "var(--chakra-colors-status-red-fg)",
+      width: 180,
+      height: 52,
+      borderWidth: 2,
+      borderStyle: "solid",
+      borderColor: "var(--chakra-colors-state-failed-solid)",
+      background: "var(--chakra-colors-card-bg)",
     });
-    expect(nodes.find((n) => n.id === "extract")?.style?.borderColor).toBe("var(--chakra-colors-status-green-border)");
+    expect(nodes.find((n) => n.id === "extract")?.style?.borderColor).toBe("var(--chakra-colors-state-succeeded-solid)");
   });
 
-  it("gives a node without a status a neutral style", () => {
+  it("gives a node without a status the neutral outline state", () => {
     const nodes = graphNodes(graph, undefined);
-    expect(nodes[0].style?.borderColor).toBe("var(--chakra-colors-border)");
+    expect(nodes[0].style?.borderColor).toBe("var(--chakra-colors-state-unknown-solid)");
+    expect(nodes[0].data.status).toBe("");
+  });
+
+  it("shows the task ID, the kind and a status badge in each node", () => {
+    renderApp(<GraphView graph={graph} statusOf={statusOf} />);
+    expect(screen.getAllByText("extract")).toHaveLength(2);
+    expect(screen.getByText("load ×n", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getAllByText("python").length).toBeGreaterThanOrEqual(2);
+    // One badge in a node, one in the task list, per task.
+    expect(screen.getAllByText("failed")).toHaveLength(2);
+    expect(screen.getAllByText("failed")[0]).toHaveClass("badge");
+  });
+
+  it("calls onSelect with the task ID when a node is clicked", () => {
+    const onSelect = vi.fn();
+    renderApp(<GraphView graph={graph} onSelect={onSelect} />);
+    fireEvent.click(screen.getByText("extract", { selector: "p" }));
+    expect(onSelect).toHaveBeenCalledWith("extract");
   });
 
   it("lists the tasks with their status badge", () => {
     renderApp(<GraphView graph={graph} statusOf={statusOf} linkFor={(id) => `/t/${id}`} />);
     const list = screen.getByRole("list", { name: "Tasks" });
     expect(list).toHaveTextContent("load");
-    expect(screen.getByText("failed")).toHaveClass("badge");
+    expect(list.querySelectorAll(".badge")).toHaveLength(2);
   });
 
   describe("statuses", () => {
     const statuses = { extract: TaskRunStatus.SUCCEEDED, load: TaskRunStatus.FAILED };
 
-    it("fills a node with the palette of its status and shows its icon and text", () => {
-      const nodes = graphNodes(graph, undefined, statuses);
-      const load = nodes.find((n) => n.id === "load")!;
-      expect(load.style).toMatchObject({
-        borderColor: "var(--chakra-colors-status-red-border)",
-        background: "var(--chakra-colors-status-red-bg)",
-        color: "var(--chakra-colors-status-red-fg)",
-      });
-      const { container } = renderApp(<div>{load.data.label as ReactNode}</div>);
-      expect(container).toHaveTextContent("load ×n · failed");
-      expect(container.querySelector("svg")?.innerHTML).toBe(iconPaths(statusStyle("failed").icon));
+    it("colours a node by its task status", () => {
+      const load = graphNodes(graph, undefined, statuses).find((n) => n.id === "load")!;
+      expect(load.style?.borderColor).toBe("var(--chakra-colors-state-failed-solid)");
+      expect(load.data).toMatchObject({ status: "failed", fanOut: true, kind: "python" });
     });
 
-    it("leaves a task without a status, or a status of not reached, neutral and iconless", () => {
+    it("leaves a task without a status, or a status of not reached, neutral", () => {
       const cases: Record<string, TaskRunStatus>[] = [{ load: TaskRunStatus.FAILED }, { extract: TaskRunStatus.UNSPECIFIED }];
       for (const sts of cases) {
         const extract = graphNodes(graph, undefined, sts).find((n) => n.id === "extract")!;
-        expect(extract.style?.borderColor).toBe("var(--chakra-colors-border)");
-        expect(extract.data.label).toBe("extract");
+        expect(extract.style?.borderColor).toBe("var(--chakra-colors-state-unknown-solid)");
+        expect(extract.data.status).toBe("");
       }
     });
 
@@ -73,14 +86,11 @@ describe("GraphView", () => {
       renderApp(<GraphView graph={graph} statuses={statuses} />);
       const list = screen.getByRole("list", { name: "Tasks" });
       expect(list.querySelectorAll(".badge")).toHaveLength(2);
-      expect(screen.getByText("failed")).toHaveClass("badge");
     });
 
-    it("shows no status icon or badge without the prop", () => {
+    it("shows no status badge without the prop", () => {
       renderApp(<GraphView graph={graph} />);
-      expect(screen.getByRole("list", { name: "Tasks" }).querySelectorAll(".badge, svg")).toHaveLength(0);
-      const extract = graphNodes(graph).find((n) => n.id === "extract")!;
-      expect(extract.data.label).toBe("extract");
+      expect(document.querySelectorAll(".badge")).toHaveLength(0);
     });
   });
 });
