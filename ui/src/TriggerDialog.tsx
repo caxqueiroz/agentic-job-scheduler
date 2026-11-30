@@ -124,7 +124,7 @@ function TriggerBody({ jobName, onClose }: Omit<Props, "open">) {
               rounded="md"
               p="3"
               cursor="default"
-              bg="brand.subtle"
+              bg="brand.tint"
             >
               <Flex gap="2" align="center">
                 <input type="radio" name="mode" checked readOnly aria-label="Single run" />

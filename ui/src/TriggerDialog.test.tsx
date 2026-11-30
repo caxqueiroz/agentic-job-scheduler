@@ -8,6 +8,7 @@ import { RunTrigger } from "./gen/ajs/v1/run_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
 import { TriggerDialog } from "./TriggerDialog";
 import { backend, renderPage, specJSON, version } from "./test/backend";
+import { rgb, rootToken } from "./test/style";
 
 function Where() {
   return <div data-testid="where">{useLocation().pathname}</div>;
@@ -54,6 +55,13 @@ describe("TriggerDialog", () => {
     expect(within(dlg).getByRole("button", { name: "Advanced options" })).toHaveAttribute("aria-expanded", "false");
     expect(within(dlg).queryByLabelText("Version")).not.toBeInTheDocument();
     expect(within(dlg).getByRole("button", { name: /Trigger$/ })).toBeEnabled();
+  });
+
+  it("tints the single run card with the brand tint, a token the theme defines", async () => {
+    show();
+    const card = (await screen.findByRole("radio", { name: "Single run" })).closest("label")!;
+    expect(rootToken("--chakra-colors-brand-tint")).toMatch(/^#/);
+    expect(getComputedStyle(card).backgroundColor).toBe(rgb(rootToken("--chakra-colors-brand-tint")));
   });
 
   it("starts a manual run with the parsed inputs and navigates to it", async () => {
