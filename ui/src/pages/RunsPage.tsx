@@ -83,12 +83,12 @@ export function RunsBrowser({ fixedJob }: { fixedJob?: string }) {
   return (
     <>
       <FilterForm key={`form:${key}`} initial={filters} onApply={apply} hideJob={fixedJob !== undefined} />
-      <RunsList key={`list:${key}`} filters={filters} />
+      <RunsList key={`list:${key}`} filters={filters} showJob={fixedJob === undefined} />
     </>
   );
 }
 
-function RunsList({ filters }: { filters: Filters }) {
+function RunsList({ filters, showJob }: { filters: Filters; showJob: boolean }) {
   const { runs } = useClients();
   const [pages, setPages] = useState<string[]>([""]);
   const pageToken = pages[pages.length - 1];
@@ -120,7 +120,7 @@ function RunsList({ filters }: { filters: Filters }) {
     <>
       {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {list.loading && !list.data && <Loading />}
-      {list.data && <RunsTable runs={list.data.runs} nowMs={Date.now()} />}
+      {list.data && <RunsTable runs={list.data.runs} nowMs={Date.now()} showJob={showJob} />}
       <HStack mt="3" gap="2">
         {pages.length > 1 && (
           <Button variant="outline" onClick={() => setPages([""])}>

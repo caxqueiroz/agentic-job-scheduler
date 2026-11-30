@@ -346,7 +346,7 @@ export type Backend = {
   // When set, ListRuns waits for the promise it returns before answering, so
   // a test can hold a response in flight.
   holdListRuns?: (req: ListRunsRequest) => Promise<void> | undefined;
-  getRun: ReturnType<typeof vi.fn<() => void>>;
+  getRun: ReturnType<typeof vi.fn<(runId: string) => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
   approve: ReturnType<typeof vi.fn<(runId: string, taskId: string, comment: string) => void>>;
@@ -695,7 +695,7 @@ export function transportFor(b: Backend) {
           },
           getRun(req, ctx) {
             authed(ctx.requestHeader);
-            b.getRun();
+            b.getRun(req.runId);
             const r = b.runs.find((x) => x.id === req.runId);
             if (!r) throw notFound("run");
             return { run: r, taskRuns: b.taskRuns, usage: b.usage, approvals: b.approvals, eventWaits: b.eventWaits };

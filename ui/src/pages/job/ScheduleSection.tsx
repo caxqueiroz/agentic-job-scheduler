@@ -1,7 +1,11 @@
 import { Alert, Heading, List, Text } from "@chakra-ui/react";
 
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+
 import { formatInZone } from "../../format";
 import type { JobSchedule } from "../../gen/ajs/v1/schedule_pb";
+import { utcTitle } from "../../time";
+import { AppLink } from "../../ui/AppLink";
 import { Section } from "../../ui/Section";
 
 // ScheduleSection shows the job's current schedule: its rule, the next
@@ -10,9 +14,12 @@ export function ScheduleSection({ schedule }: { schedule: JobSchedule }) {
   return (
     <Section title="Schedule">
       <Text>{schedule.description}</Text>
-      {schedule.paused && (
-        <Text color="fg.muted">Paused{schedule.pauseNote ? `: ${schedule.pauseNote}` : ""}</Text>
+      {schedule.calendar && (
+        <Text>
+          Calendar: <AppLink to={`/calendars/${encodeURIComponent(schedule.calendar)}`}>{schedule.calendar}</AppLink>
+        </Text>
       )}
+      {schedule.paused && <Text color="fg.muted">Paused{schedule.pauseNote ? `: ${schedule.pauseNote}` : ""}</Text>}
       {schedule.coverageWarning && (
         <Alert.Root status="warning" role="alert" my="2">
           <Alert.Indicator />
@@ -32,7 +39,9 @@ export function ScheduleSection({ schedule }: { schedule: JobSchedule }) {
           </Heading>
           <List.Root ps="5">
             {schedule.nextRunTimes.map((t, i) => (
-              <List.Item key={i}>{formatInZone(t, schedule.timezone)}</List.Item>
+              <List.Item key={i} title={t ? utcTitle(new Date(timestampMs(t))) : undefined}>
+                {formatInZone(t, schedule.timezone)}
+              </List.Item>
             ))}
           </List.Root>
         </>
