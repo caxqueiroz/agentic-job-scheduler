@@ -1,10 +1,15 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Badge, Box, Field, HStack, NativeSelect, Text } from "@chakra-ui/react";
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { Badge, ErrorBox } from "./components";
 import { redactText } from "./redact";
-import { logLevel } from "./status";
+import { logLevel, type Tone } from "./status";
+import type { StatusPalette } from "./theme";
+import { ErrorState, Loading } from "./ui/States";
 import { useTaskLogs } from "./useTaskLogs";
+
+// Log levels are not statuses; the level word is the label, the palette a hint.
+const levelPalette: Record<Tone, StatusPalette> = { neutral: "gray", info: "blue", ok: "green", warn: "orange", bad: "red" };
 
 type Props = {
   runId: string;
@@ -50,31 +55,42 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
   const options = [...new Set(attempts)].sort((a, b) => a - b);
   return (
     <>
-      <div className="log-controls">
-        <label>
-          Attempt{" "}
-          <select value={attempt} onChange={(e) => setAttempt(Number(e.target.value))}>
-            <option value={0}>all</option>
-            {options.map((a) => (
-              <option key={a} value={a}>
-                #{a}
-              </option>
-            ))}
-          </select>
-        </label>
-        {active && <span className="muted live">Following new lines.</span>}
-      </div>
-      <ErrorBox message={logs.error} />
+      <HStack gap="4" mb="2" wrap="wrap">
+        <Field.Root width="auto" orientation="horizontal">
+          <Field.Label>Attempt</Field.Label>
+          <NativeSelect.Root size="sm" width="auto">
+            <NativeSelect.Field value={attempt} onChange={(e) => setAttempt(Number(e.target.value))}>
+              <option value={0}>all</option>
+              {options.map((a) => (
+                <option key={a} value={a}>
+                  #{a}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </Field.Root>
+        {active && <Text color="fg.muted">Following new lines.</Text>}
+      </HStack>
+      {logs.error && <ErrorState message={logs.error} />}
       {logs.loading && logs.lines.length === 0 ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : logs.lines.length === 0 ? (
-        <p className="muted">No log lines yet.</p>
+        <Text color="fg.muted">No log lines yet.</Text>
       ) : (
-        <div
-          className="logs"
+        <Box
           role="log"
           aria-label="Task logs"
           ref={box}
+          tabIndex={0}
+          maxH="16rem"
+          overflow="auto"
+          borderWidth="1px"
+          rounded="md"
+          p="2"
+          bg="bg.muted"
+          fontFamily="mono"
+          fontSize="xs"
           onScroll={(e) => {
             const el = e.currentTarget;
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
@@ -83,20 +99,32 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
           {logs.lines.map((l) => {
             const [label, tone] = logLevel(l.line?.level ?? 0);
             const t = l.line?.time;
+            const palette = levelPalette[tone];
             return (
-              <div className="log-line" key={`${l.taskRowId}#${l.attempt}#${l.line?.seq ?? 0n}`}>
-                <time className="muted">{t ? new Date(timestampMs(t)).toLocaleTimeString() : ""}</time>{" "}
-                <Badge label={label} tone={tone} />{" "}
+              <Box key={`${l.taskRowId}#${l.attempt}#${l.line?.seq ?? 0n}`} whiteSpace="pre-wrap" wordBreak="break-word">
+                <Text as="time" color="fg.muted">
+                  {t ? new Date(timestampMs(t)).toLocaleTimeString() : ""}
+                </Text>{" "}
+                <Badge
+                  variant="outline"
+                  size="sm"
+                  color={`status.${palette}.fg`}
+                  bg={`status.${palette}.bg`}
+                  borderColor={`status.${palette}.border`}
+                  borderWidth="1px"
+                >
+                  {label}
+                </Badge>{" "}
                 {showSource && (
-                  <span className="mono muted">
+                  <Text as="span" color="fg.muted">
                     {l.taskRowId} #{l.attempt}{" "}
-                  </span>
+                  </Text>
                 )}
-                <span className="log-msg">{redactText(l.line?.message ?? "")}</span>
-              </div>
+                <span>{redactText(l.line?.message ?? "")}</span>
+              </Box>
             );
           })}
-        </div>
+        </Box>
       )}
     </>
   );

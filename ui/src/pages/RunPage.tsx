@@ -1,9 +1,9 @@
+import { Button, Text } from "@chakra-ui/react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router";
+import { useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../api";
 import { Approvals } from "../Approvals";
-import { Badge, ErrorBox, Facts, JsonView, Loading, Section } from "../components";
 import { EventWaits } from "../EventWaits";
 import { FailureView } from "../FailureView";
 import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, lateText, none, sumUsage } from "../format";
@@ -27,6 +27,14 @@ import {
   type Tone,
 } from "../status";
 import { TimelineView } from "../TimelineView";
+import { AppLink } from "../ui/AppLink";
+import { Crumbs } from "../ui/Crumbs";
+import { DataTable, type DataColumn } from "../ui/DataTable";
+import { JsonView } from "../ui/JsonView";
+import { PageHeader } from "../ui/PageHeader";
+import { Facts, Section } from "../ui/Section";
+import { ErrorState, Loading } from "../ui/States";
+import { StatusBadge } from "../ui/StatusBadge";
 import { useQuery } from "../useQuery";
 
 export function RunPage() {
@@ -90,14 +98,14 @@ export function RunPage() {
   if (!run) {
     return (
       <>
-        <h1>Run</h1>
-        <ErrorBox message={res.error} />
-        <Loading show={res.loading} />
+        <PageHeader title="Run" />
+        {res.error && <ErrorState message={res.error} />}
+        {res.loading && <Loading />}
       </>
     );
   }
 
-  const [label, tone] = runStatus(run.status);
+  const [label] = runStatus(run.status);
   const scopes = session?.scopes ?? [];
   const mayRun = hasScope(scopes, Scope.RUN);
   const mayCancel = canCancel(run.status) && mayRun;
@@ -109,37 +117,36 @@ export function RunPage() {
   const late = lateText(run, nowMs);
   return (
     <>
-      <p className="crumbs">
-        <Link to="/runs">Runs</Link> /
-      </p>
-      <div className="title-row">
-        <h1>
-          Run <span className="mono">{run.id.slice(0, 8)}</span> <Badge label={label} tone={tone} />
-          {late && (
-            <>
-              {" "}
-              <Badge label={late} tone="warn" />
-            </>
-          )}
-        </h1>
-        <div className="actions">
-          {mayCancel && (
-            <button type="button" className="danger" onClick={() => void cancel()} disabled={cancelling}>
+      <Crumbs items={[{ label: "Runs", to: "/runs" }]} />
+      <PageHeader
+        title={
+          <>
+            Run{" "}
+            <Text as="span" fontFamily="mono">
+              {run.id.slice(0, 8)}
+            </Text>
+          </>
+        }
+        badge={<StatusBadge status={label} late={late} />}
+        actions={
+          mayCancel && (
+            <Button colorPalette="red" variant="outline" onClick={() => void cancel()} disabled={cancelling}>
               Cancel run
-            </button>
-          )}
-        </div>
-      </div>
-      {!isTerminal(run.status) && <p className="muted live">Live: refreshing every {runPollMs / 1000}s.</p>}
-      <ErrorBox message={cancelError ?? res.error} />
+            </Button>
+          )
+        }
+      >
+        {!isTerminal(run.status) && (
+          <Text color="fg.muted" mt="2">
+            Live: refreshing every {runPollMs / 1000}s.
+          </Text>
+        )}
+      </PageHeader>
+      {(cancelError ?? res.error) && <ErrorState message={cancelError ?? res.error ?? ""} />}
       {failed ? (
         <FailureView runId={run.id} mayRetry={mayRun} approvals={approvalList} eventWaits={eventWaits} />
       ) : (
-        run.error && (
-          <p className="error" role="alert">
-            {redactText(run.error)}
-          </p>
-        )
+        run.error && <ErrorState message={redactText(run.error)} />
       )}
 
       <Section title="Summary">
@@ -147,9 +154,9 @@ export function RunPage() {
           items={[
             [
               "Job",
-              <Link to={`/jobs/${encodeURIComponent(run.jobName)}?version=${run.jobVersion}`}>
+              <AppLink to={`/jobs/${encodeURIComponent(run.jobName)}?version=${run.jobVersion}`}>
                 {run.jobName} v{run.jobVersion}
-              </Link>,
+              </AppLink>,
             ],
             ["Created", formatTime(run.createdAt)],
             ["Started", formatTime(run.startedAt)],
@@ -160,19 +167,20 @@ export function RunPage() {
             ["Total cost", formatCost(usage) ?? "none recorded"],
             ["Tokens", formatTokens(usage) ?? none],
             ["Approvals", approvals.length === 0 ? none : waiting > 0 ? `${waiting} waiting` : `${approvals.length} decided`],
-            ["Workflow", <span className="mono">{run.workflowId}</span>],
+            ["Workflow", <Text as="span" fontFamily="mono">{run.workflowId}</Text>],
             ...(run.retryOfRunId
               ? ([
                   [
                     "Retry of",
                     <>
-                      <Link to={`/runs/${run.retryOfRunId}`} className="mono">
+                      <AppLink to={`/runs/${run.retryOfRunId}`} mono>
                         {run.retryOfRunId.slice(0, 8)}
-                      </Link>
+                      </AppLink>
                       {run.retryFromTaskId && (
                         <>
                           {" "}
-                          from task <span className="mono">{run.retryFromTaskId}</span>
+                          from task{" "}
+                          <Text as="span" fontFamily="mono">{run.retryFromTaskId}</Text>
                         </>
                       )}
                     </>,
@@ -199,7 +207,7 @@ export function RunPage() {
         {graph ? (
           <GraphView graph={graph} statusOf={statusOf} linkFor={linkFor} />
         ) : (
-          <p className="muted">{version.loading ? "Loading…" : "The graph is unavailable for this version."}</p>
+          <Text color="fg.muted">{version.loading ? "Loading…" : "The graph is unavailable for this version."}</Text>
         )}
       </Section>
 
@@ -218,6 +226,42 @@ export function RunPage() {
   );
 }
 
+type CostRow = { rowId: string; attempts: TaskRun[] };
+
+function costColumns(linkFor: (rowId: string) => string): DataColumn<CostRow>[] {
+  return [
+    {
+      id: "task",
+      header: "Task",
+      cell: ({ row }) => (
+        <AppLink to={linkFor(row.original.rowId)} mono>
+          {row.original.rowId}
+        </AppLink>
+      ),
+    },
+    {
+      id: "model",
+      header: "Model",
+      cell: ({ row }) => {
+        const models = [
+          ...new Set(row.original.attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean)),
+        ];
+        return models.join(", ") || none;
+      },
+    },
+    {
+      id: "tokens",
+      header: "Tokens",
+      cell: ({ row }) => formatTokens(sumUsage(row.original.attempts.map((a) => a.usage))) ?? none,
+    },
+    {
+      id: "cost",
+      header: "Cost",
+      cell: ({ row }) => formatCost(sumUsage(row.original.attempts.map((a) => a.usage))) ?? none,
+    },
+  ];
+}
+
 // TaskCosts lists the token use and cost of each task row that recorded
 // any, summed over its attempts (failed ones included, like the run total).
 function TaskCosts({ taskRuns, linkFor }: { taskRuns: readonly TaskRun[]; linkFor: (rowId: string) => string }) {
@@ -225,37 +269,13 @@ function TaskCosts({ taskRuns, linkFor }: { taskRuns: readonly TaskRun[]; linkFo
   for (const tr of taskRuns) {
     if (hasUsage(tr.usage)) rows.set(tr.taskId, [...(rows.get(tr.taskId) ?? []), tr]);
   }
-  if (rows.size === 0) {
-    return <p className="muted">No task recorded token use or cost.</p>;
-  }
   return (
-    <table className="table">
-      <thead>
-        <tr>
-          <th>Task</th>
-          <th>Model</th>
-          <th>Tokens</th>
-          <th>Cost</th>
-        </tr>
-      </thead>
-      <tbody>
-        {[...rows].map(([rowId, attempts]) => {
-          const total = sumUsage(attempts.map((a) => a.usage));
-          const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
-          return (
-            <tr key={rowId}>
-              <td data-label="Task">
-                <Link to={linkFor(rowId)} className="mono">
-                  {rowId}
-                </Link>
-              </td>
-              <td data-label="Model">{models.join(", ") || none}</td>
-              <td data-label="Tokens">{formatTokens(total) ?? none}</td>
-              <td data-label="Cost">{formatCost(total) ?? none}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <DataTable
+      columns={costColumns(linkFor)}
+      data={[...rows].map(([rowId, attempts]) => ({ rowId, attempts }))}
+      caption="Cost by task"
+      empty="No task recorded token use or cost."
+      getRowId={(r) => r.rowId}
+    />
   );
 }
