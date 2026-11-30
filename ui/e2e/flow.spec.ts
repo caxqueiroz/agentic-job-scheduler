@@ -373,11 +373,13 @@ test("the job page's tabs show the job's overview, grid, graph, code, versions a
       codeRef: "registry.example/e2e-tabs:1",
       spec: spec(description),
     });
-  await deploy("first version");
+  // A long description, so a line is wider than its half of the diff.
+  const long = " lorem ipsum dolor sit amet".repeat(12);
+  await deploy(`first version${long}`);
   const started = await call<{ run: { id: string } }>(request, "ajs.v1.RunService/StartRun", { jobName });
   const runID = started.run.id;
   // The second version changes one field.
-  await deploy("second version");
+  await deploy(`second version${long}`);
   await call(request, "ajs.v1.RunService/SendEvent", { jobName, name: "e2e_ping", body: { note: "hello" } });
 
   try {
@@ -391,6 +393,14 @@ test("the job page's tabs show the job's overview, grid, graph, code, versions a
     }
     await expect(page.getByRole("heading", { name: "Runs per day", exact: true })).toBeVisible();
     await expect(page.locator('table[aria-label="Runs per day"] tbody tr')).toHaveCount(30);
+    // The charts drew: jsdom cannot tell, a real layout can. A chart with no
+    // size renders an empty box.
+    const runsChart = page.getByRole("img", { name: "Runs per day", exact: true });
+    await expect(runsChart.locator("svg.recharts-surface")).toBeVisible();
+    const drawn = await runsChart.locator("svg.recharts-surface").boundingBox();
+    expect(drawn?.width ?? 0).toBeGreaterThan(100);
+    expect(drawn?.height ?? 0).toBeGreaterThan(100);
+    await expect(runsChart.locator(".recharts-bar-rectangle").first()).toBeVisible();
 
     // Grid: a cell opens the task's page.
     await tabBar(page).getByRole("link", { name: "Grid" }).click();
@@ -412,6 +422,23 @@ test("the job page's tabs show the job's overview, grid, graph, code, versions a
     await expect(diff).toContainText("first version");
     await expect(diff).toContainText("second version");
     await expect(diff.getByText(/^(removed|added) $/).first()).toBeAttached();
+    // Each side stays in its own column: no line of the left one reaches the
+    // right one, and no cell overflows itself.
+    const overlaps = await diff.evaluate((table) => {
+      const bad: string[] = [];
+      table.querySelectorAll("tr").forEach((tr, i) => {
+        const cells = tr.querySelectorAll("td");
+        if (cells.length !== 6) return;
+        const leftBox = cells[2].getBoundingClientRect();
+        const rightBox = cells[5].getBoundingClientRect();
+        if (leftBox.right > rightBox.left + 0.5) bad.push(`row ${i}: left ends ${leftBox.right}, right starts ${rightBox.left}`);
+        for (const c of [cells[2], cells[5]]) {
+          if (c.scrollWidth > c.clientWidth + 1) bad.push(`row ${i}: cell overflows ${c.scrollWidth} > ${c.clientWidth}`);
+        }
+      });
+      return bad;
+    });
+    expect(overlaps).toEqual([]);
 
     // Events: the event sent above, and webhooks for an admin token.
     await tabBar(page).getByRole("link", { name: "Events" }).click();

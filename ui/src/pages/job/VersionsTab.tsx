@@ -58,7 +58,7 @@ function Cell({ row, which }: { row: DiffRow; which: "left" | "right" }) {
     : {};
   return (
     <>
-      <Box as="td" px="1" aria-hidden="true" {...bg}>
+      <Box as="td" px="1" aria-hidden="true" verticalAlign="top" {...bg}>
         {mark}
       </Box>
       <Box
@@ -66,12 +66,22 @@ function Cell({ row, which }: { row: DiffRow; which: "left" | "right" }) {
         px="1"
         color="fg.muted"
         textAlign="end"
+        verticalAlign="top"
         userSelect="none"
         {...(palette ? { bg: bg.bg } : {})}
       >
         {line?.n}
       </Box>
-      <Box as="td" px="2" whiteSpace="pre" {...bg}>
+      <Box
+        as="td"
+        px="2"
+        whiteSpace="pre-wrap"
+        wordBreak="break-all"
+        overflowWrap="anywhere"
+        minW="0"
+        verticalAlign="top"
+        {...bg}
+      >
         {mark && (
           <Text as="span" srOnly>
             {palette === "red" ? "removed " : "added "}

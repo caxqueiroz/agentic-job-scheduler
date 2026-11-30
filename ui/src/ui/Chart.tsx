@@ -7,6 +7,7 @@ import {
   Legend,
   Line,
   LineChart as RechartsLineChart,
+  ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
@@ -86,7 +87,8 @@ export function BarChart({ stacked = false, height = 240, ...props }: CommonProp
   return (
     <Box>
       <Box role="img" aria-label={ariaLabel}>
-        <Chart.Root chart={chart} h={`${height}px`}>
+        <Chart.Root chart={chart} h={`${height}px`} aspectRatio="auto">
+          <ResponsiveContainer width="100%" height="100%">
           <RechartsBarChart data={chart.data} margin={{ left: 0, right: 8 }}>
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
             <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
@@ -103,6 +105,7 @@ export function BarChart({ stacked = false, height = 240, ...props }: CommonProp
               />
             ))}
           </RechartsBarChart>
+          </ResponsiveContainer>
         </Chart.Root>
       </Box>
       <DataTable {...props} format={plain} />
@@ -122,7 +125,8 @@ export function LineChart({
   return (
     <Box>
       <Box role="img" aria-label={ariaLabel}>
-        <Chart.Root chart={chart} h={`${height}px`}>
+        <Chart.Root chart={chart} h={`${height}px`} aspectRatio="auto">
+          <ResponsiveContainer width="100%" height="100%">
           <RechartsLineChart data={chart.data} margin={{ left: 0, right: 8 }}>
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
             <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
@@ -141,10 +145,11 @@ export function LineChart({
                 dataKey={chart.key(s.name)}
                 stroke={chart.color(s.color)}
                 strokeWidth={2}
-                dot={false}
+                dot={{ r: 2 }}
               />
             ))}
           </RechartsLineChart>
+          </ResponsiveContainer>
         </Chart.Root>
       </Box>
       <DataTable {...props} format={valueFormat} />
