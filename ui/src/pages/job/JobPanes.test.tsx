@@ -140,6 +140,16 @@ describe("header card", () => {
     expect(await within(next).findByText("2026-01-03 06:00:00")).toHaveAttribute("title", "2026-01-03 09:00 UTC · 18:00 Asia/Tokyo");
   });
 
+  it("dates the latest run by its start, or its creation while it waits to start", async () => {
+    const created = timestampFromMs(t0);
+    const view = renderApp(backend({ runs: [run({ createdAt: created, startedAt: timestampFromMs(t0 + 90_000) })] }), "/jobs/digest/overview");
+    const latest = async () => (await within(await screen.findByRole("region", { name: "Job details" })).findByText("Latest run", { selector: "p" })).parentElement!;
+    expect(await within(await latest()).findByRole("link", { name: "2026-01-02 06:01:30" })).toBeInTheDocument();
+    view.unmount();
+    renderApp(backend({ runs: [run({ status: RunStatus.PENDING, createdAt: created, startedAt: undefined })] }), "/jobs/digest/overview");
+    expect(await within(await latest()).findByRole("link", { name: "2026-01-02 06:00:00" })).toBeInTheDocument();
+  });
+
   it("says a job without a schedule runs when triggered", async () => {
     renderApp(backend(), "/jobs/digest/overview");
     const right = await screen.findByRole("region", { name: "Job details" });

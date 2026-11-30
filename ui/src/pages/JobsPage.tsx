@@ -7,7 +7,7 @@ import { Link as RouterLink } from "react-router";
 
 import { errorMessage, hasScope } from "../api";
 import { none } from "../format";
-import type { JobSummary } from "../gen/ajs/v1/insights_pb";
+import type { JobSummary, RunBrief } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { filterableRunStatuses, runStatus } from "../status";
@@ -48,7 +48,13 @@ function successRate(j: JobSummary): number | null {
 }
 
 const nextMs = (j: JobSummary) => (j.nextRunAt ? timestampDate(j.nextRunAt).getTime() : undefined);
-const latestMs = (j: JobSummary) => (j.recentRuns[0]?.createdAt ? timestampDate(j.recentRuns[0].createdAt).getTime() : undefined);
+// A run is dated by its start, as on the run page, or by its creation until
+// it starts.
+const runAt = (r: RunBrief | undefined) => r?.startedAt ?? r?.createdAt;
+const latestMs = (j: JobSummary) => {
+  const at = runAt(j.recentRuns[0]);
+  return at ? timestampDate(at).getTime() : undefined;
+};
 
 // sortJobs orders the cards like the table's header sort: a job with no value
 // for the key is last in either direction.
@@ -370,7 +376,8 @@ const truncate = { display: "block", overflow: "hidden", textOverflow: "ellipsis
 function JobCard({ j, canRun, toggle, onTrigger }: { j: JobSummary; canRun: boolean; toggle: (j: JobSummary, active: boolean) => Promise<void>; onTrigger: (name: string) => void }) {
   const to = `/jobs/${encodeURIComponent(j.name)}`;
   const latest = j.recentRuns[0];
-  const latestAt = latest?.createdAt ? timestampDate(latest.createdAt) : undefined;
+  const at = runAt(latest);
+  const latestAt = at ? timestampDate(at) : undefined;
   return (
     <Box role="listitem" data-job-card={j.name} bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" overflow="hidden">
       <Flex align="center" gap="3" px="3" py="2" bg="bg.muted" borderBottomWidth="1px" borderColor="card.border">

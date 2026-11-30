@@ -46,6 +46,8 @@ export function JobHeader({ name, description, version }: { name: string; descri
 
   const s = schedule.data;
   const run = latest.data?.runs[0];
+  // Dated by its start, as on the run page, or its creation until it starts.
+  const runAt = run?.startedAt ?? run?.createdAt;
   const latestVersion = job.data?.job?.latestVersion || version;
   const next = s && !s.paused && !s.nextRunTimesUnavailable ? s.nextRunTimes[0] : undefined;
 
@@ -100,10 +102,10 @@ export function JobHeader({ name, description, version }: { name: string; descri
       <Flex mt="3" columnGap="6" rowGap="2" wrap="wrap">
         <Fact label="Schedule">{scheduleText}</Fact>
         <Fact label="Latest run">
-          {run?.createdAt ? (
+          {run && runAt ? (
             <Flex align="center" gap="1">
               <AppLink to={`/runs/${run.id}`}>
-                <span title={utcTitle(timestampDate(run.createdAt))}>{stamp(timestampDate(run.createdAt))}</span>
+                <span title={utcTitle(timestampDate(runAt))}>{stamp(timestampDate(runAt))}</span>
               </AppLink>
               <StateIcon status={runStatus(run.status)[0]} />
             </Flex>

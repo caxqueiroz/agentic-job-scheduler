@@ -106,6 +106,19 @@ describe("JobsPage cards", () => {
     expect(within(n).getByRole("button", { name: "Trigger nightly" })).toBeEnabled();
   });
 
+  it("dates the latest run by its start, as the run page does, or its creation before it starts", async () => {
+    const created = Date.UTC(2026, 11, 1, 12, 0, 0);
+    const started = { ...brief(runID(1), RunStatus.SUCCEEDED), createdAt: timestampFromMs(created), startedAt: timestampFromMs(created + 90_000) };
+    const queued = { ...brief(runID(2), RunStatus.PENDING), createdAt: timestampFromMs(created) };
+    open(backend({ jobSummaries: [summary("a", { recentRuns: [started] }), summary("b", { recentRuns: [queued] })] }));
+    await screen.findByRole("link", { name: "a" });
+    // vitest runs in America/Sao_Paulo: 12:00 UTC is 09:00.
+    expect(within(card("a")).getByRole("link", { name: "2026-12-01 09:01:30" })).toHaveAttribute("href", `/runs/${runID(1)}`);
+    expect(within(card("b")).getByRole("link", { name: "2026-12-01 09:00:00" })).toHaveAttribute("href", `/runs/${runID(2)}`);
+    // The run bars say the same.
+    expect(within(card("a")).getByRole("link", { name: /^Succeeded · .* · 2026-12-01 09:01:30$/ })).toBeInTheDocument();
+  });
+
   it("styles the job name with the shared link style: brand blue, no underline at rest", async () => {
     open(backend({ jobSummaries: threeJobs() }));
     const link = await screen.findByRole("link", { name: "nightly" });
