@@ -219,11 +219,14 @@ whose message names no path; a server the bundle does not trust is a
 **Signed caller assertions.** `tool_task(..., tls=..., assertion=ajs.CallerAssertion(issuer=...,
 audience=..., tenant=..., principal=..., purpose=..., key_id=...,
 signing_key="tool-signer/ed25519.pem", lifetime=60))` adds a fresh Ed25519
-JWT (`Authorization: Bearer`) to every request: claims `iss`, `aud`, `sub`
-(the SPIFFE ID of the `tls` client certificate), `tenant`, `principal`,
-`purpose`, `kid`, `jti`, `iat`, `exp`, lifetime at most 60 s, a new `jti`
-each time. It needs the extra: `pip install 'ajs[serviceauth]'`; without
-it, the definition fails with `SpecError`. See `ajs/serviceauth.py`.
+JWT (`Authorization: Bearer`) to every request, as the service-auth v1
+contract defines it (`tests/contracts/serviceauth/v1/`, checked byte for
+byte): `kid` in the header; claims `iss`, `aud`, `sub` (the SPIFFE ID of
+the `tls` client certificate), `tenant`, `principal`, `purpose`, `jti`,
+`iat`, `exp`; lifetime at most 60 s; a new `jti` each time. The key is PEM
+or base64 of the raw Ed25519 key. It needs the extra: `pip install
+'ajs[serviceauth]'`; without it, the definition fails with `SpecError`.
+See `ajs/serviceauth.py`.
 
 **`approval` tasks.** `ajs.approval("review", message=..., wait=timedelta(days=2),
 on_timeout="reject")` waits for `RunService.Approve` or `Reject` (scope

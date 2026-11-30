@@ -12,6 +12,12 @@ its own token with a new ``jti``, ``iat`` now and ``exp`` at most 60 s
 later; tokens are never re-sent (redirects are refused). Tokens, keys and
 claim values are never logged or put in errors.
 
+The token follows the service-auth v1 contract, whose vectors the tests
+check byte for byte: header ``{"alg":"EdDSA","kid":...,"typ":"JWT"}``,
+claims ``iss``, ``aud``, ``sub``, ``tenant``, ``principal``, ``purpose``,
+``jti``, ``iat`` and ``exp`` (the key id travels in the header only), both
+as compact JSON with sorted keys, base64url without padding.
+
 Signing needs the ``serviceauth`` extra (``pip install 'ajs[serviceauth]'``,
 which brings ``cryptography``). Without it, defining a job that uses an
 assertion fails with :class:`~ajs.errors.SpecError`.
@@ -70,12 +76,13 @@ def _lifetime_seconds(value: object) -> int | None:
 class CallerAssertion:
     """Claims of the caller assertion a tool task signs for every request.
 
-    ``issuer``, ``audience``, ``tenant``, ``principal``, ``purpose`` and
-    ``key_id`` become the ``iss``, ``aud``, ``tenant``, ``principal``,
-    ``purpose`` and ``kid`` claims. ``signing_key`` names the Ed25519
-    private key (PEM, not encrypted) under the worker's ``AJS_SECRETS_DIR``.
-    ``lifetime`` (seconds or a timedelta) is at most 60 s. The task must
-    also use ``tls``: ``sub`` is the client certificate's SPIFFE ID.
+    ``issuer``, ``audience``, ``tenant``, ``principal`` and ``purpose``
+    become the ``iss``, ``aud``, ``tenant``, ``principal`` and ``purpose``
+    claims; ``key_id`` is the ``kid`` of the token's header.
+    ``signing_key`` names the Ed25519 private key under the worker's
+    ``AJS_SECRETS_DIR``: unencrypted PEM, or base64 of the raw 32- or
+    64-byte key. ``lifetime`` (seconds or a timedelta) is at most 60 s. The
+    task must also use ``tls``: ``sub`` is the client certificate's SPIFFE ID.
     """
 
     issuer: str
@@ -165,12 +172,18 @@ def _b64(data: bytes) -> str:
 
 
 def _json(value: Mapping[str, Any]) -> bytes:
-    return json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    # The contract's form: compact, keys sorted (as Go's encoding/json writes
+    # a map), UTF-8.
+    return json.dumps(value, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode(
+        "utf-8"
+    )
 
 
 def encode_jwt(header: Mapping[str, Any], claims: Mapping[str, Any], key: Ed25519PrivateKey) -> str:
     """A compact JWS: base64url(header).base64url(claims).base64url(sig),
-    with the Ed25519 signature over the first two parts."""
+    unpadded, with the Ed25519 signature over the first two parts. Header and
+    claims are compact JSON with sorted keys, so the same values always give
+    the same token (the contract's vectors check this byte for byte)."""
     signing_input = _b64(_json(header)) + "." + _b64(_json(claims))
     signature = key.sign(signing_input.encode("ascii"))
     return signing_input + "." + _b64(signature)
@@ -185,7 +198,9 @@ class Signer:
     """Mints assertions. ``clock`` and ``new_jti`` are injectable for tests."""
 
     key: Ed25519PrivateKey = field(repr=False)
-    #: iss, aud, sub, tenant, principal, purpose and kid.
+    #: The key's id, sent in the JOSE header.
+    kid: str = field(repr=False)
+    #: iss, aud, sub, tenant, principal and purpose.
     claims: Mapping[str, str] = field(repr=False)
     lifetime: int
     clock: Callable[[], float] = time.time
@@ -195,9 +210,10 @@ class Signer:
         return f"Signer(lifetime={self.lifetime})"
 
     def token(self) -> str:
-        """A fresh assertion: a new jti, iat now, exp ``lifetime`` later."""
+        """A fresh assertion: a new jti, iat now (whole seconds) and exp
+        ``lifetime`` later."""
         iat = int(self.clock())
-        header = {"alg": "EdDSA", "typ": "JWT", "kid": self.claims["kid"]}
+        header = {"alg": "EdDSA", "kid": self.kid, "typ": "JWT"}
         body: dict[str, Any] = dict(self.claims)
         body.update(jti=self.new_jti(), iat=iat, exp=iat + self.lifetime)
         return encode_jwt(header, body, self.key)
@@ -223,19 +239,51 @@ def spiffe_id(cert_pem: bytes, task: str) -> str:
     return ids[0]
 
 
-def _load_key(data: bytes, task: str) -> Ed25519PrivateKey:
+def load_signing_key(data: bytes, task: str) -> Ed25519PrivateKey:
+    """An Ed25519 private key from a secret file: unencrypted PEM (PKCS#8),
+    or base64 of the raw key, either the 32-byte seed or the 64-byte seed
+    followed by its public key (Go's ``ed25519.PrivateKey`` form, which the
+    service-auth contract uses)."""
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
     key: object = None
-    try:
-        key = serialization.load_pem_private_key(data, password=None)
-    except (ValueError, TypeError):
-        key = None
+    if data.lstrip().startswith(b"-----BEGIN"):
+        try:
+            key = serialization.load_pem_private_key(data, password=None)
+        except (ValueError, TypeError):
+            key = None
+    else:
+        key = _raw_key(data)
     if not isinstance(key, Ed25519PrivateKey):
         raise AgentConfigError(
-            task, "the signing key named in assertion is not an unencrypted Ed25519 PEM key"
+            task,
+            "the signing key named in assertion is not an unencrypted Ed25519 key "
+            "(PEM, or base64 of the raw 32- or 64-byte key)",
         )
+    return key
+
+
+def _raw_key(data: bytes) -> object:
+    import binascii
+
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    raw = b""
+    try:
+        raw = base64.b64decode(b"".join(data.split()), validate=True)
+    except (binascii.Error, ValueError):
+        return None
+    if len(raw) not in (32, 64):
+        return None
+    key = Ed25519PrivateKey.from_private_bytes(raw[:32])
+    if len(raw) == 64:
+        public = key.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        if public != raw[32:]:
+            return None  # the public half does not belong to the seed
     return key
 
 
@@ -251,7 +299,7 @@ def signer(
     if not crypto_available():
         raise AgentConfigError(task, EXTRA_HINT)
     root = clienttls.secrets_root(task, env)
-    key = _load_key(
+    key = load_signing_key(
         clienttls.secret_path(assertion.signing_key, root, task, "assertion").read_bytes(), task
     )
     sub = spiffe_id(clienttls.secret_path(tls.cert, root, task).read_bytes(), task)
@@ -262,6 +310,5 @@ def signer(
         "tenant": assertion.tenant,
         "principal": assertion.principal,
         "purpose": assertion.purpose,
-        "kid": assertion.key_id,
     }
-    return Signer(key=key, claims=claims, lifetime=assertion.lifetime_seconds)
+    return Signer(key=key, kid=assertion.key_id, claims=claims, lifetime=assertion.lifetime_seconds)

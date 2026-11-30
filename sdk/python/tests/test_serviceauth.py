@@ -237,10 +237,10 @@ def test_signer_with_a_fixed_clock_and_jti_is_deterministic() -> None:
         "tenant": "t",
         "principal": "p",
         "purpose": "u",
-        "kid": "k1",
     }
     s = serviceauth.Signer(
         key=key,
+        kid="k1",
         claims=claims,
         lifetime=45,
         clock=lambda: 1_800_000_000.9,
@@ -275,7 +275,18 @@ def test_every_http_call_carries_a_fresh_verified_assertion(env: Env) -> None:
         assert claims["tenant"] == "tenant-synthetic-7"
         assert claims["principal"] == "principal-synthetic-3"
         assert claims["purpose"] == "purpose-synthetic-nightly"
-        assert claims["kid"] == "kid-synthetic-1"
+        # Exactly the contract's claims; the key id is in the header only.
+        assert set(claims) == {
+            "iss",
+            "aud",
+            "sub",
+            "tenant",
+            "principal",
+            "purpose",
+            "jti",
+            "iat",
+            "exp",
+        }
         assert before <= claims["iat"] <= after
         assert 0 < claims["exp"] - claims["iat"] <= 60
         jtis.add(claims["jti"])
@@ -354,9 +365,45 @@ def _bad_key(env: Env, case: str) -> None:
         env.write_signing_key(ed25519.Ed25519PrivateKey.generate(), password=b"synthetic-pass")
     elif case == "not a key":
         (env.root / SIGNER_NAME).write_text("not a key")
+    elif case == "raw key with another public half":
+        seed, other = (_raw(ed25519.Ed25519PrivateKey.generate()) for _ in range(2))
+        (env.root / SIGNER_NAME).write_bytes(base64.b64encode(seed[:32] + other[32:]))
+    elif case == "raw key of the wrong length":
+        (env.root / SIGNER_NAME).write_bytes(base64.b64encode(b"\x01" * 48))
 
 
-@pytest.mark.parametrize("case", ["missing", "not Ed25519", "encrypted", "not a key"])
+def _raw(key: ed25519.Ed25519PrivateKey) -> bytes:
+    """Seed followed by public key: Go's ed25519.PrivateKey form."""
+    seed = key.private_bytes(
+        serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption()
+    )
+    public = key.public_key().public_bytes(
+        serialization.Encoding.Raw, serialization.PublicFormat.Raw
+    )
+    return seed + public
+
+
+@pytest.mark.parametrize("raw_len", [32, 64])
+def test_a_raw_base64_signing_key_works(env: Env, raw_len: int) -> None:
+    key = ed25519.Ed25519PrivateKey.generate()
+    (env.root / SIGNER_NAME).write_bytes(base64.b64encode(_raw(key)[:raw_len]) + b"\n")
+    with env.server() as srv:
+        tools.configure(http_tool(srv.url))
+        call(signed_task())
+    verify(bearer(srv.seen[0]), key.public_key())
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing",
+        "not Ed25519",
+        "encrypted",
+        "not a key",
+        "raw key with another public half",
+        "raw key of the wrong length",
+    ],
+)
 def test_unusable_signing_keys_are_config_errors(env: Env, case: str) -> None:
     _bad_key(env, case)
     with env.server() as srv:
