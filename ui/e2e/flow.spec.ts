@@ -215,7 +215,11 @@ async function lowContrast(page: Page): Promise<string[]> {
     const textNode = (el: Element) => Array.from(el.childNodes).find((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? "").trim() !== "");
     const candidates = Array.from(document.body.querySelectorAll("*")).filter((el) => {
       if (!textNode(el)) return false;
-      if (el.closest('svg, script, style, option, [aria-hidden="true"], :disabled, [aria-disabled="true"], [data-disabled]')) return false;
+      if (el.closest('svg, script, style, option, :disabled, [aria-disabled="true"], [data-disabled]')) return false;
+      // Decorative text is skipped, but not a graph node's: the canvas is
+      // hidden from screen readers (the task list repeats it), yet seen.
+      const hidden = el.closest('[aria-hidden="true"]');
+      if (hidden && !(el.closest(".react-flow__node") && hidden.contains(el.closest(".react-flow__node")))) return false;
       const s = getComputedStyle(el);
       return s.visibility !== "hidden" && s.display !== "none";
     });
@@ -762,6 +766,15 @@ test("the job page shows the grid and graph panes and the overview, code, versio
     await expect(page).toHaveURL(new RegExp(`/jobs/${jobName}/overview\\?pane=graph$`));
     await showLeftPane(page);
     await expect(page.locator(".react-flow__node")).toHaveCount(2);
+    // The minimap stays clear of the nodes.
+    const minimap = await page.locator(".react-flow__minimap").boundingBox();
+    expect(minimap).not.toBeNull();
+    for (const node of await page.locator(".react-flow__node").all()) {
+      const b = await node.boundingBox();
+      if (!b || !minimap) continue;
+      const apart = b.x + b.width <= minimap.x || minimap.x + minimap.width <= b.x || b.y + b.height <= minimap.y || minimap.y + minimap.height <= b.y;
+      expect(apart, `node ${JSON.stringify(b)} under minimap ${JSON.stringify(minimap)}`).toBe(true);
+    }
     await expect(page.getByRole("list", { name: "Tasks" })).toContainText("publish");
 
     // Code: the spec text holds the job's name. The pane stays as it was.
@@ -884,10 +897,15 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
   for (const [name, path] of pages) {
     await page.goto(path);
     await expect(page.locator("main")).not.toBeEmpty();
+    // A real page, not an error: it has its h1 and no error alert.
+    await expect(page.getByRole("heading", { level: 1 }).first(), name).toBeAttached();
+    await expect(page.getByText("Page not found.")).toHaveCount(0);
     // The job and run pages have two panes; on a phone the left one is
     // opened, so it is checked too.
     if (/^\/(jobs|runs)\/[^/?]+/.test(path)) await showLeftPane(page);
     await settled(page);
+    const errors = await page.locator('[role="alert"][data-status="error"]').allInnerTexts();
+    for (const e of errors) problems.push(`${name}: error shown: ${e}`);
     for (const p of await lowContrast(page)) problems.push(`${name}: ${p}`);
     if (info.project.name === "phone") {
       const o = await overflow(page);
