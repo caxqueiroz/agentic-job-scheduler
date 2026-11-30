@@ -219,6 +219,15 @@ func TestInsightsQueryPlans(t *testing.T) {
 			t.Fatalf("seed job tabs: %v", err)
 		}
 	}
+	var nsB, jobB uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT n.id, (SELECT id FROM jobs WHERE namespace_id = n.id ORDER BY name LIMIT 1) FROM namespaces n WHERE n.name = 'plan-b'").Scan(&nsB, &jobB); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range seedOpenWaits {
+		if _, err := pool.Exec(ctx, stmt, nsB, jobB); err != nil {
+			t.Fatalf("seed open waits: %v", err)
+		}
+	}
 	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil {
 		t.Fatalf("analyze: %v", err)
 	}
@@ -283,6 +292,8 @@ func TestInsightsQueryPlans(t *testing.T) {
 		maxTaskRuns   float64
 		maxJobEvents  float64
 		maxEventWaits float64
+		minRuns       float64 // the case must really read these, so it cannot go vacuous
+		minEventWaits float64
 		run           func() error
 	}{
 		{name: "ListTaskRunsForRuns 25 runs", maxTaskRuns: 25 * 4, run: func() error {
@@ -303,12 +314,12 @@ func TestInsightsQueryPlans(t *testing.T) {
 			_, err := q.ListJobEvents(ctx, db.ListJobEventsParams{NamespaceID: nsA, JobID: oneJob, Name: "close", RowLimit: 51})
 			return err
 		}},
-		{name: "ListJobEventWaits one job", maxRuns: 500, maxEventWaits: 500, run: func() error {
+		{name: "ListJobEventWaits one job", maxRuns: 120, maxEventWaits: 120, run: func() error {
 			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, RowLimit: 51})
 			return err
 		}},
-		{name: "ListJobEventWaits one job open only", maxRuns: 100, maxEventWaits: 500, run: func() error {
-			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, OpenOnly: true, RowLimit: 51})
+		{name: "ListJobEventWaits one job open only", maxRuns: 30, maxEventWaits: 30, minRuns: 1, minEventWaits: 1, run: func() error {
+			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsB, JobID: jobB, OpenOnly: true, RowLimit: 51})
 			return err
 		}},
 	}
@@ -324,6 +335,9 @@ func TestInsightsQueryPlans(t *testing.T) {
 			for table, max := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
 				n := rowsExamined(root, table)
 				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, max)
+				if min := map[string]float64{"runs": tc.minRuns, "event_waits": tc.minEventWaits}[table]; n < min {
+					t.Errorf("plan examined %v rows of %s, want at least %v (the case is vacuous)\n%s", n, table, min, pretty)
+				}
 				if n > max {
 					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, max, pretty)
 				}
@@ -384,10 +398,9 @@ func listWaiting(ctx context.Context, q *db.Queries, ns uuid.UUID, now time.Time
 // seedJobTabs gives task runs to the selected job ($2) and most other runs, so
 // that task_runs is large enough for an index to beat a scan, and event waits
 // and events to the selected job and a share of the others, so the plans of
-// this PR's queries face data that is not all one job's.
+// this PR's queries face data that is not all one job's. Nothing in plan-a
+// waits for an event: the ListRuns zero-waiting cases rely on it.
 var seedJobTabs = []string{`
-UPDATE runs SET status = 'running', started_at = NULL, finished_at = NULL
-WHERE id IN (SELECT id FROM runs WHERE namespace_id = $1 AND job_id = $2 ORDER BY created_at DESC LIMIT 12)`, `
 INSERT INTO task_runs (namespace_id, run_id, task_id, status, started_at, finished_at, created_at)
 SELECT r.namespace_id, r.id, t.task_id, 'succeeded', r.created_at, r.created_at + interval '5 seconds', r.created_at
 FROM runs r CROSS JOIN (VALUES ('extract'), ('transform[0]'), ('transform[1]'), ('load')) t(task_id)
@@ -397,7 +410,7 @@ SELECT r.namespace_id, r.job_id, (ARRAY['close', 'open', 'sync'])[abs(hashtext(r
 FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '3')`, `
 INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, started_at, deadline, status)
 SELECT r.namespace_id, r.id, 'wait', r.job_id, 'close', r.created_at, r.created_at, r.created_at + interval '1 day',
-       CASE WHEN r.job_id = $2 AND r.status IN ('pending', 'running') THEN 'waiting' ELSE 'timed_out' END
+       'timed_out'
 FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '4')`}
 
 // recentRunIDs returns the IDs of a job's newest runs.
@@ -417,3 +430,14 @@ func recentRunIDs(ctx context.Context, pool *pgxpool.Pool, ns, job uuid.UUID, n 
 	}
 	return ids, rows.Err()
 }
+
+// seedOpenWaits gives one job of plan-b ($2, in namespace $1) event waits on
+// all its runs, 12 of them waiting on live runs. It lives in its own namespace
+// so plan-a stays free of waiting event waits.
+var seedOpenWaits = []string{`
+UPDATE runs SET status = 'running', started_at = NULL, finished_at = NULL
+WHERE id IN (SELECT id FROM runs WHERE namespace_id = $1 AND job_id = $2 ORDER BY created_at DESC LIMIT 12)`, `
+INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, started_at, deadline, status)
+SELECT r.namespace_id, r.id, 'wait', r.job_id, 'close', r.created_at, r.created_at, r.created_at + interval '1 day',
+       CASE WHEN r.status = 'running' THEN 'waiting' ELSE 'timed_out' END
+FROM runs r WHERE r.namespace_id = $1 AND r.job_id = $2`}
