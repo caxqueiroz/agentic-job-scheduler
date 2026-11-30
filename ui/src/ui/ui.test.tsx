@@ -1,6 +1,8 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { LuTriangleAlert } from "react-icons/lu";
+import { timestampFromMs, durationFromMs } from "@bufbuild/protobuf/wkt";
+import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { iconPaths, unknownIcon } from "../test/icons";
@@ -8,6 +10,10 @@ import { accent, rootToken } from "../test/style";
 import { colorModeKey } from "../colorMode";
 import { renderApp } from "../test/render";
 import { AppLink } from "./AppLink";
+import { HealthState, RunBriefSchema, type RunBrief } from "../gen/ajs/v1/insights_pb";
+import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { HealthTile } from "./HealthTile";
+import { RunBars } from "./RunBars";
 import { DataTable, type DataColumn } from "./DataTable";
 import { PageHeader } from "./PageHeader";
 import { ErrorState, EmptyState, Loading } from "./States";
@@ -154,5 +160,78 @@ describe("AppLink", () => {
     expect(style.color).toBe(accent());
     expect(style.color).not.toBe(getComputedStyle(link.parentElement!).color);
     expect(style.textDecorationLine).toBe("underline");
+  });
+});
+
+function brief(id: string, status: RunStatus, durS?: number): RunBrief {
+  return create(RunBriefSchema, {
+    id,
+    status,
+    createdAt: timestampFromMs(Date.UTC(2026, 11, 1, 12, 0, 0)),
+    duration: durS === undefined ? undefined : durationFromMs(durS * 1000),
+  });
+}
+
+describe("RunBars", () => {
+  const runs = [
+    brief("run-c", RunStatus.SUCCEEDED, 10),
+    brief("run-b", RunStatus.FAILED, 1),
+    brief("run-a", RunStatus.PENDING),
+  ];
+
+  it("draws newest-first runs oldest to newest, each a link to its run", () => {
+    renderApp(<RunBars runs={runs} />);
+    const list = screen.getByRole("list", { name: "Recent runs" });
+    const links = within(list).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/runs/run-a", "/runs/run-b", "/runs/run-c"]);
+  });
+
+  it("scales heights by duration with a 15% floor", () => {
+    renderApp(<RunBars runs={runs} />);
+    const [none, short, long] = screen.getAllByRole("link");
+    expect(long.firstElementChild).toHaveStyle({ height: "100%" });
+    expect(short.firstElementChild).toHaveStyle({ height: "15%" });
+    expect(none.firstElementChild).toHaveStyle({ height: "15%" });
+  });
+
+  it("labels each bar with status, duration and local time", () => {
+    renderApp(<RunBars runs={runs} />);
+    const [none, failed] = screen.getAllByRole("link");
+    expect(failed.getAttribute("aria-label")).toMatch(/^Failed · 1\.0s · /);
+    expect(failed).toHaveAttribute("title", failed.getAttribute("aria-label"));
+    expect(none.getAttribute("aria-label")).toMatch(/^Pending · not started · /);
+  });
+
+  it("says so when there are no runs", () => {
+    renderApp(<RunBars runs={[]} />);
+    expect(screen.getByText("No runs yet")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+});
+
+describe("HealthTile", () => {
+  it("shows the state word and its icon, never colour alone", () => {
+    renderApp(<HealthTile label="Temporal" detail="2 pollers" state={HealthState.DEGRADED} />);
+    expect(screen.getByText("Degraded")).toBeInTheDocument();
+    expect(screen.getByText("Temporal")).toBeInTheDocument();
+    expect(screen.getByText("2 pollers")).toBeInTheDocument();
+    const svg = screen.getByText("Degraded").parentElement?.querySelector("svg");
+    expect(svg?.innerHTML).toBe(iconPaths(LuTriangleAlert));
+  });
+
+  it.each([
+    [HealthState.OK, "OK"],
+    [HealthState.DOWN, "Down"],
+    [HealthState.UNKNOWN, "Unknown"],
+    [HealthState.OFF, "Off"],
+    [HealthState.UNSPECIFIED, "Unknown"],
+  ])("writes the word for state %s", (state, word) => {
+    renderApp(<HealthTile label="X" detail="" state={state} />);
+    expect(screen.getByText(word)).toBeInTheDocument();
+  });
+
+  it("shows when it last passed", () => {
+    renderApp(<HealthTile label="X" detail="" state={HealthState.OK} lastOkAt={new Date("2026-12-01T13:00:00Z")} />);
+    expect(screen.getByTitle("2026-12-01 13:00 UTC")).toBeInTheDocument();
   });
 });

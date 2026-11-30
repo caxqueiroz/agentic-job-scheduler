@@ -116,8 +116,8 @@ describe("command palette", () => {
     await screen.findByRole("heading", { name: "Jobs" });
     await user.keyboard("{Control>}k{/Control}");
     await palette();
-    const first = await screen.findByRole("option", { name: "Jobs" });
-    const second = screen.getByRole("option", { name: "Runs" });
+    const first = await screen.findByRole("option", { name: "Home" });
+    const second = screen.getByRole("option", { name: "Jobs" });
     expect(first).toHaveAttribute("data-selected", "true");
     await user.keyboard("{ArrowDown}");
     expect(second).toHaveAttribute("data-selected", "true");

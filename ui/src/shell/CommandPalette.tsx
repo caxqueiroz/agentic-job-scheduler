@@ -10,8 +10,10 @@ import { useQuery } from "../useQuery";
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
 
 const pages = [
+  { label: "Home", to: "/" },
   { label: "Jobs", to: "/jobs" },
   { label: "Runs", to: "/runs" },
+  { label: "Schedules", to: "/schedules" },
   { label: "Calendars", to: "/calendars" },
 ];
 

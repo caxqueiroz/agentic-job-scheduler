@@ -1,4 +1,4 @@
-import { create, type JsonObject } from "@bufbuild/protobuf";
+import { create, type JsonObject, type MessageInitShape } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
 import { vi } from "vitest";
@@ -6,6 +6,18 @@ import { vi } from "vitest";
 import { App } from "../App";
 import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
 import { CalendarSchema, CalendarService, HolidaySchema, Weekday, type Calendar } from "../gen/ajs/v1/calendar_pb";
+import {
+  GetRunStatsResponseSchema,
+  GetSystemHealthResponseSchema,
+  InsightsService,
+  ListJobSummariesResponseSchema,
+  ListSchedulesResponseSchema,
+  type GetRunStatsRequest,
+  type JobSummary,
+  type ListJobSummariesRequest,
+  type ListSchedulesRequest,
+  type ScheduledJob,
+} from "../gen/ajs/v1/insights_pb";
 import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } from "../gen/ajs/v1/job_pb";
 import {
   ApprovalSchema,
@@ -175,7 +187,19 @@ export type Backend = {
   // The current schedule of each job, by job name; a job without one has none.
   schedules: Record<string, JobSchedule>;
   namespace: string;
+  tokenName: string;
   scopes: Scope[];
+  // Answers of InsightsService. Each can be set before or during a test.
+  health: MessageInitShape<typeof GetSystemHealthResponseSchema>;
+  jobSummaries: JobSummary[];
+  runStats: MessageInitShape<typeof GetRunStatsResponseSchema>;
+  scheduledJobs: ScheduledJob[];
+  // When set, the call fails with it instead of answering.
+  insightsError?: ConnectError;
+  getSystemHealth: ReturnType<typeof vi.fn<() => void>>;
+  listJobSummaries: ReturnType<typeof vi.fn<(req: ListJobSummariesRequest) => void>>;
+  getRunStats: ReturnType<typeof vi.fn<(req: GetRunStatsRequest) => void>>;
+  listSchedules: ReturnType<typeof vi.fn<(req: ListSchedulesRequest) => void>>;
   jobs: Job[];
   versions: JobVersion[];
   runs: Run[];
@@ -210,6 +234,15 @@ export type Backend = {
 export function backend(over: Partial<Backend> = {}): Backend {
   return {
     namespace: "team-a",
+    tokenName: "ui-token",
+    health: { apiVersion: "test", components: [] },
+    jobSummaries: [],
+    runStats: { buckets: [] },
+    scheduledJobs: [],
+    getSystemHealth: vi.fn(),
+    listJobSummaries: vi.fn(),
+    getRunStats: vi.fn(),
+    listSchedules: vi.fn(),
     scopes: [Scope.READ, Scope.RUN],
     calendars: [],
     schedules: {},
@@ -324,7 +357,33 @@ export function transportFor(b: Backend) {
         router.service(AuthService, {
           whoAmI(_req, ctx) {
             authed(ctx.requestHeader);
-            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1" });
+            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1", tokenName: b.tokenName });
+          },
+        });
+        router.service(InsightsService, {
+          getSystemHealth(_req, ctx) {
+            authed(ctx.requestHeader);
+            b.getSystemHealth();
+            if (b.insightsError) throw b.insightsError;
+            return create(GetSystemHealthResponseSchema, b.health);
+          },
+          listJobSummaries(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listJobSummaries(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(ListJobSummariesResponseSchema, { jobs: b.jobSummaries });
+          },
+          getRunStats(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getRunStats(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(GetRunStatsResponseSchema, b.runStats);
+          },
+          listSchedules(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listSchedules(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(ListSchedulesResponseSchema, { schedules: b.scheduledJobs });
           },
         });
         router.service(CalendarService, {

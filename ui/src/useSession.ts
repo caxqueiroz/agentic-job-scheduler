@@ -5,6 +5,8 @@ import type { Scope } from "./gen/ajs/v1/token_pb";
 
 export type Session = {
   namespace: string;
+  // The name of the API token in use.
+  tokenName: string;
   scopes: Scope[];
 };
 

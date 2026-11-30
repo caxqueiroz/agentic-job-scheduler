@@ -879,3 +879,45 @@ describe("session expiry", () => {
     expect(sessionStorage.getItem("ajs.token")).toBeNull();
   });
 });
+
+describe("shell pages", () => {
+  it("lists Home, Jobs, Runs, Schedules and Calendars in the sidebar, in that order", async () => {
+    renderApp(backend(), "/jobs");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Calendars"]);
+  });
+
+  it("shows Home at / instead of redirecting to the jobs", async () => {
+    renderApp(backend(), "/");
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Jobs" })).not.toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("marks Home current only on exactly /", async () => {
+    renderApp(backend(), "/jobs");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows the Schedules page at /schedules", async () => {
+    renderApp(backend(), "/schedules");
+    expect(await screen.findByRole("heading", { name: "Schedules" })).toBeInTheDocument();
+  });
+
+  it("shows the token name and scopes in the header", async () => {
+    renderApp(backend({ tokenName: "ci-reader", scopes: [Scope.READ, Scope.RUN] }), "/jobs");
+    expect(await screen.findByText("ci-reader")).toBeInTheDocument();
+    const header = screen.getByRole("banner");
+    expect(within(header).getByText("read")).toBeInTheDocument();
+    expect(within(header).getByText("run")).toBeInTheDocument();
+  });
+
+  it("offers Home and Schedules in the command palette", async () => {
+    renderApp(backend(), "/jobs");
+    await userEvent.click(await screen.findByRole("button", { name: /^Search/ }));
+    expect(await screen.findByRole("option", { name: "Home" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Schedules" })).toBeInTheDocument();
+  });
+});

@@ -1,14 +1,16 @@
 import { Box, Link, Stack, Text } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
-import { LuCalendarDays, LuListChecks, LuPlay } from "react-icons/lu";
+import { LuCalendarClock, LuCalendarDays, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
 import { NavLink } from "react-router";
 
-type Item = { to: string; label: string; icon: IconType };
+type Item = { to: string; label: string; icon: IconType; end?: boolean };
 
 // Pages that do not exist yet get no item.
 const items: Item[] = [
+  { to: "/", label: "Home", icon: LuHouse, end: true },
   { to: "/jobs", label: "Jobs", icon: LuListChecks },
   { to: "/runs", label: "Runs", icon: LuPlay },
+  { to: "/schedules", label: "Schedules", icon: LuCalendarClock },
   { to: "/calendars", label: "Calendars", icon: LuCalendarDays },
 ];
 
@@ -25,7 +27,7 @@ export function Sidebar({ onNavigate }: Props) {
       </Text>
       <Box as="nav" aria-label="Main">
         <Stack as="ul" gap="1" listStyleType="none" m="0" p="0">
-          {items.map(({ to, label, icon: Icon }) => (
+          {items.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
               <Link
                 asChild
@@ -40,7 +42,7 @@ export function Sidebar({ onNavigate }: Props) {
                 _hover={{ bg: "bg.muted", textDecoration: "none" }}
                 _currentPage={{ bg: "bg.emphasized", fontWeight: "semibold" }}
               >
-                <NavLink to={to} onClick={onNavigate}>
+                <NavLink to={to} end={end} onClick={onNavigate}>
                   <Icon aria-hidden />
                   {label}
                 </NavLink>

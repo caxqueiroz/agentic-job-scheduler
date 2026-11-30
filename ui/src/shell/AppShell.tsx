@@ -36,7 +36,7 @@ export function AppShell({ session, children }: Props) {
         </Box>
       )}
       <Flex direction="column" flex="1" minW="0">
-        <Header namespace={session.namespace} onSignOut={signOut} onOpenMenu={narrow ? () => setOpen(true) : undefined} onSearch={() => setSearching(true)} />
+        <Header namespace={session.namespace} tokenName={session.tokenName} scopes={session.scopes} onSignOut={signOut} onOpenMenu={narrow ? () => setOpen(true) : undefined} onSearch={() => setSearching(true)} />
         <Box as="main" flex="1" minW="0" p="4">
           {children}
         </Box>

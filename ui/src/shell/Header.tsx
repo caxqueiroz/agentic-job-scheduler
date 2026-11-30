@@ -1,6 +1,7 @@
-import { Button, Flex, IconButton, Menu, Portal, Spacer, Text } from "@chakra-ui/react";
+import { Badge, Button, Flex, IconButton, Menu, Portal, Spacer, Text } from "@chakra-ui/react";
 import { LuLogOut, LuMenu, LuMonitor, LuMoon, LuSearch, LuSun } from "react-icons/lu";
 
+import { Scope } from "../gen/ajs/v1/token_pb";
 import { useColorMode, type ColorMode } from "../colorMode";
 import { isMac } from "./shortcut";
 
@@ -10,15 +11,25 @@ const modes: { value: ColorMode; label: string }[] = [
   { value: "system", label: "System" },
 ];
 
+const scopeNames: Record<Scope, string> = {
+  [Scope.UNSPECIFIED]: "unknown",
+  [Scope.READ]: "read",
+  [Scope.RUN]: "run",
+  [Scope.APPROVE]: "approve",
+  [Scope.ADMIN]: "admin",
+};
+
 type Props = {
   namespace: string;
+  tokenName: string;
+  scopes: readonly Scope[];
   onSignOut: () => void;
   // Set on narrow screens, where the sidebar is a drawer.
   onOpenMenu?: () => void;
   onSearch: () => void;
 };
 
-export function Header({ namespace, onSignOut, onOpenMenu, onSearch }: Props) {
+export function Header({ namespace, tokenName, scopes, onSignOut, onOpenMenu, onSearch }: Props) {
   const { mode, resolved, setMode } = useColorMode();
   return (
     <Flex as="header" align="center" gap="3" px="4" py="2" borderBottomWidth="1px" bg="bg.panel">
@@ -30,6 +41,16 @@ export function Header({ namespace, onSignOut, onOpenMenu, onSearch }: Props) {
       <Text title="Namespace of your token" fontSize="sm" color="fg.muted" truncate>
         Namespace: <strong>{namespace}</strong>
       </Text>
+      <Text title="Name of your token" fontSize="sm" truncate>
+        {tokenName}
+      </Text>
+      <Flex gap="1" wrap="wrap" aria-label="Token scopes">
+        {scopes.map((s) => (
+          <Badge key={s} size="sm" variant="subtle">
+            {scopeNames[s] ?? "unknown"}
+          </Badge>
+        ))}
+      </Flex>
       <Spacer />
       <Button variant="outline" size="sm" onClick={onSearch} aria-label={`Search (${isMac() ? "⌘K" : "Ctrl K"})`}>
         <LuSearch /> Search

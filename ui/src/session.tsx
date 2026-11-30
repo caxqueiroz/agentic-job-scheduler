@@ -42,7 +42,7 @@ export function SessionProvider({ makeTransport, children }: Props) {
     void queryClient.cancelQueries();
     queryClient.clear();
     setEpoch((n) => n + 1);
-    setSession({ namespace: res.namespace, scopes: res.scopes });
+    setSession({ namespace: res.namespace, tokenName: res.tokenName, scopes: res.scopes });
   }, [clients, queryClient]);
 
   useEffect(() => {

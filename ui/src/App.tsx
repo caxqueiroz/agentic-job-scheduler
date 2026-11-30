@@ -1,7 +1,7 @@
 import { Button, Field, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import type { Interceptor, Transport } from "@connectrpc/connect";
 import { Suspense, useState, type FormEvent } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router";
+import { Route, Routes, useLocation } from "react-router";
 
 import { webTransport } from "./api";
 import { lazyPage } from "./chunkReload";
@@ -14,10 +14,12 @@ import { useSession, type Session } from "./useSession";
 // One chunk per page keeps the first load small.
 const CalendarPage = lazyPage(() => import("./pages/CalendarPage").then((m) => m.CalendarPage));
 const CalendarsPage = lazyPage(() => import("./pages/CalendarsPage").then((m) => m.CalendarsPage));
+const HomePage = lazyPage(() => import("./pages/HomePage").then((m) => m.HomePage));
 const JobPage = lazyPage(() => import("./pages/JobPage").then((m) => m.JobPage));
 const JobsPage = lazyPage(() => import("./pages/JobsPage").then((m) => m.JobsPage));
 const RunPage = lazyPage(() => import("./pages/RunPage").then((m) => m.RunPage));
 const RunsPage = lazyPage(() => import("./pages/RunsPage").then((m) => m.RunsPage));
+const SchedulesPage = lazyPage(() => import("./pages/SchedulesPage").then((m) => m.SchedulesPage));
 const TaskPage = lazyPage(() => import("./pages/TaskPage").then((m) => m.TaskPage));
 
 type Props = {
@@ -45,12 +47,13 @@ function Shell({ session }: { session: Session }) {
       <PageBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
           <Routes>
-            <Route path="/" element={<Navigate to="/jobs" replace />} />
+            <Route path="/" element={<HomePage />} />
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:name" element={<JobPage />} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/runs/:id/tasks/:taskId" element={<TaskPage />} />
+            <Route path="/schedules" element={<SchedulesPage />} />
             <Route path="/calendars" element={<CalendarsPage />} />
             <Route path="/calendars/:name" element={<CalendarPage />} />
             <Route path="*" element={<Text>Page not found.</Text>} />

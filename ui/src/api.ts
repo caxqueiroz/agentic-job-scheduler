@@ -3,6 +3,7 @@ import { createConnectTransport } from "@connectrpc/connect-web";
 
 import { AuthService } from "./gen/ajs/v1/auth_pb";
 import { CalendarService } from "./gen/ajs/v1/calendar_pb";
+import { InsightsService } from "./gen/ajs/v1/insights_pb";
 import { JobService } from "./gen/ajs/v1/job_pb";
 import { RunService } from "./gen/ajs/v1/run_pb";
 import { ScheduleService } from "./gen/ajs/v1/schedule_pb";
@@ -11,6 +12,7 @@ import { Scope } from "./gen/ajs/v1/token_pb";
 export type Clients = {
   auth: Client<typeof AuthService>;
   calendars: Client<typeof CalendarService>;
+  insights: Client<typeof InsightsService>;
   jobs: Client<typeof JobService>;
   runs: Client<typeof RunService>;
   schedules: Client<typeof ScheduleService>;
@@ -20,6 +22,7 @@ export function makeClients(transport: Transport): Clients {
   return {
     auth: createClient(AuthService, transport),
     calendars: createClient(CalendarService, transport),
+    insights: createClient(InsightsService, transport),
     jobs: createClient(JobService, transport),
     runs: createClient(RunService, transport),
     schedules: createClient(ScheduleService, transport),
