@@ -1,6 +1,6 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { Box, Button, Field, HStack, NativeSelect, Text } from "@chakra-ui/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LuMaximize2, LuMinimize2 } from "react-icons/lu";
 
 import { LogLevel } from "./gen/ajs/v1/run_pb";
@@ -50,6 +50,15 @@ type Props = {
 export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, attempt, onAttemptChange, active }: Props) {
   const [level, setLevel] = useState<(typeof filters)[number]["value"]>("all");
   const [full, setFull] = useState(false);
+  // Escape leaves full screen.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full]);
   const logs = useTaskLogs(
     {
       runId,
