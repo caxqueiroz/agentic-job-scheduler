@@ -185,6 +185,27 @@ func TestTaskGridUnparseableLatestSpec(t *testing.T) {
 	}
 }
 
+func TestTaskGridFirstSeenFollowsRunOrder(t *testing.T) {
+	h := newHarness(t)
+	c := h.clients(h.token("team-a", auth.ScopeRead))
+	now := time.Now().UTC().Truncate(time.Second)
+	job, vs := h.seedGridJob("team-a", "etl", `{}`)
+	var want []string
+	for i := 0; i < 8; i++ {
+		task := "t" + string(rune('0'+i))
+		want = append(want, task)
+		run := h.seedGridRun("team-a", job, vs[0], now.Add(time.Duration(i)*time.Hour))
+		h.seedGridTask("team-a", run, task, 1, "succeeded", now)
+	}
+	r, err := taskGrid(t, c, &ajsv1.GetTaskGridRequest{JobName: "etl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gridRowIDs(r); !slices.Equal(got, want) {
+		t.Fatalf("rows = %v, want oldest run first %v", got, want)
+	}
+}
+
 func TestTaskGridFanOut(t *testing.T) {
 	h := newHarness(t)
 	c := h.clients(h.token("team-a", auth.ScopeRead))

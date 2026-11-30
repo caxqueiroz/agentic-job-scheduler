@@ -104,6 +104,10 @@ func (s *InsightsServer) GetTaskGrid(ctx context.Context, req *connect.Request[a
 		return nil, s.internalError(ctx, "list task runs failed", err)
 	}
 
+	// The query orders by random run id; first-seen must follow the runs
+	// oldest first. A stable sort keeps each run's rows in creation order.
+	slices.SortStableFunc(trs, func(a, b db.ListTaskRunsForRunsRow) int { return runIdx[a.RunID] - runIdx[b.RunID] })
+
 	// Group the attempts by base task and run; remember first-seen order.
 	var seen []string
 	acc := map[string][]*gridAcc{}
@@ -184,7 +188,7 @@ func (s *InsightsServer) gridOrder(ctx context.Context, nsID uuid.UUID, job db.J
 	if g == nil {
 		return seen
 	}
-	order := g.TopoOrder()
+	order := slices.Clone(g.TopoOrder())
 	for _, id := range seen {
 		if !slices.Contains(order, id) {
 			order = append(order, id)
