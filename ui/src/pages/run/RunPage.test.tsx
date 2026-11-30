@@ -176,7 +176,9 @@ describe("one request per refresh", () => {
   });
 
   it("does not read the run again when a task opens", async () => {
-    const b = backend();
+    // A finished run does not poll, so the count changes only if opening a
+    // task reads the run (a running one polls every 5 s, a timing race).
+    const b = backend({ runs: [run({ status: RunStatus.SUCCEEDED, finishedAt: timestampFromMs(t0 + 30_000) })] });
     renderApp(b, base);
     const tasks = await screen.findByRole("list", { name: "Tasks" });
     await within(await runPane()).findByRole("heading", { level: 1 });
