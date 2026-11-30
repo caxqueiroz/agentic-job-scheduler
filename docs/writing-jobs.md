@@ -139,6 +139,39 @@ is `RateLimited` and `unavailable` (503) is retried. Names are relative
 paths that must stay inside `AJS_SECRETS_DIR` (a Kubernetes secret volume
 mounted there works); the files are read for every call, so rotated
 certificates are picked up. See [`sdk/python/README.md`](../sdk/python/README.md).
+
+**Signed caller assertions.** A service may also want a fresh signed
+assertion on every call. Add `assertion` to a tool task that uses `tls`;
+every request then carries `Authorization: Bearer <JWT>`, an Ed25519
+(`EdDSA`) token signed with a key mounted from a secret:
+
+```python
+CALLER = ajs.CallerAssertion(
+    issuer="ajs.example.test", audience="ranker.example.test",
+    tenant="acme", principal="svc-nightly", purpose="nightly-digest",
+    key_id="signer-2026-11", signing_key="tool-signer/ed25519.pem", lifetime=60,
+)
+
+
+@ajs.tool_task(tool="ranker.rank", idempotency="idempotent", tls=CLIENT, assertion=CALLER)
+def rank(items: list[str]) -> dict[str, object]:
+    return {"items": items}
+```
+
+- The claims are `iss`, `aud`, `sub`, `tenant`, `principal`, `purpose`,
+  `kid`, `jti`, `iat` and `exp`. `sub` is not configured: it is the SPIFFE
+  ID (`spiffe://...` URI SAN) of the client certificate named in `tls`,
+  which must carry exactly one. `kid` is also in the token header.
+- Every request gets its own token, with a new `jti` and a lifetime of at
+  most 60 s: an http tool's call is one request, an MCP tool's three, and
+  each retry signs again. Tokens are never re-sent; redirects are refused.
+- The signing key is an unencrypted Ed25519 PEM key under
+  `AJS_SECRETS_DIR`, read for every call. A tool whose `headers_from_env`
+  sets `Authorization` cannot also send an assertion.
+- Tokens, keys and claim values are never logged or put in errors.
+- It needs the `serviceauth` extra: `pip install 'ajs[serviceauth]'`
+  (brings `cryptography`) wherever the job module is imported, the workers
+  included. Without it, defining the job fails with `SpecError`.
 [`flaky.py`](../examples/flaky.py) shows a tool that fails twice and then
 succeeds, and one that keeps failing.
 

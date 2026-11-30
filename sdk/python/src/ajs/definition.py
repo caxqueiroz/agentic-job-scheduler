@@ -21,6 +21,7 @@ from typing import Any, Final, Literal, overload
 
 from ajs.clienttls import ClientTLS
 from ajs.errors import SpecError
+from ajs.serviceauth import CallerAssertion
 
 type Kind = Literal["python", "llm", "tool", "approval"]
 type IdempotencyMode = Literal["idempotent", "not_idempotent", "keyed"]
@@ -465,6 +466,7 @@ def tool_task(
     config: Mapping[str, object] | None = None,
     optional: bool = False,
     tls: ClientTLS | None = None,
+    assertion: CallerAssertion | None = None,
 ) -> Callable[[TaskFunction], Task]:
     """Declare a tool task. Tools have side effects, so idempotency is required.
 
@@ -472,12 +474,22 @@ def tool_task(
     trust only a CA bundle (mutual TLS). It names files mounted from secrets
     on the worker, relative to ``AJS_SECRETS_DIR``; only the names go into
     the job spec. The tool's URL must be https.
+
+    ``assertion`` (needs ``tls``) adds a fresh signed caller assertion to
+    every request, as ``Authorization: Bearer``; see
+    :class:`~ajs.serviceauth.CallerAssertion`.
     """
+    if assertion is not None and tls is None:
+        raise SpecError(
+            ["assertion needs tls: its sub claim is the client certificate's SPIFFE ID"]
+        )
     merged: dict[str, object] = dict(config or {})
     if tool is not None:
         merged["tool"] = tool
     if tls is not None:
         merged["tls"] = tls.to_config()
+    if assertion is not None:
+        merged["assertion"] = assertion.to_config()
     return task(
         id=id,
         kind="tool",

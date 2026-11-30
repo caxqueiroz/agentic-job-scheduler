@@ -60,6 +60,7 @@ own token; give each agent a token with only the scopes it needs.
 | `AJS_LLM_PROVIDER` | `stub` (default), `anthropic` or `openai`. With a real provider, also `AJS_LLM_API_KEY_ENV` (the *name* of the variable holding the key) and, for `openai`, `AJS_LLM_BASE_URL` |
 | `AJS_LLM_PRICES_FILE` | Prices per model; without one, costs are marked incomplete |
 | `AJS_TOOLS_FILE` | The HTTP and MCP tools that `tool` tasks may call; header values come from environment variables named in it |
+| `AJS_SECRETS_DIR` | Where the secrets named by tool tasks' `tls` and `assertion` settings are mounted (client certificate, key, CA bundle, signing key). Mount them read-only, e.g. Kubernetes secret volumes under this directory. Tasks with an `assertion` also need the SDK's `serviceauth` extra |
 | `AJS_MAX_CONCURRENT_TASKS`, `AJS_MAX_OUTPUT_BYTES`, `AJS_LOG_FLUSH_TIMEOUT` | Limits |
 | `AJS_METRICS_PORT` | Temporal's worker metrics at `/metrics` (compose: 9092) |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Export traces; install the SDK with the `otel` extra |

@@ -23,6 +23,9 @@ otel = [
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-sdk" },
 ]
+serviceauth = [
+    { name = "cryptography" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -37,13 +40,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", marker = "extra == 'serviceauth'", specifier = ">=44" },
     { name = "opentelemetry-api", marker = "extra == 'otel'", specifier = ">=1.26,<2" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", marker = "extra == 'otel'", specifier = ">=1.26,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'otel'", specifier = ">=1.26,<2" },
     { name = "temporalio", specifier = ">=1.18,<2" },
     { name = "tzdata", specifier = ">=2025.2" },
 ]
-provides-extras = ["otel"]
+provides-extras = ["serviceauth", "otel"]
 
 [package.metadata.requires-dev]
 dev = [

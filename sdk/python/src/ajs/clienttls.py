@@ -87,16 +87,33 @@ def from_config(config: Mapping[str, object], task: str) -> ClientTLS | None:
     return ClientTLS(str(raw["cert"]), str(raw["key"]), str(raw["ca"]))
 
 
-def _secret_path(name: str, root: Path, task: str) -> Path:
+def secrets_root(task: str, env: Mapping[str, str] | None = None) -> Path:
+    """The resolved ``AJS_SECRETS_DIR``."""
+    env = os.environ if env is None else env
+    root_name = env.get(SECRETS_DIR_ENV)
+    root: Path | None = None
+    if root_name:
+        try:
+            root = Path(root_name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            root = None
+    if root is None or not root.is_dir():
+        raise AgentConfigError(task, "tls needs AJS_SECRETS_DIR set to an existing directory")
+    return root
+
+
+def secret_path(name: str, root: Path, task: str, setting: str = "tls") -> Path:
+    """The file a secret name stands for. It must exist under ``root``
+    once symbolic links are followed."""
     path: Path | None = None
     try:
         path = (root / name).resolve(strict=True)
     except (OSError, RuntimeError):
         path = None
     if path is None or not path.is_file():
-        raise AgentConfigError(task, "a file named in tls is missing from AJS_SECRETS_DIR")
+        raise AgentConfigError(task, f"a file named in {setting} is missing from AJS_SECRETS_DIR")
     if not path.is_relative_to(root):
-        raise AgentConfigError(task, "a file named in tls lies outside AJS_SECRETS_DIR")
+        raise AgentConfigError(task, f"a file named in {setting} lies outside AJS_SECRETS_DIR")
     return path
 
 
@@ -110,17 +127,8 @@ def ssl_context(tls: ClientTLS, task: str, env: Mapping[str, str] | None = None)
     """A TLS context that presents the client certificate and trusts only
     the CA bundle. Raises :class:`AgentConfigError` when a file is missing,
     outside ``AJS_SECRETS_DIR`` or cannot be loaded."""
-    env = os.environ if env is None else env
-    root_name = env.get(SECRETS_DIR_ENV)
-    root: Path | None = None
-    if root_name:
-        try:
-            root = Path(root_name).resolve(strict=True)
-        except (OSError, RuntimeError):
-            root = None
-    if root is None or not root.is_dir():
-        raise AgentConfigError(task, "tls needs AJS_SECRETS_DIR set to an existing directory")
-    cert, key, ca = (_secret_path(n, root, task) for n in (tls.cert, tls.key, tls.ca))
+    root = secrets_root(task, env)
+    cert, key, ca = (secret_path(n, root, task) for n in (tls.cert, tls.key, tls.ca))
     ctx: ssl.SSLContext | None = None
     try:
         ctx = ssl.create_default_context(cafile=str(ca))

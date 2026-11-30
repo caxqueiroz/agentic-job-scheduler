@@ -216,6 +216,15 @@ must not be encrypted. A missing or unreadable file is an `AgentConfigError`
 whose message names no path; a server the bundle does not trust is a
 `ToolError` ("TLS handshake failed").
 
+**Signed caller assertions.** `tool_task(..., tls=..., assertion=ajs.CallerAssertion(issuer=...,
+audience=..., tenant=..., principal=..., purpose=..., key_id=...,
+signing_key="tool-signer/ed25519.pem", lifetime=60))` adds a fresh Ed25519
+JWT (`Authorization: Bearer`) to every request: claims `iss`, `aud`, `sub`
+(the SPIFFE ID of the `tls` client certificate), `tenant`, `principal`,
+`purpose`, `kid`, `jti`, `iat`, `exp`, lifetime at most 60 s, a new `jti`
+each time. It needs the extra: `pip install 'ajs[serviceauth]'`; without
+it, the definition fails with `SpecError`. See `ajs/serviceauth.py`.
+
 **`approval` tasks.** `ajs.approval("review", message=..., wait=timedelta(days=2),
 on_timeout="reject")` waits for `RunService.Approve` or `Reject` (scope
 `approve`). The first decision wins; without one before `wait`, the

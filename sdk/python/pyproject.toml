@@ -13,6 +13,8 @@ ajs = "ajs.cli:main"
 ajs-worker = "ajs.worker:main"
 
 [project.optional-dependencies]
+# Signed caller assertions for tool tasks (ajs.CallerAssertion): Ed25519 and X.509.
+serviceauth = ["cryptography>=44"]
 otel = [
     "opentelemetry-api>=1.26,<2",
     "opentelemetry-exporter-otlp-proto-grpc>=1.26,<2",
@@ -21,7 +23,7 @@ otel = [
 
 [dependency-groups]
 dev = [
-    # Tests only: throwaway CA, server and client certificates for mTLS.
+    # The serviceauth extra, and throwaway certificates and keys in the tests.
     "cryptography>=44",
     "mypy>=1.13",
     "opentelemetry-api>=1.26,<2",

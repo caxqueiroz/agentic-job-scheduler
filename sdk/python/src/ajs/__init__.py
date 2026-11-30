@@ -27,10 +27,12 @@ from ajs.definition import (
 from ajs.errors import SafeError, SpecError
 from ajs.llm import Message, Prompt
 from ajs.runtime import TaskContext, current_task
+from ajs.serviceauth import CallerAssertion
 from ajs.spec import JobSpec, compute_version
 
 __all__ = [
     "Branch",
+    "CallerAssertion",
     "ClientTLS",
     "Job",
     "JobInput",
