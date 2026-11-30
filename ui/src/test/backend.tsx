@@ -84,6 +84,8 @@ import {
   type ListRunsRequest,
   type ListTaskLogsRequest,
   type RetryRunRequest,
+  type SendEventRequest,
+  type StartRunRequest,
   type Run,
   type TaskLog,
   type TaskRun,
@@ -363,6 +365,16 @@ export type Backend = {
   retryRun: ReturnType<typeof vi.fn<(req: RetryRunRequest) => void>>;
   retryError?: ConnectError;
   authHeaders: string[];
+  // startRun records StartRun calls; startRunError fails them. The new run
+  // gets id startedRunId.
+  startRun: ReturnType<typeof vi.fn<(req: StartRunRequest) => void>>;
+  startRunError?: ConnectError;
+  startedRunId: string;
+  // sendEvent records SendEvent calls; sendEventError fails them; the
+  // response delivers to sendEventDeliveredTo.
+  sendEvent: ReturnType<typeof vi.fn<(req: SendEventRequest) => void>>;
+  sendEventError?: ConnectError;
+  sendEventDeliveredTo: string[];
 };
 
 export function backend(over: Partial<Backend> = {}): Backend {
@@ -415,6 +427,10 @@ export function backend(over: Partial<Backend> = {}): Backend {
     explainFailure: vi.fn(),
     retryRun: vi.fn(),
     authHeaders: [],
+    startRun: vi.fn(),
+    startedRunId: "77777777-2222-3333-4444-555555555555",
+    sendEvent: vi.fn(),
+    sendEventDeliveredTo: [],
     ...over,
   };
 }
@@ -739,8 +755,19 @@ export function transportFor(b: Backend) {
             r.status = RunStatus.CANCELLING;
             return { run: r };
           },
-          startRun() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          startRun(req, ctx) {
+            authed(ctx.requestHeader);
+            b.startRun(req);
+            if (b.startRunError) throw b.startRunError;
+            const next = run({ id: b.startedRunId, jobName: req.jobName, jobVersion: req.version || 2, status: RunStatus.RUNNING });
+            b.runs.push(next);
+            return { run: next };
+          },
+          sendEvent(req, ctx) {
+            authed(ctx.requestHeader);
+            b.sendEvent(req);
+            if (b.sendEventError) throw b.sendEventError;
+            return { eventId: "evt-1", deliveredTo: b.sendEventDeliveredTo };
           },
           explainFailure(req, ctx) {
             authed(ctx.requestHeader);
