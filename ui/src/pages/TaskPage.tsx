@@ -1,7 +1,6 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Box, Code, Heading, SimpleGrid, Text } from "@chakra-ui/react";
 import { LuRecycle } from "react-icons/lu";
-import { useParams } from "react-router";
 
 import { hasScope } from "../api";
 import { Approvals } from "../Approvals";
@@ -20,8 +19,6 @@ import {
   instanceIndex,
   isTerminal,
   latestAttempts,
-  pollWhileRunning,
-  runPollMs,
   summarizeTasks,
   summaryLabel,
   taskStatus,
@@ -36,21 +33,23 @@ import { Facts, Section } from "../ui/Section";
 import { ErrorState, Loading } from "../ui/States";
 import { StatusBadge } from "../ui/StatusBadge";
 import { useQuery } from "../useQuery";
+import { runRefreshMs, useRun } from "./run/useRun";
 
 function ms(t: Timestamp | undefined): number | null {
   return t ? timestampMs(t) : null;
 }
 
-export function TaskPage() {
-  const { id = "", taskId: param = "" } = useParams();
+// TaskPage is the content of the task panel of a run: id is the run and param
+// the task row ("task" or "task[2]").
+export function TaskPage({ id, taskId: param }: { id: string; taskId: string }) {
   // The page is per spec task. A fan-out instance id ("task[2]") shows just
   // that instance, with the spec task's settings.
   const taskId = baseTaskId(param);
   const only = instanceIndex(param);
-  const { runs, jobs } = useClients();
+  const { jobs } = useClients();
   const { session } = useSession();
-  const res = useQuery(`run:${id}`, () => runs.getRun({ runId: id }), { pollMs: pollWhileRunning });
-  const run = res.data?.run;
+  const res = useRun(id);
+  const run = res.run;
   const versionKey = run ? `${run.jobName}@${run.jobVersion}` : "";
   const version = useQuery(`run-version:${versionKey}`, async () =>
     run ? jobs.getJobVersion({ jobName: run.jobName, version: run.jobVersion }) : null,
@@ -59,7 +58,7 @@ export function TaskPage() {
   const task = spec?.tasks.find((t) => t.id === taskId);
   const edges = spec ? graphOf(spec).edges : [];
 
-  const attempts = (res.data?.taskRuns ?? [])
+  const attempts = (res.taskRuns)
     .filter((tr) => baseTaskId(tr.taskId) === taskId && (only === null || instanceIndex(tr.taskId) === only))
     .sort(
       (a, b) =>
@@ -67,7 +66,7 @@ export function TaskPage() {
     );
   const fanOut = task?.fanOut !== undefined || attempts.some((a) => instanceIndex(a.taskId) !== null);
   const summary = summarizeTasks(attempts).get(taskId);
-  const completion = completionOf(taskId, edges, summarizeTasks(res.data?.taskRuns ?? []), run?.status);
+  const completion = completionOf(taskId, edges, summarizeTasks(res.taskRuns), run?.status);
   // A fan-out's total is known only once it has finished (see fanOutFinished).
   const wholeFanOut = fanOut && only === null;
   const finished = wholeFanOut ? fanOutFinished(summary, completion) : true;
@@ -79,8 +78,8 @@ export function TaskPage() {
   const finishes = latest.map((a) => ms(a.finishedAt)).filter((x) => x !== null);
   const finishMs = !open && finishes.length > 0 ? Math.max(...finishes) : null;
   const nowMs = Date.now();
-  const allApprovals = res.data?.approvals ?? [];
-  const allEventWaits = res.data?.eventWaits ?? [];
+  const allApprovals = res.approvals;
+  const allEventWaits = res.eventWaits;
   const [label] = waitKind(summaryLabel(summary, wholeFanOut, completion), taskId, allApprovals, allEventWaits);
   const recorded = summary?.instances.length ?? 0;
 
@@ -112,12 +111,12 @@ export function TaskPage() {
         )}
         {run && !isTerminal(run.status) && (
           <Text color="fg.muted" mt="2">
-            Live: refreshing every {runPollMs / 1000}s.
+            Live: refreshing every {runRefreshMs / 1000}s.
           </Text>
         )}
       </PageHeader>
       {res.error && <ErrorState message={res.error} />}
-      {res.loading && !res.data && <Loading />}
+      {res.loading && !run && <Loading />}
 
       <Section title="Task">
         <Facts

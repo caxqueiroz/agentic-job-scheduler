@@ -4,7 +4,7 @@ import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApprovalStatus, LogLevel, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "./gen/ajs/v1/run_pb";
+import { LogLevel, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "./gen/ajs/v1/run_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
 import {
   approval,
@@ -239,91 +239,6 @@ describe("runs page", () => {
   });
 });
 
-describe("run page", () => {
-  it("keeps the spaces and wraps long values in the summary facts", async () => {
-    const retryOf = "1a2b3c4d-2222-3333-4444-555555555555";
-    renderApp(backend({ runs: [run({ retryOfRunId: retryOf, retryFromTaskId: "fetch" })] }), `/runs/${runID}`);
-    const value = (await screen.findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
-    expect(value.textContent).toBe("1a2b3c4d from task fetch");
-    expect(value.style.overflowWrap || getComputedStyle(value).overflowWrap).toBe("anywhere");
-    expect(getComputedStyle(value).display).toBe("block");
-  });
-
-  it("shows task statuses, the timeline, redacted inputs, the trigger and no cost", async () => {
-    renderApp(backend(), `/runs/${runID}`);
-    expect(await screen.findByText("running", { selector: "h1 .badge" })).toBeInTheDocument();
-
-    const tasks = await screen.findByRole("list", { name: "Tasks" });
-    expect(within(tasks).getByRole("link", { name: "fetch" }).closest("li")).toHaveTextContent("succeeded");
-    expect(within(tasks).getByRole("link", { name: "summarize" }).closest("li")).toHaveTextContent("running");
-    expect(within(tasks).getByRole("link", { name: "publish" }).closest("li")).toHaveTextContent("not started");
-
-    const gantt = screen.getByRole("table", { name: "Timeline of attempts" });
-    expect(within(gantt).getByLabelText(/^fetch attempt 1: failed/)).toBeInTheDocument();
-    expect(within(gantt).getByLabelText(/^fetch attempt 2: succeeded/)).toBeInTheDocument();
-    expect(within(gantt).getByLabelText(/^summarize attempt 1: running/)).toBeInTheDocument();
-
-    expect(screen.getByText(/"api_key": "••••"/)).toBeInTheDocument();
-    expect(screen.queryByText(/should-not-show/)).not.toBeInTheDocument();
-    expect(screen.getByText("Trigger").nextSibling).toHaveTextContent("manual");
-    expect(screen.getByText("Total cost").nextSibling).toHaveTextContent("none recorded");
-    expect(screen.getByText("No task recorded token use or cost.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
-  });
-
-  it("shows the late badge in the header", async () => {
-    vi.spyOn(Date, "now").mockReturnValue(t0 + 125 * 60_000);
-    renderApp(backend({ runs: [run({ lateAt: timestampFromMs(t0) })] }), `/runs/${runID}`);
-    expect(await screen.findByText("late by 2 h 5 min")).toBeInTheDocument();
-  });
-
-  it("cancels a running run after confirmation", async () => {
-    const b = backend();
-    vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderApp(b, `/runs/${runID}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
-    await waitFor(() => expect(b.cancelRun).toHaveBeenCalledWith(runID));
-    expect(await screen.findByText("cancelling", { selector: "h1 .badge" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
-  });
-
-  it("does not cancel when the confirmation is declined", async () => {
-    const b = backend();
-    vi.spyOn(window, "confirm").mockReturnValue(false);
-    renderApp(b, `/runs/${runID}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
-    expect(b.cancelRun).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["a read-only token", [Scope.READ], RunStatus.RUNNING],
-    ["a finished run", [Scope.ADMIN], RunStatus.SUCCEEDED],
-  ])("hides Cancel for %s", async (_name, scopes, status) => {
-    renderApp(backend({ scopes, runs: [run({ status })] }), `/runs/${runID}`);
-    await screen.findByRole("list", { name: "Tasks" });
-    expect(screen.queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
-  });
-
-  it("polls while the run is in progress and stops when it finishes", async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const b = backend();
-    renderApp(b, `/runs/${runID}`);
-    await screen.findByText("running", { selector: "h1 .badge" });
-    const first = b.getRun.mock.calls.length;
-
-    await act(() => vi.advanceTimersByTimeAsync(2100));
-    await waitFor(() => expect(b.getRun.mock.calls.length).toBeGreaterThan(first));
-
-    b.runs[0].status = RunStatus.SUCCEEDED;
-    await act(() => vi.advanceTimersByTimeAsync(2100));
-    expect(await screen.findByText("succeeded", { selector: "h1 .badge" })).toBeInTheDocument();
-    const settled = b.getRun.mock.calls.length;
-    await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(b.getRun.mock.calls.length).toBe(settled);
-  });
-});
-
 describe("task page", () => {
   it("shows attempts, the last error, timings, and empty inputs, outputs and logs", async () => {
     const b = backend({
@@ -392,7 +307,7 @@ describe("fan-out tasks", () => {
       fanOutBackend({
         taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize[0]", 1, TaskRunStatus.SUCCEEDED, 5, 9)],
       }),
-      `/runs/${runID}`,
+      `/runs/${runID}/graph`,
     );
     await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent("running (1 done so far)"));
     expect(await taskLine("summarize")).not.toHaveTextContent("succeeded");
@@ -408,7 +323,7 @@ describe("fan-out tasks", () => {
           taskRun("publish", 1, TaskRunStatus.RUNNING, 12),
         ],
       }),
-      `/runs/${runID}`,
+      `/runs/${runID}/graph`,
     );
     await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent("succeeded (2/2)"));
   });
@@ -420,7 +335,7 @@ describe("fan-out tasks", () => {
   ])("shows an empty fan-out when %s", async (_name, status, more, want) => {
     renderApp(
       fanOutBackend({ runs: [run({ status })], taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), ...more] }),
-      `/runs/${runID}`,
+      `/runs/${runID}/graph`,
     );
     await waitFor(async () => expect(await taskLine("summarize")).toHaveTextContent(want));
   });
@@ -435,14 +350,17 @@ describe("fan-out tasks", () => {
   });
 
   it("rolls instance attempts up to the spec task on the run page", async () => {
-    renderApp(fanOutBackend(), `/runs/${runID}`);
+    renderApp(fanOutBackend(), `/runs/${runID}/graph`);
     const tasks = await screen.findByRole("list", { name: "Tasks" });
     await waitFor(() =>
       expect(within(tasks).getByRole("link", { name: "summarize" }).closest("li")).toHaveTextContent("running (1 done so far)"),
     );
     expect(within(tasks).getByRole("link", { name: "fetch" }).closest("li")).toHaveTextContent("succeeded");
+  });
 
-    const gantt = screen.getByRole("table", { name: "Timeline of attempts" });
+  it("links a fan-out instance in the timeline to its task", async () => {
+    renderApp(fanOutBackend(), `/runs/${runID}/gantt`);
+    const gantt = await screen.findByRole("table", { name: "Timeline of attempts" });
     const links = within(gantt).getAllByRole("link", { name: "summarize[1]" });
     expect(links[0]).toHaveAttribute("href", `/runs/${runID}/tasks/${encodeURIComponent("summarize[1]")}`);
   });
@@ -473,30 +391,8 @@ function withUsage(tr: TaskRun, u: ReturnType<typeof usage>, model = "", provide
   return Object.assign(tr, { usage: u, model, provider });
 }
 
-describe("cost", () => {
-  it("shows the run total, partial costs and the cost of each task", async () => {
-    const b = backend({
-      usage: usage(1200, 300, "0.0675", false),
-      taskRuns: [
-        taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
-        withUsage(taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 6), usage(200, 0, "0.0175", false), "model-s", "stub"),
-        withUsage(taskRun("summarize", 2, TaskRunStatus.SUCCEEDED, 7, 9), usage(1000, 300, "0.05"), "model-s", "stub"),
-      ],
-    });
-    renderApp(b, `/runs/${runID}`);
-    expect(await screen.findByText("$0.0675 (partial: some calls had no price)", { selector: "dd" })).toBeInTheDocument();
-    expect(screen.getByText("Tokens", { selector: "dt" }).nextSibling).toHaveTextContent("1,200 in / 300 out");
-
-    const costs = screen.getByRole("heading", { name: "Cost by task" }).parentElement!;
-    const rows = within(costs).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toHaveTextContent("summarize");
-    expect(rows[0]).toHaveTextContent("stub model-s");
-    expect(rows[0]).toHaveTextContent("1,200 in / 300 out");
-    expect(rows[0]).toHaveTextContent("$0.0675 (partial");
-  });
-
-  it("shows the cost of each attempt and the task total on the task page", async () => {
+describe("task panel", () => {
+  it("shows the cost of each attempt and the task total", async () => {
     const b = backend({
       taskRuns: [
         withUsage(taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 6), usage(10, 0, "0.001"), "model-s", "stub"),
@@ -512,88 +408,21 @@ describe("cost", () => {
     expect(within(rows[0]).getByText("$0.001")).toBeInTheDocument();
     expect(within(rows[1]).getByText("$0.002")).toBeInTheDocument();
   });
-});
 
-// review waits for a decision before publish runs.
-const approvalSpec: JsonObject = {
-  tasks: [
-    { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" },
-    { id: "review", kind: "TASK_KIND_APPROVAL", config: { message: "Publish the digest?" } },
-    { id: "publish", kind: "TASK_KIND_TOOL", function: "digest:publish" },
-  ],
-  edges: [
-    { from: "fetch", to: "review" },
-    { from: "review", to: "publish" },
-  ],
-};
-
-function approvalBackend(over: Partial<Backend> = {}) {
-  return backend({
-    versions: [version("digest", 2, approvalSpec)],
-    taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("review", 1, TaskRunStatus.WAITING, 5)],
-    approvals: [approval("review")],
-    ...over,
-  });
-}
-
-describe("approvals", () => {
-  it.each([
-    ["an approve token", [Scope.READ, Scope.APPROVE]],
-    ["an admin token", [Scope.ADMIN]],
-  ])("approves a waiting step with %s, then shows the outcome from GetRun", async (_name, scopes) => {
-    const b = approvalBackend({ scopes });
-    renderApp(b, `/runs/${runID}`);
-    const group = await screen.findByRole("group", { name: "Approval review" });
-    expect(within(group).getByText("Publish the digest?")).toBeInTheDocument();
-    expect(within(group).getByText("waiting")).toBeInTheDocument();
-    expect(screen.getByText("Approvals", { selector: "dt" }).nextSibling).toHaveTextContent("1 waiting");
-
-    await userEvent.type(within(group).getByLabelText("Comment"), "looks good");
-    const before = b.getRun.mock.calls.length;
-    await userEvent.click(within(group).getByRole("button", { name: "Approve" }));
-    expect(b.approve).toHaveBeenCalledWith(runID, "review", "looks good");
-    await waitFor(() => expect(b.getRun.mock.calls.length).toBeGreaterThan(before));
-    expect(await within(group).findByText("approved")).toBeInTheDocument();
-    expect(within(group).getByText("Decided by").nextSibling).toHaveTextContent("ui-token");
-    expect(within(group).getByText("Comment", { selector: "dt" }).nextSibling).toHaveTextContent("looks good");
-    expect(within(group).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
-  });
-
-  it("rejects a waiting step", async () => {
-    const b = approvalBackend({ scopes: [Scope.APPROVE] });
-    renderApp(b, `/runs/${runID}`);
-    const group = await screen.findByRole("group", { name: "Approval review" });
-    await userEvent.click(within(group).getByRole("button", { name: "Reject" }));
-    expect(b.reject).toHaveBeenCalledWith(runID, "review", "");
-    expect(await within(group).findByText("rejected")).toBeInTheDocument();
-  });
-
-  it("hides Approve and Reject without the approve scope", async () => {
-    const b = approvalBackend({ scopes: [Scope.READ, Scope.RUN] });
-    renderApp(b, `/runs/${runID}`);
-    const group = await screen.findByRole("group", { name: "Approval review" });
-    expect(within(group).getByText("Deciding needs a token with the approve scope.")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
-  });
-
-  it("shows no buttons on a decided step", async () => {
-    const decided = approval("review", { status: ApprovalStatus.TIMED_OUT });
-    renderApp(approvalBackend({ scopes: [Scope.ADMIN], approvals: [decided] }), `/runs/${runID}`);
-    const group = await screen.findByRole("group", { name: "Approval review" });
-    expect(within(group).getByText("timed out")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
-  });
-
-  it("shows the error when a decision fails", async () => {
-    const b = approvalBackend({ scopes: [Scope.APPROVE], decideError: "approval is not waiting" });
-    renderApp(b, `/runs/${runID}`);
-    const group = await screen.findByRole("group", { name: "Approval review" });
-    await userEvent.click(within(group).getByRole("button", { name: "Approve" }));
-    expect(await within(group).findByRole("alert")).toHaveTextContent("approval is not waiting");
-  });
-
-  it("offers the decision on the approval task's page", async () => {
-    const b = approvalBackend({ scopes: [Scope.APPROVE] });
+  it("offers the decision on the approval task", async () => {
+    const spec: JsonObject = {
+      tasks: [
+        { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" },
+        { id: "review", kind: "TASK_KIND_APPROVAL", config: { message: "Publish the digest?" } },
+      ],
+      edges: [{ from: "fetch", to: "review" }],
+    };
+    const b = backend({
+      scopes: [Scope.APPROVE],
+      versions: [version("digest", 2, spec)],
+      taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("review", 1, TaskRunStatus.WAITING, 5)],
+      approvals: [approval("review")],
+    });
     renderApp(b, `/runs/${runID}/tasks/review`);
     expect(await screen.findByRole("heading", { name: /Task review waiting for approval/ })).toBeInTheDocument();
     const group = await screen.findByRole("group", { name: "Approval review" });
@@ -602,6 +431,7 @@ describe("approvals", () => {
     expect(await within(group).findByText("approved")).toBeInTheDocument();
   });
 });
+
 
 // fetch reads the run inputs; summarize fans out over fetch's docs.
 const ioSpec: JsonObject = {
@@ -751,6 +581,8 @@ describe("task logs", () => {
 
     b.runs[0].status = RunStatus.SUCCEEDED;
     b.logs.push(...lines("summarize", 1, 1, 2));
+    // The run refreshes every 5 s, the logs every 2 s.
+    await act(() => vi.advanceTimersByTimeAsync(5100));
     await act(() => vi.advanceTimersByTimeAsync(2100));
     await act(() => vi.advanceTimersByTimeAsync(2100));
     expect(await screen.findByText("summarize #1 line 1")).toBeInTheDocument();

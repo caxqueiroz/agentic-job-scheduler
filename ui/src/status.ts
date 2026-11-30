@@ -7,17 +7,12 @@ import {
   TaskRunStatus,
   type Approval,
   type EventWait,
-  type GetRunResponse,
   type TaskRun,
 } from "./gen/ajs/v1/run_pb";
 
-// A run page refreshes every runPollMs until the run finishes.
+// Task logs refresh every runPollMs while their run goes on (the run itself
+// refreshes more slowly: see runRefreshMs in pages/run/useRun.ts).
 export const runPollMs = 2000;
-
-export function pollWhileRunning(res: GetRunResponse | undefined): number | null {
-  const s = res?.run?.status;
-  return s === undefined || !isTerminal(s) ? runPollMs : null;
-}
 
 export type Tone = "neutral" | "info" | "ok" | "bad" | "warn";
 

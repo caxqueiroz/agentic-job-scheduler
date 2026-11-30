@@ -56,9 +56,15 @@ describe("event waits on the run page", () => {
   it("labels an approval task and an event task each by what it waits for", async () => {
     const b = waiting();
     b.approvals = [approval("review")];
-    renderApp(b, `/runs/${runID}`);
+    renderApp(b, `/runs/${runID}/details`);
     expect(await screen.findByRole("group", { name: "Event close" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Events" })).toBeInTheDocument();
+  });
+
+  it("labels the graph tasks by what they wait for", async () => {
+    const b = waiting();
+    b.approvals = [approval("review")];
+    renderApp(b, `/runs/${runID}/graph`);
     const graph = await screen.findAllByText("waiting for event");
     expect(graph.length).toBeGreaterThan(0);
     expect(screen.getAllByText("waiting for approval").length).toBeGreaterThan(0);
@@ -80,7 +86,7 @@ describe("event waits on the run page", () => {
       taskRuns: [done],
       eventWaits: [eventWait("close", { status: EventWaitStatus.RECEIVED, receivedAt: timestampFromMs(t0 + 40_000), eventId: "evt-1" })],
     });
-    renderApp(b, `/runs/${runID}`);
+    renderApp(b, `/runs/${runID}/details`);
     const group = await screen.findByRole("group", { name: "Event close" });
     expect(within(group).queryByText(/visible-body-text|s3cret-value|2026-11/)).not.toBeInTheDocument();
     expect(within(group).getByText(/^received /)).toBeInTheDocument();

@@ -97,13 +97,15 @@ function FailedTask({ runId, ft, approvals, eventWaits }: { runId: string; ft: F
 }
 
 // FailureView leads a failed or cancelled run's page: what failed, where
-// and why, with the evidence and the ways to retry.
+// and why, with the evidence and the ways to retry. showRetryRun false leaves
+// the whole-run retry to the page header.
 export function FailureView({
   runId,
   mayRetry,
   approvals = [],
   eventWaits = [],
-}: { runId: string; mayRetry: boolean } & Partial<Waits>) {
+  showRetryRun = true,
+}: { runId: string; mayRetry: boolean; showRetryRun?: boolean } & Partial<Waits>) {
   const { runs } = useClients();
   const navigate = useNavigate();
   const res = useQuery(`explain:${runId}`, () => runs.explainFailure({ runId, includeLlmSummary: true }));
@@ -182,9 +184,11 @@ export function FailureView({
       )}
       {mayRetry && (
         <HStack gap="2" mt="3">
-          <Button size="sm" onClick={() => void retry("")} disabled={retrying}>
-            Retry run
-          </Button>
+          {showRetryRun && (
+            <Button size="sm" onClick={() => void retry("")} disabled={retrying}>
+              Retry run
+            </Button>
+          )}
           {ft && (
             <Button
               size="sm"
