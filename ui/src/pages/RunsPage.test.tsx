@@ -16,6 +16,12 @@ describe("RunsPage", () => {
     await waitFor(() => expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ createdAfter: expect.anything() })));
   });
 
+  it("shows the Jobs | Runs tabs with Runs selected", async () => {
+    renderApp(backend(), "/runs");
+    expect(await screen.findByRole("tab", { name: "Runs" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
+  });
+
   it("keeps the Job field", async () => {
     renderApp(backend(), "/runs");
     expect(await screen.findByLabelText("Job")).toBeInTheDocument();

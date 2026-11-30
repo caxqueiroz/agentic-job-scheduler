@@ -245,6 +245,15 @@ describe("RunBars", () => {
     expect(none.getAttribute("aria-label")).toMatch(/^Pending · not started · /);
   });
 
+  it("draws 4 px bars with a 3 px gap in a 40 px box, filled with the state solid", () => {
+    renderApp(<RunBars runs={runs} />);
+    const list = screen.getByRole("list", { name: "Recent runs" });
+    expect(list).toHaveStyle({ height: "40px", gap: "3px" });
+    const [, failed] = screen.getAllByRole("link");
+    expect(failed.firstElementChild).toHaveAttribute("data-status", "failed");
+    expect(failed.parentElement).toHaveStyle({ width: "4px" });
+  });
+
   it("says so when there are no runs", () => {
     renderApp(<RunBars runs={[]} />);
     expect(screen.getByText("No runs yet")).toBeInTheDocument();

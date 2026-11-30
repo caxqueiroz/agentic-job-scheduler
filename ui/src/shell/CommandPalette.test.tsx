@@ -82,7 +82,7 @@ describe("command palette", () => {
   it("ignores a plain k typed in the Jobs search field", async () => {
     renderApp(backend(), "/jobs");
     const user = userEvent.setup();
-    const field = await screen.findByLabelText("Search");
+    const field = await screen.findByLabelText("Search jobs");
     await user.click(field);
     await user.keyboard("k");
     expect(field).toHaveValue("k");
@@ -92,7 +92,7 @@ describe("command palette", () => {
   it("opens on Meta+K while focus is in the Jobs search field", async () => {
     renderApp(backend(), "/jobs");
     const user = userEvent.setup();
-    const field = await screen.findByLabelText("Search");
+    const field = await screen.findByLabelText("Search jobs");
     await user.click(field);
     await user.keyboard("{Meta>}k{/Meta}");
     expect(await palette()).toBeInTheDocument();
