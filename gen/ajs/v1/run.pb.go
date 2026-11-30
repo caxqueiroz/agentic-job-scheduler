@@ -1618,9 +1618,14 @@ type ListRunsRequest struct {
 	// Only runs with one of these triggers.
 	Triggers []RunTrigger `protobuf:"varint,7,rep,packed,name=triggers,proto3,enum=ajs.v1.RunTrigger" json:"triggers,omitempty"`
 	// Only runs that went past their job's late_after.
-	Late          bool `protobuf:"varint,8,opt,name=late,proto3" json:"late,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Late bool `protobuf:"varint,8,opt,name=late,proto3" json:"late,omitempty"`
+	// Only runs with an approval in status waiting.
+	WaitingForApproval bool `protobuf:"varint,9,opt,name=waiting_for_approval,json=waitingForApproval,proto3" json:"waiting_for_approval,omitempty"`
+	// Only runs with an event wait in status waiting. When both waiting
+	// filters are set, runs waiting for either are returned.
+	WaitingForEvent bool `protobuf:"varint,10,opt,name=waiting_for_event,json=waitingForEvent,proto3" json:"waiting_for_event,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ListRunsRequest) Reset() {
@@ -1705,6 +1710,20 @@ func (x *ListRunsRequest) GetTriggers() []RunTrigger {
 func (x *ListRunsRequest) GetLate() bool {
 	if x != nil {
 		return x.Late
+	}
+	return false
+}
+
+func (x *ListRunsRequest) GetWaitingForApproval() bool {
+	if x != nil {
+		return x.WaitingForApproval
+	}
+	return false
+}
+
+func (x *ListRunsRequest) GetWaitingForEvent() bool {
+	if x != nil {
+		return x.WaitingForEvent
 	}
 	return false
 }
@@ -2867,7 +2886,7 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x06inputs\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06inputs\x12,\n" +
 	"\atrigger\x18\x04 \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"1\n" +
 	"\x10StartRunResponse\x12\x1d\n" +
-	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\xdf\x02\n" +
+	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\xbd\x03\n" +
 	"\x0fListRunsRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12-\n" +
 	"\bstatuses\x18\x02 \x03(\x0e2\x11.ajs.v1.RunStatusR\bstatuses\x12?\n" +
@@ -2877,7 +2896,10 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\n" +
 	"page_token\x18\x06 \x01(\tR\tpageToken\x12.\n" +
 	"\btriggers\x18\a \x03(\x0e2\x12.ajs.v1.RunTriggerR\btriggers\x12\x12\n" +
-	"\x04late\x18\b \x01(\bR\x04late\"[\n" +
+	"\x04late\x18\b \x01(\bR\x04late\x120\n" +
+	"\x14waiting_for_approval\x18\t \x01(\bR\x12waitingForApproval\x12*\n" +
+	"\x11waiting_for_event\x18\n" +
+	" \x01(\bR\x0fwaitingForEvent\"[\n" +
 	"\x10ListRunsResponse\x12\x1f\n" +
 	"\x04runs\x18\x01 \x03(\v2\v.ajs.v1.RunR\x04runs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"&\n" +

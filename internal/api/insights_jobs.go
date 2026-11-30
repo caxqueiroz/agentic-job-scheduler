@@ -157,26 +157,12 @@ func (s *InsightsServer) fillSchedules(ctx context.Context, nsID uuid.UUID, ids 
 	if err != nil {
 		return s.internalError(ctx, "list schedules failed", err)
 	}
-	type loaded struct {
-		row  db.Calendar
-		data *schedules.CalendarData
-	}
-	cals := map[uuid.UUID]*loaded{}
+	cals := s.newCalendarCache(nsID)
 	for _, r := range rows {
 		row := r.JobSchedule
-		var cal *db.Calendar
-		var data *schedules.CalendarData
-		if row.CalendarID != nil {
-			l, ok := cals[*row.CalendarID]
-			if !ok {
-				c, err := s.q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: nsID, ID: *row.CalendarID})
-				if err != nil {
-					return s.internalError(ctx, "get schedule calendar failed", err)
-				}
-				l = &loaded{row: c, data: s.loadCalendarData(ctx, nsID, c.ID)}
-				cals[*row.CalendarID] = l
-			}
-			cal, data = &l.row, l.data
+		cal, data, err := cals.forRow(ctx, row)
+		if err != nil {
+			return err
 		}
 		js := byID[row.JobID]
 		if js == nil {
@@ -201,4 +187,38 @@ func (s *InsightsServer) fillSchedules(ctx context.Context, nsID uuid.UUID, ids 
 		}
 	}
 	return nil
+}
+
+// calendarCache loads each distinct calendar of a request once.
+type calendarCache struct {
+	s    *InsightsServer
+	nsID uuid.UUID
+	m    map[uuid.UUID]*cachedCalendar
+}
+
+type cachedCalendar struct {
+	row  db.Calendar
+	data *schedules.CalendarData
+}
+
+func (s *InsightsServer) newCalendarCache(nsID uuid.UUID) *calendarCache {
+	return &calendarCache{s: s, nsID: nsID, m: map[uuid.UUID]*cachedCalendar{}}
+}
+
+// forRow returns the calendar of the schedule row and its holidays; both
+// are nil when the row has none. The data is nil when it cannot be loaded.
+func (c *calendarCache) forRow(ctx context.Context, row db.JobSchedule) (*db.Calendar, *schedules.CalendarData, error) {
+	if row.CalendarID == nil {
+		return nil, nil, nil
+	}
+	l, ok := c.m[*row.CalendarID]
+	if !ok {
+		cal, err := c.s.q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: c.nsID, ID: *row.CalendarID})
+		if err != nil {
+			return nil, nil, c.s.internalError(ctx, "get schedule calendar failed", err)
+		}
+		l = &cachedCalendar{row: cal, data: c.s.loadCalendarData(ctx, c.nsID, cal.ID)}
+		c.m[*row.CalendarID] = l
+	}
+	return &l.row, l.data, nil
 }

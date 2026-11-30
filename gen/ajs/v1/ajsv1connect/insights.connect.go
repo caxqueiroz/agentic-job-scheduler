@@ -42,6 +42,9 @@ const (
 	// InsightsServiceGetRunStatsProcedure is the fully-qualified name of the InsightsService's
 	// GetRunStats RPC.
 	InsightsServiceGetRunStatsProcedure = "/ajs.v1.InsightsService/GetRunStats"
+	// InsightsServiceListSchedulesProcedure is the fully-qualified name of the InsightsService's
+	// ListSchedules RPC.
+	InsightsServiceListSchedulesProcedure = "/ajs.v1.InsightsService/ListSchedules"
 )
 
 // InsightsServiceClient is a client for the ajs.v1.InsightsService service.
@@ -56,6 +59,9 @@ type InsightsServiceClient interface {
 	// in total, with duration percentiles, tokens and cost. Buckets without
 	// runs are included.
 	GetRunStats(context.Context, *connect.Request[v1.GetRunStatsRequest]) (*connect.Response[v1.GetRunStatsResponse], error)
+	// ListSchedules returns every schedule of the namespace with its run times
+	// in a window, for the Schedules calendar and the Next runs list.
+	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
 }
 
 // NewInsightsServiceClient constructs a client for the ajs.v1.InsightsService service. By default,
@@ -87,6 +93,12 @@ func NewInsightsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(insightsServiceMethods.ByName("GetRunStats")),
 			connect.WithClientOptions(opts...),
 		),
+		listSchedules: connect.NewClient[v1.ListSchedulesRequest, v1.ListSchedulesResponse](
+			httpClient,
+			baseURL+InsightsServiceListSchedulesProcedure,
+			connect.WithSchema(insightsServiceMethods.ByName("ListSchedules")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -95,6 +107,7 @@ type insightsServiceClient struct {
 	getSystemHealth  *connect.Client[v1.GetSystemHealthRequest, v1.GetSystemHealthResponse]
 	listJobSummaries *connect.Client[v1.ListJobSummariesRequest, v1.ListJobSummariesResponse]
 	getRunStats      *connect.Client[v1.GetRunStatsRequest, v1.GetRunStatsResponse]
+	listSchedules    *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
 }
 
 // GetSystemHealth calls ajs.v1.InsightsService.GetSystemHealth.
@@ -112,6 +125,11 @@ func (c *insightsServiceClient) GetRunStats(ctx context.Context, req *connect.Re
 	return c.getRunStats.CallUnary(ctx, req)
 }
 
+// ListSchedules calls ajs.v1.InsightsService.ListSchedules.
+func (c *insightsServiceClient) ListSchedules(ctx context.Context, req *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error) {
+	return c.listSchedules.CallUnary(ctx, req)
+}
+
 // InsightsServiceHandler is an implementation of the ajs.v1.InsightsService service.
 type InsightsServiceHandler interface {
 	// GetSystemHealth reports the state of the API's parts and of the workers.
@@ -124,6 +142,9 @@ type InsightsServiceHandler interface {
 	// in total, with duration percentiles, tokens and cost. Buckets without
 	// runs are included.
 	GetRunStats(context.Context, *connect.Request[v1.GetRunStatsRequest]) (*connect.Response[v1.GetRunStatsResponse], error)
+	// ListSchedules returns every schedule of the namespace with its run times
+	// in a window, for the Schedules calendar and the Next runs list.
+	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
 }
 
 // NewInsightsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -151,6 +172,12 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(insightsServiceMethods.ByName("GetRunStats")),
 		connect.WithHandlerOptions(opts...),
 	)
+	insightsServiceListSchedulesHandler := connect.NewUnaryHandler(
+		InsightsServiceListSchedulesProcedure,
+		svc.ListSchedules,
+		connect.WithSchema(insightsServiceMethods.ByName("ListSchedules")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.InsightsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case InsightsServiceGetSystemHealthProcedure:
@@ -159,6 +186,8 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 			insightsServiceListJobSummariesHandler.ServeHTTP(w, r)
 		case InsightsServiceGetRunStatsProcedure:
 			insightsServiceGetRunStatsHandler.ServeHTTP(w, r)
+		case InsightsServiceListSchedulesProcedure:
+			insightsServiceListSchedulesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -178,4 +207,8 @@ func (UnimplementedInsightsServiceHandler) ListJobSummaries(context.Context, *co
 
 func (UnimplementedInsightsServiceHandler) GetRunStats(context.Context, *connect.Request[v1.GetRunStatsRequest]) (*connect.Response[v1.GetRunStatsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.GetRunStats is not implemented"))
+}
+
+func (UnimplementedInsightsServiceHandler) ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.ListSchedules is not implemented"))
 }

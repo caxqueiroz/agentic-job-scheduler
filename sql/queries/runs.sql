@@ -58,6 +58,14 @@ WHERE r.namespace_id = @namespace_id
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
+  -- Waiting filters: with both set, a run waiting for either matches.
+  AND ((NOT @waiting_for_approval::boolean AND NOT @waiting_for_event::boolean)
+       OR (@waiting_for_approval::boolean AND EXISTS (
+              SELECT 1 FROM approvals a
+              WHERE a.namespace_id = r.namespace_id AND a.run_id = r.id AND a.status = 'waiting'))
+       OR (@waiting_for_event::boolean AND EXISTS (
+              SELECT 1 FROM event_waits w
+              WHERE w.namespace_id = r.namespace_id AND w.run_id = r.id AND w.status = 'waiting')))
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
 

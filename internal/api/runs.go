@@ -92,6 +92,7 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 	params := db.ListRunsParams{
 		NamespaceID: p.NamespaceID, Statuses: []string{}, Triggers: []string{}, RowLimit: size + 1,
 		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID, LateOnly: m.GetLate(),
+		WaitingForApproval: m.GetWaitingForApproval(), WaitingForEvent: m.GetWaitingForEvent(),
 	}
 	if m.GetJobName() != "" {
 		j, err := s.job(ctx, p.NamespaceID, m.GetJobName())

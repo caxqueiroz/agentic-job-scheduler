@@ -241,9 +241,10 @@ func (q *Queries) ListJobNamesUsingCalendar(ctx context.Context, arg ListJobName
 }
 
 const listNamespaceSchedules = `-- name: ListNamespaceSchedules :many
-SELECT s.namespace_id, s.job_id, s.job_version_id, s.temporal_schedule_id, s.cron, s.timezone, s.overlap, s.paused, s.pause_note, s.deleted, s.generation, s.synced_generation, s.sync_error, s.sync_failed_at, s.synced_at, s.tombstone_checked_at, s.created_at, s.updated_at, s.calendar_id, s.business_day_n, s.business_day_at, s.horizon_until, j.name AS job_name
+SELECT s.namespace_id, s.job_id, s.job_version_id, s.temporal_schedule_id, s.cron, s.timezone, s.overlap, s.paused, s.pause_note, s.deleted, s.generation, s.synced_generation, s.sync_error, s.sync_failed_at, s.synced_at, s.tombstone_checked_at, s.created_at, s.updated_at, s.calendar_id, s.business_day_n, s.business_day_at, s.horizon_until, j.name AS job_name, v.version AS job_version
 FROM job_schedules s
 JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+JOIN job_versions v ON v.namespace_id = s.namespace_id AND v.id = s.job_version_id
 WHERE s.namespace_id = $1 AND NOT s.deleted
 ORDER BY j.name
 `
@@ -251,10 +252,11 @@ ORDER BY j.name
 type ListNamespaceSchedulesRow struct {
 	JobSchedule JobSchedule
 	JobName     string
+	JobVersion  int32
 }
 
 // Every live (not deleted) schedule of the namespace, paused ones included,
-// with its job's name.
+// with its job's name and the scheduled version number.
 func (q *Queries) ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, listNamespaceSchedules, namespaceID)
 	if err != nil {
@@ -288,6 +290,7 @@ func (q *Queries) ListNamespaceSchedules(ctx context.Context, namespaceID uuid.U
 			&i.JobSchedule.BusinessDayAt,
 			&i.JobSchedule.HorizonUntil,
 			&i.JobName,
+			&i.JobVersion,
 		); err != nil {
 			return nil, err
 		}

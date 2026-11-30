@@ -119,9 +119,10 @@ ORDER BY abs(s.business_day_n) DESC, j.name;
 
 -- name: ListNamespaceSchedules :many
 -- Every live (not deleted) schedule of the namespace, paused ones included,
--- with its job's name.
-SELECT sqlc.embed(s), j.name AS job_name
+-- with its job's name and the scheduled version number.
+SELECT sqlc.embed(s), j.name AS job_name, v.version AS job_version
 FROM job_schedules s
 JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+JOIN job_versions v ON v.namespace_id = s.namespace_id AND v.id = s.job_version_id
 WHERE s.namespace_id = @namespace_id AND NOT s.deleted
 ORDER BY j.name;

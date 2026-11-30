@@ -551,22 +551,32 @@ WHERE r.namespace_id = $1
   AND ($6::timestamptz IS NULL OR r.created_at >= $6::timestamptz)
   AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
   AND (NOT $8::boolean OR (r.created_at, r.id) < ($9::timestamptz, $10::uuid))
+  -- Waiting filters: with both set, a run waiting for either matches.
+  AND ((NOT $11::boolean AND NOT $12::boolean)
+       OR ($11::boolean AND EXISTS (
+              SELECT 1 FROM approvals a
+              WHERE a.namespace_id = r.namespace_id AND a.run_id = r.id AND a.status = 'waiting'))
+       OR ($12::boolean AND EXISTS (
+              SELECT 1 FROM event_waits w
+              WHERE w.namespace_id = r.namespace_id AND w.run_id = r.id AND w.status = 'waiting')))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $11
+LIMIT $13
 `
 
 type ListRunsParams struct {
-	NamespaceID     uuid.UUID
-	JobID           *uuid.UUID
-	Statuses        []string
-	Triggers        []string
-	LateOnly        bool
-	CreatedAfter    pgtype.Timestamptz
-	CreatedBefore   pgtype.Timestamptz
-	HasCursor       bool
-	CursorCreatedAt time.Time
-	CursorID        uuid.UUID
-	RowLimit        int32
+	NamespaceID        uuid.UUID
+	JobID              *uuid.UUID
+	Statuses           []string
+	Triggers           []string
+	LateOnly           bool
+	CreatedAfter       pgtype.Timestamptz
+	CreatedBefore      pgtype.Timestamptz
+	HasCursor          bool
+	CursorCreatedAt    time.Time
+	CursorID           uuid.UUID
+	WaitingForApproval bool
+	WaitingForEvent    bool
+	RowLimit           int32
 }
 
 type ListRunsRow struct {
@@ -607,6 +617,8 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.HasCursor,
 		arg.CursorCreatedAt,
 		arg.CursorID,
+		arg.WaitingForApproval,
+		arg.WaitingForEvent,
 		arg.RowLimit,
 	)
 	if err != nil {

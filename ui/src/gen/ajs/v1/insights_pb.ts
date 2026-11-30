@@ -6,6 +6,8 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Duration, Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_duration, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { Holiday } from "./calendar_pb";
+import { file_ajs_v1_calendar } from "./calendar_pb";
 import type { RunStatus } from "./run_pb";
 import { file_ajs_v1_run } from "./run_pb";
 import type { JobSchedule } from "./schedule_pb";
@@ -16,7 +18,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/insights.proto.
  */
 export const file_ajs_v1_insights: GenFile = /*@__PURE__*/
-  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKFAgoIUnVuQnJpZWYSCgoCaWQYASABKAkSIQoGc3RhdHVzGAIgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEbGF0ZRgHIAEoCCLnAQoKSm9iU3VtbWFyeRIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEiUKCHNjaGVkdWxlGAMgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi8KC25leHRfcnVuX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIlCgtyZWNlbnRfcnVucxgFIAMoCzIQLmFqcy52MS5SdW5CcmllZhIRCglzdWNjZWVkZWQYBiABKAUSDgoGZmFpbGVkGAcgASgFEhEKCWNhbmNlbGxlZBgIIAEoBSL0AQoXTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QSEwoLcmVjZW50X3J1bnMYASABKAUSLgoKcmFuZ2VfZnJvbRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNbmFtZV9jb250YWlucxgDIAEoCRIqCg9sYXRlc3Rfc3RhdHVzZXMYBCADKA4yES5hanMudjEuUnVuU3RhdHVzEhkKDGhhc19zY2hlZHVsZRgFIAEoCEgAiAEBEhEKCXBhZ2Vfc2l6ZRgGIAEoBRISCgpwYWdlX3Rva2VuGAcgASgJQg8KDV9oYXNfc2NoZWR1bGUiVQoYTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlEiAKBGpvYnMYASADKAsyEi5hanMudjEuSm9iU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki6gIKCFJ1blN0YXRzEikKBXN0YXJ0GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwZW5kaW5nGAIgASgFEg8KB3J1bm5pbmcYAyABKAUSEgoKY2FuY2VsbGluZxgEIAEoBRIRCglzdWNjZWVkZWQYBSABKAUSDgoGZmFpbGVkGAYgASgFEhEKCWNhbmNlbGxlZBgHIAEoBRIMCgRsYXRlGAggASgFEi8KDGR1cmF0aW9uX3A1MBgJIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIvCgxkdXJhdGlvbl9wOTUYCiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMaW5wdXRfdG9rZW5zGAsgASgDEhUKDW91dHB1dF90b2tlbnMYDCABKAMSEQoJY29zdF9wdXNkGA0gASgDEhcKD2Nvc3RfaW5jb21wbGV0ZRgOIAEoCCKwAQoSR2V0UnVuU3RhdHNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEigKBGZyb20YAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKAnRvGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgZidWNrZXQYBCABKA4yEy5hanMudjEuU3RhdHNCdWNrZXQSEQoJdGltZV96b25lGAUgASgJIlkKE0dldFJ1blN0YXRzUmVzcG9uc2USIQoHYnVja2V0cxgBIAMoCzIQLmFqcy52MS5SdW5TdGF0cxIfCgV0b3RhbBgCIAEoCzIQLmFqcy52MS5SdW5TdGF0cyqiAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASEwoPSEVBTFRIX1NUQVRFX09LEAESGQoVSEVBTFRIX1NUQVRFX0RFR1JBREVEEAISFQoRSEVBTFRIX1NUQVRFX0RPV04QAxIYChRIRUFMVEhfU1RBVEVfVU5LTk9XThAEEhQKEEhFQUxUSF9TVEFURV9PRkYQBSqHAQoLU3RhdHNCdWNrZXQSHAoYU1RBVFNfQlVDS0VUX1VOU1BFQ0lGSUVEEAASFQoRU1RBVFNfQlVDS0VUX0hPVVIQARIUChBTVEFUU19CVUNLRVRfREFZEAISFQoRU1RBVFNfQlVDS0VUX1dFRUsQAxIWChJTVEFUU19CVUNLRVRfTU9OVEgQBDKKAgoPSW5zaWdodHNTZXJ2aWNlElQKD0dldFN5c3RlbUhlYWx0aBIeLmFqcy52MS5HZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0Gh8uYWpzLnYxLkdldFN5c3RlbUhlYWx0aFJlc3BvbnNlIgASVwoQTGlzdEpvYlN1bW1hcmllcxIfLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVxdWVzdBogLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVzcG9uc2UiABJICgtHZXRSdW5TdGF0cxIaLmFqcy52MS5HZXRSdW5TdGF0c1JlcXVlc3QaGy5hanMudjEuR2V0UnVuU3RhdHNSZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_ajs_v1_run, file_ajs_v1_schedule]);
+  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKFAgoIUnVuQnJpZWYSCgoCaWQYASABKAkSIQoGc3RhdHVzGAIgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEbGF0ZRgHIAEoCCLnAQoKSm9iU3VtbWFyeRIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEiUKCHNjaGVkdWxlGAMgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi8KC25leHRfcnVuX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIlCgtyZWNlbnRfcnVucxgFIAMoCzIQLmFqcy52MS5SdW5CcmllZhIRCglzdWNjZWVkZWQYBiABKAUSDgoGZmFpbGVkGAcgASgFEhEKCWNhbmNlbGxlZBgIIAEoBSL0AQoXTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QSEwoLcmVjZW50X3J1bnMYASABKAUSLgoKcmFuZ2VfZnJvbRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNbmFtZV9jb250YWlucxgDIAEoCRIqCg9sYXRlc3Rfc3RhdHVzZXMYBCADKA4yES5hanMudjEuUnVuU3RhdHVzEhkKDGhhc19zY2hlZHVsZRgFIAEoCEgAiAEBEhEKCXBhZ2Vfc2l6ZRgGIAEoBRISCgpwYWdlX3Rva2VuGAcgASgJQg8KDV9oYXNfc2NoZWR1bGUiVQoYTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlEiAKBGpvYnMYASADKAsyEi5hanMudjEuSm9iU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki6gIKCFJ1blN0YXRzEikKBXN0YXJ0GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwZW5kaW5nGAIgASgFEg8KB3J1bm5pbmcYAyABKAUSEgoKY2FuY2VsbGluZxgEIAEoBRIRCglzdWNjZWVkZWQYBSABKAUSDgoGZmFpbGVkGAYgASgFEhEKCWNhbmNlbGxlZBgHIAEoBRIMCgRsYXRlGAggASgFEi8KDGR1cmF0aW9uX3A1MBgJIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIvCgxkdXJhdGlvbl9wOTUYCiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMaW5wdXRfdG9rZW5zGAsgASgDEhUKDW91dHB1dF90b2tlbnMYDCABKAMSEQoJY29zdF9wdXNkGA0gASgDEhcKD2Nvc3RfaW5jb21wbGV0ZRgOIAEoCCKwAQoSR2V0UnVuU3RhdHNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEigKBGZyb20YAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKAnRvGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgZidWNrZXQYBCABKA4yEy5hanMudjEuU3RhdHNCdWNrZXQSEQoJdGltZV96b25lGAUgASgJIlkKE0dldFJ1blN0YXRzUmVzcG9uc2USIQoHYnVja2V0cxgBIAMoCzIQLmFqcy52MS5SdW5TdGF0cxIfCgV0b3RhbBgCIAEoCzIQLmFqcy52MS5SdW5TdGF0cyKtAQoMU2NoZWR1bGVkSm9iEiUKCHNjaGVkdWxlGAEgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi0KCXJ1bl90aW1lcxgCIAMoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEQoJdHJ1bmNhdGVkGAMgASgIEhEKCXJ1bl9kYXRlcxgEIAMoCRIhCghob2xpZGF5cxgFIAMoCzIPLmFqcy52MS5Ib2xpZGF5ImgKFExpc3RTY2hlZHVsZXNSZXF1ZXN0EigKBGZyb20YASABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKAnRvGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJAChVMaXN0U2NoZWR1bGVzUmVzcG9uc2USJwoJc2NoZWR1bGVzGAEgAygLMhQuYWpzLnYxLlNjaGVkdWxlZEpvYiqiAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASEwoPSEVBTFRIX1NUQVRFX09LEAESGQoVSEVBTFRIX1NUQVRFX0RFR1JBREVEEAISFQoRSEVBTFRIX1NUQVRFX0RPV04QAxIYChRIRUFMVEhfU1RBVEVfVU5LTk9XThAEEhQKEEhFQUxUSF9TVEFURV9PRkYQBSqHAQoLU3RhdHNCdWNrZXQSHAoYU1RBVFNfQlVDS0VUX1VOU1BFQ0lGSUVEEAASFQoRU1RBVFNfQlVDS0VUX0hPVVIQARIUChBTVEFUU19CVUNLRVRfREFZEAISFQoRU1RBVFNfQlVDS0VUX1dFRUsQAxIWChJTVEFUU19CVUNLRVRfTU9OVEgQBDLaAgoPSW5zaWdodHNTZXJ2aWNlElQKD0dldFN5c3RlbUhlYWx0aBIeLmFqcy52MS5HZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0Gh8uYWpzLnYxLkdldFN5c3RlbUhlYWx0aFJlc3BvbnNlIgASVwoQTGlzdEpvYlN1bW1hcmllcxIfLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVxdWVzdBogLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVzcG9uc2UiABJICgtHZXRSdW5TdGF0cxIaLmFqcy52MS5HZXRSdW5TdGF0c1JlcXVlc3QaGy5hanMudjEuR2V0UnVuU3RhdHNSZXNwb25zZSIAEk4KDUxpc3RTY2hlZHVsZXMSHC5hanMudjEuTGlzdFNjaGVkdWxlc1JlcXVlc3QaHS5hanMudjEuTGlzdFNjaGVkdWxlc1Jlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_ajs_v1_calendar, file_ajs_v1_run, file_ajs_v1_schedule]);
 
 /**
  * @generated from message ajs.v1.ComponentHealth
@@ -501,6 +503,99 @@ export const GetRunStatsResponseSchema: GenMessage<GetRunStatsResponse> = /*@__P
   messageDesc(file_ajs_v1_insights, 10);
 
 /**
+ * @generated from message ajs.v1.ScheduledJob
+ */
+export type ScheduledJob = Message<"ajs.v1.ScheduledJob"> & {
+  /**
+   * next_run_times is left empty.
+   *
+   * @generated from field: ajs.v1.JobSchedule schedule = 1;
+   */
+  schedule?: JobSchedule | undefined;
+
+  /**
+   * Run start times in the window, ascending, at most 200. Empty when paused.
+   *
+   * @generated from field: repeated google.protobuf.Timestamp run_times = 2;
+   */
+  runTimes: Timestamp[];
+
+  /**
+   * More than 200 runs fall in the window.
+   *
+   * @generated from field: bool truncated = 3;
+   */
+  truncated: boolean;
+
+  /**
+   * Local dates (YYYY-MM-DD, schedule's zone) with at least one run in the
+   * window. Empty when paused. Lets a dense schedule show on every day.
+   *
+   * @generated from field: repeated string run_dates = 4;
+   */
+  runDates: string[];
+
+  /**
+   * Holidays of the schedule's calendar dated in the window (schedule's zone).
+   *
+   * @generated from field: repeated ajs.v1.Holiday holidays = 5;
+   */
+  holidays: Holiday[];
+};
+
+/**
+ * Describes the message ajs.v1.ScheduledJob.
+ * Use `create(ScheduledJobSchema)` to create a new message.
+ */
+export const ScheduledJobSchema: GenMessage<ScheduledJob> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 11);
+
+/**
+ * @generated from message ajs.v1.ListSchedulesRequest
+ */
+export type ListSchedulesRequest = Message<"ajs.v1.ListSchedulesRequest"> & {
+  /**
+   * Default now. Run times start at max(from, now): past runs are on the Runs page.
+   *
+   * @generated from field: google.protobuf.Timestamp from = 1;
+   */
+  from?: Timestamp | undefined;
+
+  /**
+   * Required; after from, at most 32 days (768 h) later.
+   *
+   * @generated from field: google.protobuf.Timestamp to = 2;
+   */
+  to?: Timestamp | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.ListSchedulesRequest.
+ * Use `create(ListSchedulesRequestSchema)` to create a new message.
+ */
+export const ListSchedulesRequestSchema: GenMessage<ListSchedulesRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 12);
+
+/**
+ * @generated from message ajs.v1.ListSchedulesResponse
+ */
+export type ListSchedulesResponse = Message<"ajs.v1.ListSchedulesResponse"> & {
+  /**
+   * Every schedule in the namespace, by job name; at most 1000.
+   *
+   * @generated from field: repeated ajs.v1.ScheduledJob schedules = 1;
+   */
+  schedules: ScheduledJob[];
+};
+
+/**
+ * Describes the message ajs.v1.ListSchedulesResponse.
+ * Use `create(ListSchedulesResponseSchema)` to create a new message.
+ */
+export const ListSchedulesResponseSchema: GenMessage<ListSchedulesResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 13);
+
+/**
  * @generated from enum ajs.v1.HealthState
  */
 export enum HealthState {
@@ -627,6 +722,17 @@ export const InsightsService: GenService<{
     methodKind: "unary";
     input: typeof GetRunStatsRequestSchema;
     output: typeof GetRunStatsResponseSchema;
+  },
+  /**
+   * ListSchedules returns every schedule of the namespace with its run times
+   * in a window, for the Schedules calendar and the Next runs list.
+   *
+   * @generated from rpc ajs.v1.InsightsService.ListSchedules
+   */
+  listSchedules: {
+    methodKind: "unary";
+    input: typeof ListSchedulesRequestSchema;
+    output: typeof ListSchedulesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_insights, 0);

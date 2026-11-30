@@ -4,6 +4,7 @@ package ajs.v1;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
+import "ajs/v1/calendar.proto";
 import "ajs/v1/run.proto";
 import "ajs/v1/schedule.proto";
 
@@ -24,6 +25,10 @@ service InsightsService {
   // in total, with duration percentiles, tokens and cost. Buckets without
   // runs are included.
   rpc GetRunStats(GetRunStatsRequest) returns (GetRunStatsResponse) {}
+
+  // ListSchedules returns every schedule of the namespace with its run times
+  // in a window, for the Schedules calendar and the Next runs list.
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse) {}
 }
 
 enum HealthState {
@@ -162,4 +167,30 @@ message GetRunStatsResponse {
   // before to, in order, empty buckets included.
   repeated RunStats buckets = 1;
   RunStats total = 2;
+}
+
+message ScheduledJob {
+  // next_run_times is left empty.
+  JobSchedule schedule = 1;
+  // Run start times in the window, ascending, at most 200. Empty when paused.
+  repeated google.protobuf.Timestamp run_times = 2;
+  // More than 200 runs fall in the window.
+  bool truncated = 3;
+  // Local dates (YYYY-MM-DD, schedule's zone) with at least one run in the
+  // window. Empty when paused. Lets a dense schedule show on every day.
+  repeated string run_dates = 4;
+  // Holidays of the schedule's calendar dated in the window (schedule's zone).
+  repeated Holiday holidays = 5;
+}
+
+message ListSchedulesRequest {
+  // Default now. Run times start at max(from, now): past runs are on the Runs page.
+  google.protobuf.Timestamp from = 1;
+  // Required; after from, at most 32 days (768 h) later.
+  google.protobuf.Timestamp to = 2;
+}
+
+message ListSchedulesResponse {
+  // Every schedule in the namespace, by job name; at most 1000.
+  repeated ScheduledJob schedules = 1;
 }
