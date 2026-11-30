@@ -109,4 +109,21 @@ describe("command palette", () => {
     await screen.findByRole("option", { name: "digest" });
     expect(b.authHeaders.length).toBeGreaterThan(before);
   });
+
+  it("shows which item Enter will select", async () => {
+    renderApp(backend(), "/jobs");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Jobs" });
+    await user.keyboard("{Control>}k{/Control}");
+    await palette();
+    const first = await screen.findByRole("option", { name: "Jobs" });
+    const second = screen.getByRole("option", { name: "Runs" });
+    expect(first).toHaveAttribute("data-selected", "true");
+    await user.keyboard("{ArrowDown}");
+    expect(second).toHaveAttribute("data-selected", "true");
+    expect(first).toHaveAttribute("data-selected", "false");
+    // The selected item has a visible outline; the others do not.
+    expect(getComputedStyle(second).outlineStyle).toBe("solid");
+    expect(getComputedStyle(first).outlineStyle).not.toBe("solid");
+  });
 });
