@@ -46,3 +46,49 @@ SELECT sqlc.embed(s), v.version AS job_version
 FROM job_schedules s
 JOIN job_versions v ON v.namespace_id = s.namespace_id AND v.id = s.job_version_id
 WHERE s.namespace_id = @namespace_id AND NOT s.deleted AND s.job_id = ANY(@job_ids::uuid[]);
+
+-- name: GetRunStats :many
+-- Run counts, duration percentiles of succeeded runs, and usage of the runs
+-- created in [from, to), per bucket in the zone plus one total row (is_total).
+-- A run's cost is incomplete by the GetRunUsage rule: some attempt has
+-- cost_complete = false. A NULL job_id means every job. The duration columns
+-- are -1 when no succeeded run has both timestamps.
+WITH base AS (
+    SELECT date_trunc(sqlc.arg(bucket)::text, r.created_at AT TIME ZONE sqlc.arg(tz)::text) AT TIME ZONE sqlc.arg(tz)::text AS bucket_start,
+        r.status, r.late_at, r.started_at, r.finished_at,
+        u.input_tokens, u.output_tokens, u.cost_pusd, u.cost_complete
+    FROM runs r
+    LEFT JOIN (
+        SELECT run_id,
+            COALESCE(sum(input_tokens), 0) AS input_tokens,
+            COALESCE(sum(output_tokens), 0) AS output_tokens,
+            COALESCE(sum(cost_pusd), 0) AS cost_pusd,
+            COALESCE(bool_and(cost_complete), true) AS cost_complete
+        FROM task_runs
+        WHERE task_runs.namespace_id = @namespace_id
+        GROUP BY run_id
+    ) u ON u.run_id = r.id
+    WHERE r.namespace_id = @namespace_id
+      AND r.created_at >= @from_time::timestamptz AND r.created_at < @to_time::timestamptz
+      AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
+)
+SELECT COALESCE(bucket_start, 'epoch'::timestamptz)::timestamptz AS bucket_start,
+    (grouping(bucket_start) = 1)::boolean AS is_total,
+    (count(*) FILTER (WHERE status = 'pending'))::int AS pending,
+    (count(*) FILTER (WHERE status = 'running'))::int AS running,
+    (count(*) FILTER (WHERE status = 'cancelling'))::int AS cancelling,
+    (count(*) FILTER (WHERE status = 'succeeded'))::int AS succeeded,
+    (count(*) FILTER (WHERE status = 'failed'))::int AS failed,
+    (count(*) FILTER (WHERE status = 'cancelled'))::int AS cancelled,
+    (count(*) FILTER (WHERE late_at IS NOT NULL))::int AS late,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p50_seconds,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p95_seconds,
+    COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(cost_pusd), 0)::bigint AS cost_pusd,
+    COALESCE(bool_or(NOT cost_complete), false)::boolean AS cost_incomplete
+FROM base
+GROUP BY GROUPING SETS ((bucket_start), ())
+ORDER BY is_total, bucket_start;

@@ -62,6 +62,123 @@ func (q *Queries) CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutco
 	return items, nil
 }
 
+const getRunStats = `-- name: GetRunStats :many
+WITH base AS (
+    SELECT date_trunc($2::text, r.created_at AT TIME ZONE $1::text) AT TIME ZONE $1::text AS bucket_start,
+        r.status, r.late_at, r.started_at, r.finished_at,
+        u.input_tokens, u.output_tokens, u.cost_pusd, u.cost_complete
+    FROM runs r
+    LEFT JOIN (
+        SELECT run_id,
+            COALESCE(sum(input_tokens), 0) AS input_tokens,
+            COALESCE(sum(output_tokens), 0) AS output_tokens,
+            COALESCE(sum(cost_pusd), 0) AS cost_pusd,
+            COALESCE(bool_and(cost_complete), true) AS cost_complete
+        FROM task_runs
+        WHERE task_runs.namespace_id = $3
+        GROUP BY run_id
+    ) u ON u.run_id = r.id
+    WHERE r.namespace_id = $3
+      AND r.created_at >= $4::timestamptz AND r.created_at < $5::timestamptz
+      AND ($6::uuid IS NULL OR r.job_id = $6::uuid)
+)
+SELECT COALESCE(bucket_start, 'epoch'::timestamptz)::timestamptz AS bucket_start,
+    (grouping(bucket_start) = 1)::boolean AS is_total,
+    (count(*) FILTER (WHERE status = 'pending'))::int AS pending,
+    (count(*) FILTER (WHERE status = 'running'))::int AS running,
+    (count(*) FILTER (WHERE status = 'cancelling'))::int AS cancelling,
+    (count(*) FILTER (WHERE status = 'succeeded'))::int AS succeeded,
+    (count(*) FILTER (WHERE status = 'failed'))::int AS failed,
+    (count(*) FILTER (WHERE status = 'cancelled'))::int AS cancelled,
+    (count(*) FILTER (WHERE late_at IS NOT NULL))::int AS late,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p50_seconds,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p95_seconds,
+    COALESCE(sum(input_tokens), 0)::bigint AS input_tokens,
+    COALESCE(sum(output_tokens), 0)::bigint AS output_tokens,
+    COALESCE(sum(cost_pusd), 0)::bigint AS cost_pusd,
+    COALESCE(bool_or(NOT cost_complete), false)::boolean AS cost_incomplete
+FROM base
+GROUP BY GROUPING SETS ((bucket_start), ())
+ORDER BY is_total, bucket_start
+`
+
+type GetRunStatsParams struct {
+	Tz          string
+	Bucket      string
+	NamespaceID uuid.UUID
+	FromTime    time.Time
+	ToTime      time.Time
+	JobID       *uuid.UUID
+}
+
+type GetRunStatsRow struct {
+	BucketStart        time.Time
+	IsTotal            bool
+	Pending            int32
+	Running            int32
+	Cancelling         int32
+	Succeeded          int32
+	Failed             int32
+	Cancelled          int32
+	Late               int32
+	DurationP50Seconds float64
+	DurationP95Seconds float64
+	InputTokens        int64
+	OutputTokens       int64
+	CostPusd           int64
+	CostIncomplete     bool
+}
+
+// Run counts, duration percentiles of succeeded runs, and usage of the runs
+// created in [from, to), per bucket in the zone plus one total row (is_total).
+// A run's cost is incomplete by the GetRunUsage rule: some attempt has
+// cost_complete = false. A NULL job_id means every job. The duration columns
+// are -1 when no succeeded run has both timestamps.
+func (q *Queries) GetRunStats(ctx context.Context, arg GetRunStatsParams) ([]GetRunStatsRow, error) {
+	rows, err := q.db.Query(ctx, getRunStats,
+		arg.Tz,
+		arg.Bucket,
+		arg.NamespaceID,
+		arg.FromTime,
+		arg.ToTime,
+		arg.JobID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetRunStatsRow{}
+	for rows.Next() {
+		var i GetRunStatsRow
+		if err := rows.Scan(
+			&i.BucketStart,
+			&i.IsTotal,
+			&i.Pending,
+			&i.Running,
+			&i.Cancelling,
+			&i.Succeeded,
+			&i.Failed,
+			&i.Cancelled,
+			&i.Late,
+			&i.DurationP50Seconds,
+			&i.DurationP95Seconds,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CostPusd,
+			&i.CostIncomplete,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobsForSummary = `-- name: ListJobsForSummary :many
 SELECT j.id, j.name, j.latest_version, (s.job_id IS NOT NULL)::boolean AS has_schedule
 FROM jobs j

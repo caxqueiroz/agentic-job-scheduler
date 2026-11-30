@@ -16,7 +16,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/insights.proto.
  */
 export const file_ajs_v1_insights: GenFile = /*@__PURE__*/
-  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKFAgoIUnVuQnJpZWYSCgoCaWQYASABKAkSIQoGc3RhdHVzGAIgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEbGF0ZRgHIAEoCCLnAQoKSm9iU3VtbWFyeRIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEiUKCHNjaGVkdWxlGAMgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi8KC25leHRfcnVuX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIlCgtyZWNlbnRfcnVucxgFIAMoCzIQLmFqcy52MS5SdW5CcmllZhIRCglzdWNjZWVkZWQYBiABKAUSDgoGZmFpbGVkGAcgASgFEhEKCWNhbmNlbGxlZBgIIAEoBSL0AQoXTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QSEwoLcmVjZW50X3J1bnMYASABKAUSLgoKcmFuZ2VfZnJvbRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNbmFtZV9jb250YWlucxgDIAEoCRIqCg9sYXRlc3Rfc3RhdHVzZXMYBCADKA4yES5hanMudjEuUnVuU3RhdHVzEhkKDGhhc19zY2hlZHVsZRgFIAEoCEgAiAEBEhEKCXBhZ2Vfc2l6ZRgGIAEoBRISCgpwYWdlX3Rva2VuGAcgASgJQg8KDV9oYXNfc2NoZWR1bGUiVQoYTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlEiAKBGpvYnMYASADKAsyEi5hanMudjEuSm9iU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqogEKC0hlYWx0aFN0YXRlEhwKGEhFQUxUSF9TVEFURV9VTlNQRUNJRklFRBAAEhMKD0hFQUxUSF9TVEFURV9PSxABEhkKFUhFQUxUSF9TVEFURV9ERUdSQURFRBACEhUKEUhFQUxUSF9TVEFURV9ET1dOEAMSGAoUSEVBTFRIX1NUQVRFX1VOS05PV04QBBIUChBIRUFMVEhfU1RBVEVfT0ZGEAUywAEKD0luc2lnaHRzU2VydmljZRJUCg9HZXRTeXN0ZW1IZWFsdGgSHi5hanMudjEuR2V0U3lzdGVtSGVhbHRoUmVxdWVzdBofLmFqcy52MS5HZXRTeXN0ZW1IZWFsdGhSZXNwb25zZSIAElcKEExpc3RKb2JTdW1tYXJpZXMSHy5hanMudjEuTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QaIC5hanMudjEuTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_ajs_v1_run, file_ajs_v1_schedule]);
+  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKFAgoIUnVuQnJpZWYSCgoCaWQYASABKAkSIQoGc3RhdHVzGAIgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEbGF0ZRgHIAEoCCLnAQoKSm9iU3VtbWFyeRIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEiUKCHNjaGVkdWxlGAMgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi8KC25leHRfcnVuX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIlCgtyZWNlbnRfcnVucxgFIAMoCzIQLmFqcy52MS5SdW5CcmllZhIRCglzdWNjZWVkZWQYBiABKAUSDgoGZmFpbGVkGAcgASgFEhEKCWNhbmNlbGxlZBgIIAEoBSL0AQoXTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QSEwoLcmVjZW50X3J1bnMYASABKAUSLgoKcmFuZ2VfZnJvbRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNbmFtZV9jb250YWlucxgDIAEoCRIqCg9sYXRlc3Rfc3RhdHVzZXMYBCADKA4yES5hanMudjEuUnVuU3RhdHVzEhkKDGhhc19zY2hlZHVsZRgFIAEoCEgAiAEBEhEKCXBhZ2Vfc2l6ZRgGIAEoBRISCgpwYWdlX3Rva2VuGAcgASgJQg8KDV9oYXNfc2NoZWR1bGUiVQoYTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlEiAKBGpvYnMYASADKAsyEi5hanMudjEuSm9iU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki6gIKCFJ1blN0YXRzEikKBXN0YXJ0GAEgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdwZW5kaW5nGAIgASgFEg8KB3J1bm5pbmcYAyABKAUSEgoKY2FuY2VsbGluZxgEIAEoBRIRCglzdWNjZWVkZWQYBSABKAUSDgoGZmFpbGVkGAYgASgFEhEKCWNhbmNlbGxlZBgHIAEoBRIMCgRsYXRlGAggASgFEi8KDGR1cmF0aW9uX3A1MBgJIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIvCgxkdXJhdGlvbl9wOTUYCiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SFAoMaW5wdXRfdG9rZW5zGAsgASgDEhUKDW91dHB1dF90b2tlbnMYDCABKAMSEQoJY29zdF9wdXNkGA0gASgDEhcKD2Nvc3RfaW5jb21wbGV0ZRgOIAEoCCKwAQoSR2V0UnVuU3RhdHNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEigKBGZyb20YAiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEiYKAnRvGAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIjCgZidWNrZXQYBCABKA4yEy5hanMudjEuU3RhdHNCdWNrZXQSEQoJdGltZV96b25lGAUgASgJIlkKE0dldFJ1blN0YXRzUmVzcG9uc2USIQoHYnVja2V0cxgBIAMoCzIQLmFqcy52MS5SdW5TdGF0cxIfCgV0b3RhbBgCIAEoCzIQLmFqcy52MS5SdW5TdGF0cyqiAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASEwoPSEVBTFRIX1NUQVRFX09LEAESGQoVSEVBTFRIX1NUQVRFX0RFR1JBREVEEAISFQoRSEVBTFRIX1NUQVRFX0RPV04QAxIYChRIRUFMVEhfU1RBVEVfVU5LTk9XThAEEhQKEEhFQUxUSF9TVEFURV9PRkYQBSqHAQoLU3RhdHNCdWNrZXQSHAoYU1RBVFNfQlVDS0VUX1VOU1BFQ0lGSUVEEAASFQoRU1RBVFNfQlVDS0VUX0hPVVIQARIUChBTVEFUU19CVUNLRVRfREFZEAISFQoRU1RBVFNfQlVDS0VUX1dFRUsQAxIWChJTVEFUU19CVUNLRVRfTU9OVEgQBDKKAgoPSW5zaWdodHNTZXJ2aWNlElQKD0dldFN5c3RlbUhlYWx0aBIeLmFqcy52MS5HZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0Gh8uYWpzLnYxLkdldFN5c3RlbUhlYWx0aFJlc3BvbnNlIgASVwoQTGlzdEpvYlN1bW1hcmllcxIfLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVxdWVzdBogLmFqcy52MS5MaXN0Sm9iU3VtbWFyaWVzUmVzcG9uc2UiABJICgtHZXRSdW5TdGF0cxIaLmFqcy52MS5HZXRSdW5TdGF0c1JlcXVlc3QaGy5hanMudjEuR2V0UnVuU3RhdHNSZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_ajs_v1_run, file_ajs_v1_schedule]);
 
 /**
  * @generated from message ajs.v1.ComponentHealth
@@ -339,6 +339,168 @@ export const ListJobSummariesResponseSchema: GenMessage<ListJobSummariesResponse
   messageDesc(file_ajs_v1_insights, 7);
 
 /**
+ * @generated from message ajs.v1.RunStats
+ */
+export type RunStats = Message<"ajs.v1.RunStats"> & {
+  /**
+   * Start of the bucket in the request's time zone; unset on the total.
+   *
+   * @generated from field: google.protobuf.Timestamp start = 1;
+   */
+  start?: Timestamp | undefined;
+
+  /**
+   * @generated from field: int32 pending = 2;
+   */
+  pending: number;
+
+  /**
+   * @generated from field: int32 running = 3;
+   */
+  running: number;
+
+  /**
+   * @generated from field: int32 cancelling = 4;
+   */
+  cancelling: number;
+
+  /**
+   * @generated from field: int32 succeeded = 5;
+   */
+  succeeded: number;
+
+  /**
+   * @generated from field: int32 failed = 6;
+   */
+  failed: number;
+
+  /**
+   * @generated from field: int32 cancelled = 7;
+   */
+  cancelled: number;
+
+  /**
+   * @generated from field: int32 late = 8;
+   */
+  late: number;
+
+  /**
+   * Of succeeded runs (finished_at - started_at); unset when there are none.
+   *
+   * @generated from field: google.protobuf.Duration duration_p50 = 9;
+   */
+  durationP50?: Duration | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Duration duration_p95 = 10;
+   */
+  durationP95?: Duration | undefined;
+
+  /**
+   * @generated from field: int64 input_tokens = 11;
+   */
+  inputTokens: bigint;
+
+  /**
+   * @generated from field: int64 output_tokens = 12;
+   */
+  outputTokens: bigint;
+
+  /**
+   * Picodollars, as task usage stores them.
+   *
+   * @generated from field: int64 cost_pusd = 13;
+   */
+  costPusd: bigint;
+
+  /**
+   * Some run in the bucket has a call without a price (the GetRunUsage rule).
+   *
+   * @generated from field: bool cost_incomplete = 14;
+   */
+  costIncomplete: boolean;
+};
+
+/**
+ * Describes the message ajs.v1.RunStats.
+ * Use `create(RunStatsSchema)` to create a new message.
+ */
+export const RunStatsSchema: GenMessage<RunStats> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 8);
+
+/**
+ * @generated from message ajs.v1.GetRunStatsRequest
+ */
+export type GetRunStatsRequest = Message<"ajs.v1.GetRunStatsRequest"> & {
+  /**
+   * Empty: every job.
+   *
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * Required; runs created in [from, to).
+   *
+   * @generated from field: google.protobuf.Timestamp from = 2;
+   */
+  from?: Timestamp | undefined;
+
+  /**
+   * Required; after from, at most 400 days later.
+   *
+   * @generated from field: google.protobuf.Timestamp to = 3;
+   */
+  to?: Timestamp | undefined;
+
+  /**
+   * Required; at most 400 buckets.
+   *
+   * @generated from field: ajs.v1.StatsBucket bucket = 4;
+   */
+  bucket: StatsBucket;
+
+  /**
+   * IANA zone for bucket boundaries; empty means UTC.
+   *
+   * @generated from field: string time_zone = 5;
+   */
+  timeZone: string;
+};
+
+/**
+ * Describes the message ajs.v1.GetRunStatsRequest.
+ * Use `create(GetRunStatsRequestSchema)` to create a new message.
+ */
+export const GetRunStatsRequestSchema: GenMessage<GetRunStatsRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 9);
+
+/**
+ * @generated from message ajs.v1.GetRunStatsResponse
+ */
+export type GetRunStatsResponse = Message<"ajs.v1.GetRunStatsResponse"> & {
+  /**
+   * Every bucket from the one holding from to the one holding the instant
+   * before to, in order, empty buckets included.
+   *
+   * @generated from field: repeated ajs.v1.RunStats buckets = 1;
+   */
+  buckets: RunStats[];
+
+  /**
+   * @generated from field: ajs.v1.RunStats total = 2;
+   */
+  total?: RunStats | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.GetRunStatsResponse.
+ * Use `create(GetRunStatsResponseSchema)` to create a new message.
+ */
+export const GetRunStatsResponseSchema: GenMessage<GetRunStatsResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 10);
+
+/**
  * @generated from enum ajs.v1.HealthState
  */
 export enum HealthState {
@@ -388,6 +550,44 @@ export const HealthStateSchema: GenEnum<HealthState> = /*@__PURE__*/
   enumDesc(file_ajs_v1_insights, 0);
 
 /**
+ * @generated from enum ajs.v1.StatsBucket
+ */
+export enum StatsBucket {
+  /**
+   * @generated from enum value: STATS_BUCKET_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: STATS_BUCKET_HOUR = 1;
+   */
+  HOUR = 1,
+
+  /**
+   * @generated from enum value: STATS_BUCKET_DAY = 2;
+   */
+  DAY = 2,
+
+  /**
+   * ISO weeks, starting Monday
+   *
+   * @generated from enum value: STATS_BUCKET_WEEK = 3;
+   */
+  WEEK = 3,
+
+  /**
+   * @generated from enum value: STATS_BUCKET_MONTH = 4;
+   */
+  MONTH = 4,
+}
+
+/**
+ * Describes the enum ajs.v1.StatsBucket.
+ */
+export const StatsBucketSchema: GenEnum<StatsBucket> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_insights, 1);
+
+/**
  * InsightsService answers the web UI's overview pages. Every call works in
  * the namespace of the caller's token and requires scope read.
  *
@@ -415,6 +615,18 @@ export const InsightsService: GenService<{
     methodKind: "unary";
     input: typeof ListJobSummariesRequestSchema;
     output: typeof ListJobSummariesResponseSchema;
+  },
+  /**
+   * GetRunStats counts runs created in a range by status, per time bucket and
+   * in total, with duration percentiles, tokens and cost. Buckets without
+   * runs are included.
+   *
+   * @generated from rpc ajs.v1.InsightsService.GetRunStats
+   */
+  getRunStats: {
+    methodKind: "unary";
+    input: typeof GetRunStatsRequestSchema;
+    output: typeof GetRunStatsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_insights, 0);

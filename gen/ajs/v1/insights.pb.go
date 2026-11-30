@@ -81,6 +81,61 @@ func (HealthState) EnumDescriptor() ([]byte, []int) {
 	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{0}
 }
 
+type StatsBucket int32
+
+const (
+	StatsBucket_STATS_BUCKET_UNSPECIFIED StatsBucket = 0
+	StatsBucket_STATS_BUCKET_HOUR        StatsBucket = 1
+	StatsBucket_STATS_BUCKET_DAY         StatsBucket = 2
+	StatsBucket_STATS_BUCKET_WEEK        StatsBucket = 3 // ISO weeks, starting Monday
+	StatsBucket_STATS_BUCKET_MONTH       StatsBucket = 4
+)
+
+// Enum value maps for StatsBucket.
+var (
+	StatsBucket_name = map[int32]string{
+		0: "STATS_BUCKET_UNSPECIFIED",
+		1: "STATS_BUCKET_HOUR",
+		2: "STATS_BUCKET_DAY",
+		3: "STATS_BUCKET_WEEK",
+		4: "STATS_BUCKET_MONTH",
+	}
+	StatsBucket_value = map[string]int32{
+		"STATS_BUCKET_UNSPECIFIED": 0,
+		"STATS_BUCKET_HOUR":        1,
+		"STATS_BUCKET_DAY":         2,
+		"STATS_BUCKET_WEEK":        3,
+		"STATS_BUCKET_MONTH":       4,
+	}
+)
+
+func (x StatsBucket) Enum() *StatsBucket {
+	p := new(StatsBucket)
+	*p = x
+	return p
+}
+
+func (x StatsBucket) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (StatsBucket) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_insights_proto_enumTypes[1].Descriptor()
+}
+
+func (StatsBucket) Type() protoreflect.EnumType {
+	return &file_ajs_v1_insights_proto_enumTypes[1]
+}
+
+func (x StatsBucket) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use StatsBucket.Descriptor instead.
+func (StatsBucket) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{1}
+}
+
 type ComponentHealth struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// api, postgres, temporal, orchestrator, run_reconciler,
@@ -685,6 +740,293 @@ func (x *ListJobSummariesResponse) GetNextPageToken() string {
 	return ""
 }
 
+type RunStats struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Start of the bucket in the request's time zone; unset on the total.
+	Start      *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start,proto3" json:"start,omitempty"`
+	Pending    int32                  `protobuf:"varint,2,opt,name=pending,proto3" json:"pending,omitempty"`
+	Running    int32                  `protobuf:"varint,3,opt,name=running,proto3" json:"running,omitempty"`
+	Cancelling int32                  `protobuf:"varint,4,opt,name=cancelling,proto3" json:"cancelling,omitempty"`
+	Succeeded  int32                  `protobuf:"varint,5,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	Failed     int32                  `protobuf:"varint,6,opt,name=failed,proto3" json:"failed,omitempty"`
+	Cancelled  int32                  `protobuf:"varint,7,opt,name=cancelled,proto3" json:"cancelled,omitempty"`
+	Late       int32                  `protobuf:"varint,8,opt,name=late,proto3" json:"late,omitempty"`
+	// Of succeeded runs (finished_at - started_at); unset when there are none.
+	DurationP50  *durationpb.Duration `protobuf:"bytes,9,opt,name=duration_p50,json=durationP50,proto3" json:"duration_p50,omitempty"`
+	DurationP95  *durationpb.Duration `protobuf:"bytes,10,opt,name=duration_p95,json=durationP95,proto3" json:"duration_p95,omitempty"`
+	InputTokens  int64                `protobuf:"varint,11,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
+	OutputTokens int64                `protobuf:"varint,12,opt,name=output_tokens,json=outputTokens,proto3" json:"output_tokens,omitempty"`
+	// Picodollars, as task usage stores them.
+	CostPusd int64 `protobuf:"varint,13,opt,name=cost_pusd,json=costPusd,proto3" json:"cost_pusd,omitempty"`
+	// Some run in the bucket has a call without a price (the GetRunUsage rule).
+	CostIncomplete bool `protobuf:"varint,14,opt,name=cost_incomplete,json=costIncomplete,proto3" json:"cost_incomplete,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *RunStats) Reset() {
+	*x = RunStats{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunStats) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunStats) ProtoMessage() {}
+
+func (x *RunStats) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunStats.ProtoReflect.Descriptor instead.
+func (*RunStats) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *RunStats) GetStart() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Start
+	}
+	return nil
+}
+
+func (x *RunStats) GetPending() int32 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *RunStats) GetRunning() int32 {
+	if x != nil {
+		return x.Running
+	}
+	return 0
+}
+
+func (x *RunStats) GetCancelling() int32 {
+	if x != nil {
+		return x.Cancelling
+	}
+	return 0
+}
+
+func (x *RunStats) GetSucceeded() int32 {
+	if x != nil {
+		return x.Succeeded
+	}
+	return 0
+}
+
+func (x *RunStats) GetFailed() int32 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *RunStats) GetCancelled() int32 {
+	if x != nil {
+		return x.Cancelled
+	}
+	return 0
+}
+
+func (x *RunStats) GetLate() int32 {
+	if x != nil {
+		return x.Late
+	}
+	return 0
+}
+
+func (x *RunStats) GetDurationP50() *durationpb.Duration {
+	if x != nil {
+		return x.DurationP50
+	}
+	return nil
+}
+
+func (x *RunStats) GetDurationP95() *durationpb.Duration {
+	if x != nil {
+		return x.DurationP95
+	}
+	return nil
+}
+
+func (x *RunStats) GetInputTokens() int64 {
+	if x != nil {
+		return x.InputTokens
+	}
+	return 0
+}
+
+func (x *RunStats) GetOutputTokens() int64 {
+	if x != nil {
+		return x.OutputTokens
+	}
+	return 0
+}
+
+func (x *RunStats) GetCostPusd() int64 {
+	if x != nil {
+		return x.CostPusd
+	}
+	return 0
+}
+
+func (x *RunStats) GetCostIncomplete() bool {
+	if x != nil {
+		return x.CostIncomplete
+	}
+	return false
+}
+
+type GetRunStatsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty: every job.
+	JobName string `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	// Required; runs created in [from, to).
+	From *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
+	// Required; after from, at most 400 days later.
+	To *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
+	// Required; at most 400 buckets.
+	Bucket StatsBucket `protobuf:"varint,4,opt,name=bucket,proto3,enum=ajs.v1.StatsBucket" json:"bucket,omitempty"`
+	// IANA zone for bucket boundaries; empty means UTC.
+	TimeZone      string `protobuf:"bytes,5,opt,name=time_zone,json=timeZone,proto3" json:"time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunStatsRequest) Reset() {
+	*x = GetRunStatsRequest{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunStatsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunStatsRequest) ProtoMessage() {}
+
+func (x *GetRunStatsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunStatsRequest.ProtoReflect.Descriptor instead.
+func (*GetRunStatsRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *GetRunStatsRequest) GetJobName() string {
+	if x != nil {
+		return x.JobName
+	}
+	return ""
+}
+
+func (x *GetRunStatsRequest) GetFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.From
+	}
+	return nil
+}
+
+func (x *GetRunStatsRequest) GetTo() *timestamppb.Timestamp {
+	if x != nil {
+		return x.To
+	}
+	return nil
+}
+
+func (x *GetRunStatsRequest) GetBucket() StatsBucket {
+	if x != nil {
+		return x.Bucket
+	}
+	return StatsBucket_STATS_BUCKET_UNSPECIFIED
+}
+
+func (x *GetRunStatsRequest) GetTimeZone() string {
+	if x != nil {
+		return x.TimeZone
+	}
+	return ""
+}
+
+type GetRunStatsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every bucket from the one holding from to the one holding the instant
+	// before to, in order, empty buckets included.
+	Buckets       []*RunStats `protobuf:"bytes,1,rep,name=buckets,proto3" json:"buckets,omitempty"`
+	Total         *RunStats   `protobuf:"bytes,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRunStatsResponse) Reset() {
+	*x = GetRunStatsResponse{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunStatsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunStatsResponse) ProtoMessage() {}
+
+func (x *GetRunStatsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunStatsResponse.ProtoReflect.Descriptor instead.
+func (*GetRunStatsResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *GetRunStatsResponse) GetBuckets() []*RunStats {
+	if x != nil {
+		return x.Buckets
+	}
+	return nil
+}
+
+func (x *GetRunStatsResponse) GetTotal() *RunStats {
+	if x != nil {
+		return x.Total
+	}
+	return nil
+}
+
 var File_ajs_v1_insights_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_insights_proto_rawDesc = "" +
@@ -749,17 +1091,51 @@ const file_ajs_v1_insights_proto_rawDesc = "" +
 	"\r_has_schedule\"j\n" +
 	"\x18ListJobSummariesResponse\x12&\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x12.ajs.v1.JobSummaryR\x04jobs\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken*\xa2\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x82\x04\n" +
+	"\bRunStats\x120\n" +
+	"\x05start\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\x05start\x12\x18\n" +
+	"\apending\x18\x02 \x01(\x05R\apending\x12\x18\n" +
+	"\arunning\x18\x03 \x01(\x05R\arunning\x12\x1e\n" +
+	"\n" +
+	"cancelling\x18\x04 \x01(\x05R\n" +
+	"cancelling\x12\x1c\n" +
+	"\tsucceeded\x18\x05 \x01(\x05R\tsucceeded\x12\x16\n" +
+	"\x06failed\x18\x06 \x01(\x05R\x06failed\x12\x1c\n" +
+	"\tcancelled\x18\a \x01(\x05R\tcancelled\x12\x12\n" +
+	"\x04late\x18\b \x01(\x05R\x04late\x12<\n" +
+	"\fduration_p50\x18\t \x01(\v2\x19.google.protobuf.DurationR\vdurationP50\x12<\n" +
+	"\fduration_p95\x18\n" +
+	" \x01(\v2\x19.google.protobuf.DurationR\vdurationP95\x12!\n" +
+	"\finput_tokens\x18\v \x01(\x03R\vinputTokens\x12#\n" +
+	"\routput_tokens\x18\f \x01(\x03R\foutputTokens\x12\x1b\n" +
+	"\tcost_pusd\x18\r \x01(\x03R\bcostPusd\x12'\n" +
+	"\x0fcost_incomplete\x18\x0e \x01(\bR\x0ecostIncomplete\"\xd5\x01\n" +
+	"\x12GetRunStatsRequest\x12\x19\n" +
+	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12.\n" +
+	"\x04from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x04from\x12*\n" +
+	"\x02to\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x02to\x12+\n" +
+	"\x06bucket\x18\x04 \x01(\x0e2\x13.ajs.v1.StatsBucketR\x06bucket\x12\x1b\n" +
+	"\ttime_zone\x18\x05 \x01(\tR\btimeZone\"i\n" +
+	"\x13GetRunStatsResponse\x12*\n" +
+	"\abuckets\x18\x01 \x03(\v2\x10.ajs.v1.RunStatsR\abuckets\x12&\n" +
+	"\x05total\x18\x02 \x01(\v2\x10.ajs.v1.RunStatsR\x05total*\xa2\x01\n" +
 	"\vHealthState\x12\x1c\n" +
 	"\x18HEALTH_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fHEALTH_STATE_OK\x10\x01\x12\x19\n" +
 	"\x15HEALTH_STATE_DEGRADED\x10\x02\x12\x15\n" +
 	"\x11HEALTH_STATE_DOWN\x10\x03\x12\x18\n" +
 	"\x14HEALTH_STATE_UNKNOWN\x10\x04\x12\x14\n" +
-	"\x10HEALTH_STATE_OFF\x10\x052\xc0\x01\n" +
+	"\x10HEALTH_STATE_OFF\x10\x05*\x87\x01\n" +
+	"\vStatsBucket\x12\x1c\n" +
+	"\x18STATS_BUCKET_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11STATS_BUCKET_HOUR\x10\x01\x12\x14\n" +
+	"\x10STATS_BUCKET_DAY\x10\x02\x12\x15\n" +
+	"\x11STATS_BUCKET_WEEK\x10\x03\x12\x16\n" +
+	"\x12STATS_BUCKET_MONTH\x10\x042\x8a\x02\n" +
 	"\x0fInsightsService\x12T\n" +
 	"\x0fGetSystemHealth\x12\x1e.ajs.v1.GetSystemHealthRequest\x1a\x1f.ajs.v1.GetSystemHealthResponse\"\x00\x12W\n" +
-	"\x10ListJobSummaries\x12\x1f.ajs.v1.ListJobSummariesRequest\x1a .ajs.v1.ListJobSummariesResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\x10ListJobSummaries\x12\x1f.ajs.v1.ListJobSummariesRequest\x1a .ajs.v1.ListJobSummariesResponse\"\x00\x12H\n" +
+	"\vGetRunStats\x12\x1a.ajs.v1.GetRunStatsRequest\x1a\x1b.ajs.v1.GetRunStatsResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_insights_proto_rawDescOnce sync.Once
@@ -773,51 +1149,65 @@ func file_ajs_v1_insights_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_insights_proto_rawDescData
 }
 
-var file_ajs_v1_insights_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_ajs_v1_insights_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_ajs_v1_insights_proto_goTypes = []any{
 	(HealthState)(0),                 // 0: ajs.v1.HealthState
-	(*ComponentHealth)(nil),          // 1: ajs.v1.ComponentHealth
-	(*WorkerHealth)(nil),             // 2: ajs.v1.WorkerHealth
-	(*GetSystemHealthRequest)(nil),   // 3: ajs.v1.GetSystemHealthRequest
-	(*GetSystemHealthResponse)(nil),  // 4: ajs.v1.GetSystemHealthResponse
-	(*RunBrief)(nil),                 // 5: ajs.v1.RunBrief
-	(*JobSummary)(nil),               // 6: ajs.v1.JobSummary
-	(*ListJobSummariesRequest)(nil),  // 7: ajs.v1.ListJobSummariesRequest
-	(*ListJobSummariesResponse)(nil), // 8: ajs.v1.ListJobSummariesResponse
-	(*timestamppb.Timestamp)(nil),    // 9: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),      // 10: google.protobuf.Duration
-	(RunStatus)(0),                   // 11: ajs.v1.RunStatus
-	(*JobSchedule)(nil),              // 12: ajs.v1.JobSchedule
+	(StatsBucket)(0),                 // 1: ajs.v1.StatsBucket
+	(*ComponentHealth)(nil),          // 2: ajs.v1.ComponentHealth
+	(*WorkerHealth)(nil),             // 3: ajs.v1.WorkerHealth
+	(*GetSystemHealthRequest)(nil),   // 4: ajs.v1.GetSystemHealthRequest
+	(*GetSystemHealthResponse)(nil),  // 5: ajs.v1.GetSystemHealthResponse
+	(*RunBrief)(nil),                 // 6: ajs.v1.RunBrief
+	(*JobSummary)(nil),               // 7: ajs.v1.JobSummary
+	(*ListJobSummariesRequest)(nil),  // 8: ajs.v1.ListJobSummariesRequest
+	(*ListJobSummariesResponse)(nil), // 9: ajs.v1.ListJobSummariesResponse
+	(*RunStats)(nil),                 // 10: ajs.v1.RunStats
+	(*GetRunStatsRequest)(nil),       // 11: ajs.v1.GetRunStatsRequest
+	(*GetRunStatsResponse)(nil),      // 12: ajs.v1.GetRunStatsResponse
+	(*timestamppb.Timestamp)(nil),    // 13: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 14: google.protobuf.Duration
+	(RunStatus)(0),                   // 15: ajs.v1.RunStatus
+	(*JobSchedule)(nil),              // 16: ajs.v1.JobSchedule
 }
 var file_ajs_v1_insights_proto_depIdxs = []int32{
 	0,  // 0: ajs.v1.ComponentHealth.state:type_name -> ajs.v1.HealthState
-	9,  // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
-	10, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
+	13, // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
+	14, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
 	0,  // 3: ajs.v1.WorkerHealth.state:type_name -> ajs.v1.HealthState
-	1,  // 4: ajs.v1.GetSystemHealthResponse.components:type_name -> ajs.v1.ComponentHealth
-	2,  // 5: ajs.v1.GetSystemHealthResponse.workers:type_name -> ajs.v1.WorkerHealth
-	9,  // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
-	11, // 7: ajs.v1.RunBrief.status:type_name -> ajs.v1.RunStatus
-	9,  // 8: ajs.v1.RunBrief.created_at:type_name -> google.protobuf.Timestamp
-	9,  // 9: ajs.v1.RunBrief.started_at:type_name -> google.protobuf.Timestamp
-	9,  // 10: ajs.v1.RunBrief.finished_at:type_name -> google.protobuf.Timestamp
-	10, // 11: ajs.v1.RunBrief.duration:type_name -> google.protobuf.Duration
-	12, // 12: ajs.v1.JobSummary.schedule:type_name -> ajs.v1.JobSchedule
-	9,  // 13: ajs.v1.JobSummary.next_run_at:type_name -> google.protobuf.Timestamp
-	5,  // 14: ajs.v1.JobSummary.recent_runs:type_name -> ajs.v1.RunBrief
-	9,  // 15: ajs.v1.ListJobSummariesRequest.range_from:type_name -> google.protobuf.Timestamp
-	11, // 16: ajs.v1.ListJobSummariesRequest.latest_statuses:type_name -> ajs.v1.RunStatus
-	6,  // 17: ajs.v1.ListJobSummariesResponse.jobs:type_name -> ajs.v1.JobSummary
-	3,  // 18: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
-	7,  // 19: ajs.v1.InsightsService.ListJobSummaries:input_type -> ajs.v1.ListJobSummariesRequest
-	4,  // 20: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
-	8,  // 21: ajs.v1.InsightsService.ListJobSummaries:output_type -> ajs.v1.ListJobSummariesResponse
-	20, // [20:22] is the sub-list for method output_type
-	18, // [18:20] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	2,  // 4: ajs.v1.GetSystemHealthResponse.components:type_name -> ajs.v1.ComponentHealth
+	3,  // 5: ajs.v1.GetSystemHealthResponse.workers:type_name -> ajs.v1.WorkerHealth
+	13, // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
+	15, // 7: ajs.v1.RunBrief.status:type_name -> ajs.v1.RunStatus
+	13, // 8: ajs.v1.RunBrief.created_at:type_name -> google.protobuf.Timestamp
+	13, // 9: ajs.v1.RunBrief.started_at:type_name -> google.protobuf.Timestamp
+	13, // 10: ajs.v1.RunBrief.finished_at:type_name -> google.protobuf.Timestamp
+	14, // 11: ajs.v1.RunBrief.duration:type_name -> google.protobuf.Duration
+	16, // 12: ajs.v1.JobSummary.schedule:type_name -> ajs.v1.JobSchedule
+	13, // 13: ajs.v1.JobSummary.next_run_at:type_name -> google.protobuf.Timestamp
+	6,  // 14: ajs.v1.JobSummary.recent_runs:type_name -> ajs.v1.RunBrief
+	13, // 15: ajs.v1.ListJobSummariesRequest.range_from:type_name -> google.protobuf.Timestamp
+	15, // 16: ajs.v1.ListJobSummariesRequest.latest_statuses:type_name -> ajs.v1.RunStatus
+	7,  // 17: ajs.v1.ListJobSummariesResponse.jobs:type_name -> ajs.v1.JobSummary
+	13, // 18: ajs.v1.RunStats.start:type_name -> google.protobuf.Timestamp
+	14, // 19: ajs.v1.RunStats.duration_p50:type_name -> google.protobuf.Duration
+	14, // 20: ajs.v1.RunStats.duration_p95:type_name -> google.protobuf.Duration
+	13, // 21: ajs.v1.GetRunStatsRequest.from:type_name -> google.protobuf.Timestamp
+	13, // 22: ajs.v1.GetRunStatsRequest.to:type_name -> google.protobuf.Timestamp
+	1,  // 23: ajs.v1.GetRunStatsRequest.bucket:type_name -> ajs.v1.StatsBucket
+	10, // 24: ajs.v1.GetRunStatsResponse.buckets:type_name -> ajs.v1.RunStats
+	10, // 25: ajs.v1.GetRunStatsResponse.total:type_name -> ajs.v1.RunStats
+	4,  // 26: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
+	8,  // 27: ajs.v1.InsightsService.ListJobSummaries:input_type -> ajs.v1.ListJobSummariesRequest
+	11, // 28: ajs.v1.InsightsService.GetRunStats:input_type -> ajs.v1.GetRunStatsRequest
+	5,  // 29: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
+	9,  // 30: ajs.v1.InsightsService.ListJobSummaries:output_type -> ajs.v1.ListJobSummariesResponse
+	12, // 31: ajs.v1.InsightsService.GetRunStats:output_type -> ajs.v1.GetRunStatsResponse
+	29, // [29:32] is the sub-list for method output_type
+	26, // [26:29] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_insights_proto_init() }
@@ -833,8 +1223,8 @@ func file_ajs_v1_insights_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_insights_proto_rawDesc), len(file_ajs_v1_insights_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   8,
+			NumEnums:      2,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

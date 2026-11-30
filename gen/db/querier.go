@@ -82,6 +82,12 @@ type Querier interface {
 	// text. waited_event is the event of a timed out event wait whose task
 	// attempt failed with EventNotReceived, or ''.
 	GetRunAlertFacts(ctx context.Context, arg GetRunAlertFactsParams) (GetRunAlertFactsRow, error)
+	// Run counts, duration percentiles of succeeded runs, and usage of the runs
+	// created in [from, to), per bucket in the zone plus one total row (is_total).
+	// A run's cost is incomplete by the GetRunUsage rule: some attempt has
+	// cost_complete = false. A NULL job_id means every job. The duration columns
+	// are -1 when no succeeded run has both timestamps.
+	GetRunStats(ctx context.Context, arg GetRunStatsParams) ([]GetRunStatsRow, error)
 	// Token and cost totals of a run over every attempt, failed ones included.
 	// cost_complete is false when any attempt had a call without a price;
 	// total_cost_pusd then covers only the priced calls.
