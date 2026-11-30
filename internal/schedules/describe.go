@@ -106,6 +106,9 @@ func friendlyText(f [5]textField) (string, bool) {
 	}
 	times, ok := clockTimes(minute, hour)
 	if !ok {
+		if _, single := minute.single(); single && hourSpan {
+			return subDayText(f)
+		}
 		return "", false
 	}
 	at := " at " + joinWords(times)
@@ -140,29 +143,45 @@ func subDayText(f [5]textField) (string, bool) {
 	case minute.step > 0 && hour.all:
 		head = fmt.Sprintf("Every %d minutes", minute.step)
 	case hour.all || hour.step > 0:
-		m, ok := minute.single()
-		if !ok {
+		if minute.all || minute.step > 0 {
 			return "", false
 		}
 		head = "Every hour"
 		if hour.step > 0 {
 			head = fmt.Sprintf("Every %d hours", hour.step)
 		}
-		if m != 0 {
-			head += fmt.Sprintf(" at minute %d", m)
-		}
+		head += minuteAt(minute)
 	default:
 		lo, hi, ok := hour.span()
 		if !ok {
 			return "", false
 		}
-		head = "Every minute"
-		if minute.step > 0 {
-			head = fmt.Sprintf("Every %d minutes", minute.step)
+		if minute.all || minute.step > 0 {
+			head = "Every minute"
+			if minute.step > 0 {
+				head = fmt.Sprintf("Every %d minutes", minute.step)
+			}
+			head += fmt.Sprintf(" from %02d:00 to %02d:59", lo, hi)
+		} else if m, one := minute.single(); one {
+			head = fmt.Sprintf("Every hour from %02d:%02d to %02d:%02d", lo, m, hi, m)
+		} else {
+			return "", false
 		}
-		head += fmt.Sprintf(" from %02d:00 to %02d:59", lo, hi)
 	}
 	return head + daySuffix(f), true
+}
+
+// minuteAt is "", " at minute 30" or " at minutes 0 and 30"; minute 0 alone
+// needs no mention.
+func minuteAt(minute textField) string {
+	vs := minute.values()
+	switch {
+	case len(vs) == 1 && vs[0] == 0:
+		return ""
+	case len(vs) == 1:
+		return fmt.Sprintf(" at minute %d", vs[0])
+	}
+	return " at minutes " + joinWords(numbers(vs))
 }
 
 // daySuffix is the " on weekdays" style tail of a sub-day schedule.
@@ -176,7 +195,7 @@ func daySuffix(f [5]textField) string {
 		case isWeekends(dow):
 			parts = append(parts, "on weekends")
 		default:
-			parts = append(parts, "on "+joinWords(weekdayNames(dow)))
+			parts = append(parts, "on "+joinWords(weekdayPhrases(dow)))
 		}
 	}
 	if !dom.all {
@@ -230,13 +249,49 @@ func dowSubject(dow textField) string {
 	case isWeekends(dow):
 		return "Weekends"
 	}
-	return "Every " + joinWords(weekdayNames(dow))
+	return "Every " + joinWords(weekdayPhrases(dow))
 }
 
 func weekdayNames(dow textField) []string {
 	var out []string
+	for _, v := range weekOrder(dow) {
+		out = append(out, time.Weekday(v%7).String())
+	}
+	return out
+}
+
+// weekOrder is the selected days of the week, Monday first, Sunday (as 7)
+// last.
+func weekOrder(dow textField) []int {
+	var out []int
 	for _, v := range dow.values() {
-		out = append(out, time.Weekday(v).String())
+		if v != 0 {
+			out = append(out, v)
+		}
+	}
+	if dow.set&1 != 0 {
+		out = append(out, 7)
+	}
+	return out
+}
+
+// weekdayPhrases is weekdayNames with runs of four or more days written
+// "Monday to Thursday".
+func weekdayPhrases(dow textField) []string {
+	vs := weekOrder(dow)
+	var out []string
+	for i := 0; i < len(vs); {
+		j := i
+		for j+1 < len(vs) && vs[j+1] == vs[j]+1 {
+			j++
+		}
+		if j-i >= 3 {
+			out = append(out, time.Weekday(vs[i]%7).String()+" to "+time.Weekday(vs[j]%7).String())
+			i = j + 1
+			continue
+		}
+		out = append(out, time.Weekday(vs[i]%7).String())
+		i++
 	}
 	return out
 }
