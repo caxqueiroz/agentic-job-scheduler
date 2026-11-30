@@ -20,11 +20,14 @@ type Props = {
   onDecided: () => void;
   // Link each approval to its task page.
   linkTasks?: boolean;
+  // When set, a token that may not decide sees Approve and Reject disabled
+  // with this reason as their title, instead of a note.
+  disabledReason?: string;
 };
 
 // Approvals lists a run's approval steps. A waiting step gets Approve and
 // Reject when the token may decide.
-export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true }: Props) {
+export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true, disabledReason }: Props) {
   if (approvals.length === 0) {
     return <Text color="fg.muted">This run has no approval steps.</Text>;
   }
@@ -38,6 +41,7 @@ export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = 
           canDecide={canDecide}
           onDecided={onDecided}
           linkTask={linkTasks}
+          disabledReason={disabledReason}
         />
       ))}
     </>
@@ -50,12 +54,14 @@ function ApprovalItem({
   canDecide,
   onDecided,
   linkTask,
+  disabledReason,
 }: {
   runId: string;
   approval: Approval;
   canDecide: boolean;
   onDecided: () => void;
   linkTask: boolean;
+  disabledReason?: string;
 }) {
   const { runs } = useClients();
   const [comment, setComment] = useState("");
@@ -109,23 +115,30 @@ function ApprovalItem({
           ...(a.comment ? ([["Comment", a.comment]] as [string, string][]) : []),
         ]}
       />
-      {waiting && canDecide && (
+      {waiting && (canDecide || disabledReason) && (
         <Box mt="3">
-          <Field.Root maxW="md" mb="2">
+          <Field.Root maxW="md" mb="2" disabled={!canDecide}>
             <Field.Label>Comment</Field.Label>
             <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
           </Field.Root>
           <HStack gap="2">
-            <Button size="sm" onClick={() => void decide(true)} disabled={busy}>
+            <Button size="sm" onClick={() => void decide(true)} disabled={busy || !canDecide} title={canDecide ? undefined : disabledReason}>
               Approve
             </Button>
-            <Button size="sm" colorPalette="red" variant="outline" onClick={() => void decide(false)} disabled={busy}>
+            <Button
+              size="sm"
+              colorPalette="red"
+              variant="outline"
+              onClick={() => void decide(false)}
+              disabled={busy || !canDecide}
+              title={canDecide ? undefined : disabledReason}
+            >
               Reject
             </Button>
           </HStack>
         </Box>
       )}
-      {waiting && !canDecide && (
+      {waiting && !canDecide && !disabledReason && (
         <Text color="fg.muted" mt="2">
           Deciding needs a token with the approve scope.
         </Text>

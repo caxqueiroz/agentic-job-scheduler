@@ -29,7 +29,7 @@ describe("failure view", () => {
       expect(badge.querySelector("svg")?.innerHTML).not.toBe(unknownIcon);
     }
     // It comes before the tabs.
-    const tabs = screen.getByRole("navigation", { name: "Run pages" });
+    const tabs = screen.getByRole("tablist");
     expect(view.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Links to the failed task and its logs, and the path to it.
@@ -62,17 +62,17 @@ describe("failure view", () => {
     await waitFor(() =>
       expect(b.retryRun).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, fromTaskId: "", trigger: RunTrigger.MANUAL })),
     );
-    const note = await screen.findByText(/Retry of/);
+    const note = (await screen.findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
     expect(within(note).getByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
-    expect(note).not.toHaveTextContent("from task");
+    expect(note).not.toHaveTextContent("from");
   });
 
   it("retries from the failed task", async () => {
     const b = failedRunBackend();
     renderApp(b, `/runs/${runID}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Retry from failed task" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Retry from summarize" }));
     await waitFor(() => expect(b.retryRun).toHaveBeenCalledWith(expect.objectContaining({ runId: runID, fromTaskId: "summarize" })));
-    expect(await screen.findByText(/Retry of/)).toHaveTextContent("from task summarize");
+    expect((await screen.findByText("Retry of", { selector: "dt" })).nextSibling).toHaveTextContent("from summarize");
   });
 
   it("shows why a retry was refused", async () => {
@@ -80,7 +80,7 @@ describe("failure view", () => {
       retryError: new ConnectError("the run's history is no longer available; use Retry run", Code.FailedPrecondition),
     });
     renderApp(b, `/runs/${runID}`);
-    await userEvent.click(await screen.findByRole("button", { name: "Retry from failed task" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Retry from summarize" }));
     expect(await screen.findByText(/history is no longer available/)).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Failure explanation" })).toBeInTheDocument();
   });
@@ -88,14 +88,14 @@ describe("failure view", () => {
   it("hides the retry buttons without scope run", async () => {
     renderApp(failedRunBackend({ scopes: [Scope.READ] }), `/runs/${runID}`);
     await screen.findByText(/classified as rate limit/);
-    expect(screen.queryByRole("button", { name: "Retry from failed task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry from summarize" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Retry run" })).toBeDisabled();
   });
 
   it("is not shown for a run that did not fail", async () => {
     const b = backend({ runs: [run({ status: RunStatus.SUCCEEDED })] });
     renderApp(b, `/runs/${runID}`);
-    await screen.findByRole("navigation", { name: "Run pages" });
+    await screen.findByText("succeeded", { selector: "h1 .badge" });
     expect(screen.queryByRole("region", { name: "Failure explanation" })).not.toBeInTheDocument();
     expect(b.explainFailure).not.toHaveBeenCalled();
   });
@@ -160,6 +160,7 @@ describe("task logs and reuse", () => {
     const reused = taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 0);
     reused.reusedFromRunId = "00000000-0000-4000-8000-0000000000aa";
     renderApp(backend({ taskRuns: [reused] }), `/runs/${runID}/tasks/fetch`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Attempts" }));
     const badge = await screen.findByText("reused");
     expect(badge.closest("a")).toHaveAttribute("href", "/runs/00000000-0000-4000-8000-0000000000aa");
     expect(badge.querySelector("svg")?.innerHTML).not.toBe(unknownIcon);

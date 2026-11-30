@@ -128,11 +128,11 @@ export function FailureView({
     }
   };
 
-  const panel = { as: "section", "aria-label": "Failure explanation", borderWidth: "1px", borderColor: "status.red.border", rounded: "md", p: "4", mb: "4" } as const;
+  const panel = { as: "section", "aria-label": "Failure explanation", borderWidth: "1px", borderColor: "state.failed.solid", bg: "card.bg", rounded: "6px", p: "3", mb: "4" } as const;
   if (!e) {
     return (
       <Box {...panel}>
-        <Heading as="h2" size="md" mb="3">
+        <Heading as="h2" fontSize="15px" fontWeight="semibold" mb="2">
           Why it failed
         </Heading>
         {res.error && <ErrorState message={res.error} />}
@@ -143,7 +143,7 @@ export function FailureView({
   const ft = e.failedTask;
   return (
     <Box {...panel}>
-      <Heading as="h2" size="md" mb="3">
+      <Heading as="h2" fontSize="15px" fontWeight="semibold" mb="2">
         Why it failed <StatusBadge status={classLabel(e.classification)} palette="red" icon={LuTriangleAlert} />
       </Heading>
       <Text fontWeight="medium" mb="2">
@@ -197,7 +197,7 @@ export function FailureView({
               disabled={retrying}
               title={`Run ${ft.taskId} and what follows again, reusing the outputs of the tasks before it`}
             >
-              Retry from failed task
+              Retry from {ft.taskId}
             </Button>
           )}
         </HStack>

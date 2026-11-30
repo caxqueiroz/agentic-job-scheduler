@@ -1,49 +1,47 @@
-import { Text } from "@chakra-ui/react";
+import { IconButton, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
+import { LuCopy } from "react-icons/lu";
 
-import { hasScope } from "../../api";
-import { Approvals } from "../../Approvals";
-import { EventWaits } from "../../EventWaits";
-import { durationBetween, formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../../format";
-import { ApprovalStatus, type TaskRun } from "../../gen/ajs/v1/run_pb";
-import { Scope } from "../../gen/ajs/v1/token_pb";
-import { runTrigger } from "../../status";
+import { formatCost, formatTokens, hasUsage, none, sumUsage } from "../../format";
+import type { TaskRun } from "../../gen/ajs/v1/run_pb";
 import { AppLink } from "../../ui/AppLink";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { JsonView } from "../../ui/JsonView";
 import { Facts, Section } from "../../ui/Section";
-import { useSession } from "../../useSession";
+import { When } from "./facts";
 import { useRunContext } from "./runContext";
 
-// DetailsView is the Details tab: the run's facts, approvals, event waits,
-// cost by task and inputs.
+// DetailsView is the Details tab of the run's pane: its IDs, its cost by
+// task, and its inputs (redacted).
 export function DetailsView() {
-  const { run, approvals, eventWaits, taskRuns, usage, reload } = useRunContext();
-  const { session } = useSession();
-  const linkFor = (rowId: string) => `/runs/${run.id}/tasks/${encodeURIComponent(rowId)}`;
-  const waiting = approvals.filter((a) => a.status === ApprovalStatus.WAITING).length;
-  const nowMs = Date.now();
+  const { run, taskRuns, usage, taskHref } = useRunContext();
+  const linkFor = (rowId: string) => taskHref(rowId);
+  const copy = () => void navigator.clipboard?.writeText(run.id).catch(() => undefined);
   return (
     <>
-      <Section title="Summary">
+      <Section title="IDs">
         <Facts
           items={[
+            [
+              "Run ID",
+              <>
+                <Text as="span" fontFamily="mono">
+                  {run.id}
+                </Text>{" "}
+                <IconButton aria-label="Copy run ID" title="Copy run ID" size="2xs" variant="ghost" onClick={copy}>
+                  <LuCopy />
+                </IconButton>
+              </>,
+            ],
+            ["Workflow", <Text as="span" fontFamily="mono">{run.workflowId}</Text>],
             [
               "Job",
               <AppLink to={`/jobs/${encodeURIComponent(run.jobName)}?version=${run.jobVersion}`}>
                 {run.jobName} v{run.jobVersion}
               </AppLink>,
             ],
-            ["Created", formatTime(run.createdAt)],
-            ["Started", formatTime(run.startedAt)],
-            ["Finished", formatTime(run.finishedAt)],
-            ["Duration", durationBetween(run.startedAt, run.finishedAt, nowMs)],
-            ["Cancel requested", run.cancelRequestedAt ? formatTime(run.cancelRequestedAt) : none],
-            ["Trigger", runTrigger(run.trigger)],
-            ["Total cost", formatCost(usage) ?? "none recorded"],
-            ["Tokens", formatTokens(usage) ?? none],
-            ["Approvals", approvals.length === 0 ? none : waiting > 0 ? `${waiting} waiting` : `${approvals.length} decided`],
-            ["Workflow", <Text as="span" fontFamily="mono">{run.workflowId}</Text>],
+            ["Created", <When at={run.createdAt} />],
+            ["Cancel requested", <When at={run.cancelRequestedAt} />],
             ...(run.retryOfRunId
               ? ([
                   [
@@ -67,22 +65,14 @@ export function DetailsView() {
         />
       </Section>
 
-      {approvals.length > 0 && (
-        <Section title="Approvals">
-          <Approvals
-            runId={run.id}
-            approvals={approvals}
-            canDecide={hasScope(session?.scopes ?? [], Scope.APPROVE)}
-            onDecided={reload}
-          />
-        </Section>
-      )}
-
-      {eventWaits.length > 0 && (
-        <Section title="Events">
-          <EventWaits waits={eventWaits} runId={run.id} />
-        </Section>
-      )}
+      <Section title="Cost">
+        <Facts
+          items={[
+            ["Total cost", formatCost(usage) ?? "none recorded"],
+            ["Tokens", formatTokens(usage) ?? none],
+          ]}
+        />
+      </Section>
 
       <Section title="Cost by task">
         <TaskCosts taskRuns={taskRuns} linkFor={linkFor} />

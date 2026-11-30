@@ -1,20 +1,19 @@
+import { isTerminal } from "../../status";
 import { TimelineView } from "../../TimelineView";
-import { Section } from "../../ui/Section";
-import { useRunContext } from "./runContext";
+import type { RunContext } from "./runContext";
 
-// RunGanttView is the Gantt tab: today's timeline of attempts, until the
-// real one replaces it.
-export function RunGanttView() {
-  const { run, taskRuns, approvals, eventWaits } = useRunContext();
+// RunGanttView is the Gantt pane: one bar per attempt with the retry waits
+// between them, an axis, and a now line while the run is running.
+export function RunGanttView({ ctx }: { ctx: RunContext }) {
+  const { run, taskRuns, approvals, eventWaits, taskHref } = ctx;
   return (
-    <Section title="Timeline">
-      <TimelineView
-        taskRuns={taskRuns}
-        nowMs={Date.now()}
-        linkFor={(rowId) => `/runs/${run.id}/tasks/${encodeURIComponent(rowId)}`}
-        approvals={approvals}
-        eventWaits={eventWaits}
-      />
-    </Section>
+    <TimelineView
+      taskRuns={taskRuns}
+      nowMs={Date.now()}
+      running={!isTerminal(run.status)}
+      linkFor={taskHref}
+      approvals={approvals}
+      eventWaits={eventWaits}
+    />
   );
 }
