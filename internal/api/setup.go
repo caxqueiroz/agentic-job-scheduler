@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +22,7 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
 
@@ -39,6 +42,13 @@ type Config struct {
 	ExplainSummary      bool
 	ExplainTaskQueue    string
 	ExplainSummaryLimit time.Duration
+	// Slack alerts: AJS_SECRET_KEY (base64 of 32 bytes; nil when unset),
+	// AJS_UI_URL (links in messages, trailing slash trimmed) and
+	// AJS_SLACK_URL_OVERRIDE (local stacks only: the sender posts to this
+	// base with the stored URL's path).
+	SecretKey        *secretbox.Box
+	UIURL            string
+	SlackURLOverride string
 }
 
 // ConfigFromEnv reads Config from environment variables.
@@ -78,7 +88,36 @@ func ConfigFromEnv() (Config, error) {
 		}
 		c.ReconcileInterval = d
 	}
+	if v := os.Getenv("AJS_SECRET_KEY"); v != "" {
+		box, err := secretbox.ParseKey(v)
+		if err != nil {
+			// The value is never included in the error.
+			return Config{}, fmt.Errorf("invalid AJS_SECRET_KEY: %w", err)
+		}
+		c.SecretKey = box
+	}
+	if v := os.Getenv("AJS_UI_URL"); v != "" {
+		if !absoluteHTTPURL(v) {
+			return Config{}, fmt.Errorf("invalid AJS_UI_URL %q", v)
+		}
+		c.UIURL = strings.TrimRight(v, "/")
+	}
+	if v := os.Getenv("AJS_SLACK_URL_OVERRIDE"); v != "" {
+		if !absoluteHTTPURL(v) {
+			return Config{}, fmt.Errorf("invalid AJS_SLACK_URL_OVERRIDE %q", v)
+		}
+		c.SlackURLOverride = v
+	}
 	return c, nil
+}
+
+// absoluteHTTPURL reports whether s is an absolute http or https URL.
+func absoluteHTTPURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func envOr(key, def string) string {
