@@ -20,6 +20,10 @@ type Querier interface {
 	// attempt and seq) are left as they are, so a retried append is harmless.
 	// @lines is a JSON array of {seq, logged_at, level, message}.
 	AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) (int64, error)
+	// Upserts the beat of this replica. In the same statement it deletes the
+	// rows of the component that are over a day older than the beat; they come
+	// from dead replicas.
+	BeatComponent(ctx context.Context, arg BeatComponentParams) error
 	// A calendar's weekend days or holidays changed: every current schedule
 	// naming it must be applied again.
 	BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error)
@@ -110,6 +114,7 @@ type Querier interface {
 	ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error)
 	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
 	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
+	ListComponentHeartbeats(ctx context.Context) ([]ListComponentHeartbeatsRow, error)
 	// Calendars a current schedule names, in a namespace whose settings select
 	// calendar_coverage_ending.
 	ListCoverageCalendars(ctx context.Context, namespaceID uuid.UUID) ([]Calendar, error)

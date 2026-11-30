@@ -75,6 +75,9 @@ type SenderConfig struct {
 	Now func() time.Time
 	// Metrics counts alerts; nil records nothing.
 	Metrics *Metrics
+	// OnPass, when set, is called after each send pass that returned no
+	// error, with Interval.
+	OnPass func(ctx context.Context, interval time.Duration)
 }
 
 // Sender sends the alert outbox to Slack and queues calendar coverage
@@ -136,8 +139,14 @@ func (s *Sender) Run(ctx context.Context) {
 }
 
 func (s *Sender) sendPass(ctx context.Context) {
-	if _, err := s.SendOnce(ctx); err != nil && ctx.Err() == nil {
-		s.logger.WarnContext(ctx, "notification send pass failed", "error", err)
+	if _, err := s.SendOnce(ctx); err != nil {
+		if ctx.Err() == nil {
+			s.logger.WarnContext(ctx, "notification send pass failed", "error", err)
+		}
+		return
+	}
+	if s.cfg.OnPass != nil {
+		s.cfg.OnPass(ctx, s.cfg.Interval)
 	}
 }
 

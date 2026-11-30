@@ -575,3 +575,41 @@ func TestStartFailedQueuesAlert(t *testing.T) {
 		t.Fatalf("alerts = %d, want 0", n)
 	}
 }
+
+func TestRunReconcilerCallsOnPass(t *testing.T) {
+	e := newEnv(t)
+	passes := make(chan time.Duration, 8)
+	hook := func(_ context.Context, d time.Duration) { passes <- d }
+	svc := runs.NewService(e.q, newFake(), slog.New(slog.DiscardHandler), runs.Config{OnPass: hook})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); svc.RunReconciler(ctx, 10*time.Millisecond) }()
+	select {
+	case d := <-passes:
+		if d != 10*time.Millisecond {
+			t.Errorf("OnPass interval = %v, want 10ms", d)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnPass was not called after a successful pass")
+	}
+	cancel()
+	<-done
+}
+
+func TestRunReconcilerSkipsOnPassWhenPassFails(t *testing.T) {
+	e := newEnv(t)
+	e.pool.Close() // every claim now fails
+	called := make(chan struct{}, 1)
+	hook := func(context.Context, time.Duration) { called <- struct{}{} }
+	svc := runs.NewService(e.q, newFake(), slog.New(slog.DiscardHandler), runs.Config{OnPass: hook})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	svc.RunReconciler(ctx, 10*time.Millisecond)
+	select {
+	case <-called:
+		t.Error("OnPass was called after a failed pass")
+	default:
+	}
+}

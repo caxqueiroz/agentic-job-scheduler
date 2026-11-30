@@ -1189,3 +1189,54 @@ func TestSenderRunPassesAtStart(t *testing.T) {
 		t.Fatalf("posts = %d, want the late alert and the coverage alert", got)
 	}
 }
+
+func TestSenderCallsOnPassAfterSendPass(t *testing.T) {
+	e := newEnv(t)
+	var mu sync.Mutex
+	var got []time.Duration
+	s := e.sender(SenderConfig{Interval: 10 * time.Millisecond, OnPass: func(_ context.Context, d time.Duration) {
+		mu.Lock()
+		defer mu.Unlock()
+		got = append(got, d)
+	}})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(ctx) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		mu.Lock()
+		n := len(got)
+		mu.Unlock()
+		if n >= 2 { // the start pass and a ticked one
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("OnPass was not called after send passes")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	mu.Lock()
+	defer mu.Unlock()
+	for _, d := range got {
+		if d != 10*time.Millisecond {
+			t.Errorf("OnPass interval = %v, want 10ms", d)
+		}
+	}
+}
+
+func TestSenderSkipsOnPassWhenSendPassFails(t *testing.T) {
+	e := newEnv(t)
+	called := make(chan struct{}, 1)
+	s := e.sender(SenderConfig{Interval: 10 * time.Millisecond, OnPass: func(context.Context, time.Duration) { called <- struct{}{} }})
+	e.pool.Close() // every pass now fails
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	s.Run(ctx)
+	select {
+	case <-called:
+		t.Error("OnPass was called after a failed pass")
+	default:
+	}
+}

@@ -36,6 +36,9 @@ type Config struct {
 	TombstoneWindow time.Duration
 	// Now returns the current time (tests). Default time.Now.
 	Now func() time.Time
+	// OnPass, when set, is called by RunReconciler after each pass that
+	// returned no error, with the loop's interval.
+	OnPass func(ctx context.Context, interval time.Duration)
 }
 
 func (c Config) withDefaults() Config {
@@ -286,8 +289,14 @@ func (s *Syncer) RunReconciler(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if _, err := s.ReconcileOnce(ctx); err != nil && ctx.Err() == nil {
-				s.logger.WarnContext(ctx, "schedule reconcile pass failed", "error", err)
+			if _, err := s.ReconcileOnce(ctx); err != nil {
+				if ctx.Err() == nil {
+					s.logger.WarnContext(ctx, "schedule reconcile pass failed", "error", err)
+				}
+				continue
+			}
+			if s.cfg.OnPass != nil {
+				s.cfg.OnPass(ctx, interval)
 			}
 		}
 	}

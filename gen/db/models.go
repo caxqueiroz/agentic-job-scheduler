@@ -55,6 +55,13 @@ type CalendarHoliday struct {
 	Name        string
 }
 
+type ComponentHeartbeat struct {
+	Component  string
+	ReplicaID  uuid.UUID
+	IntervalMs int64
+	LastOkAt   time.Time
+}
+
 type EventWait struct {
 	NamespaceID uuid.UUID
 	RunID       uuid.UUID

@@ -19,6 +19,7 @@ import (
 	temporallog "go.temporal.io/sdk/log"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/heartbeat"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
@@ -186,8 +187,9 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 	}
 	slack := notify.Slack{Override: cfg.SlackURLOverride}
 	launcher := runs.NewTemporalLauncher(tc, cfg.TaskQueue)
-	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
-	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
+	beater := heartbeat.New(pool, logger)
+	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{OnPass: beater.OnPass(heartbeat.RunReconciler)})
+	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{OnPass: beater.OnPass(heartbeat.ScheduleReconciler)})
 	if err := Register(mux, Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
 		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: slack, NotifyMetrics: notifyMetrics,
@@ -224,7 +226,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		logger.Info("slack alerts off: AJS_SECRET_KEY is not set")
 	} else {
 		sender := notify.NewSender(pool, cfg.SecretKey, slack, logger, notify.SenderConfig{
-			UIURL: cfg.UIURL, Metrics: notifyMetrics,
+			UIURL: cfg.UIURL, Metrics: notifyMetrics, OnPass: beater.OnPass(heartbeat.SlackSender),
 		})
 		go func() {
 			defer close(senderDone)
