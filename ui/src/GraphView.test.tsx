@@ -34,6 +34,12 @@ describe("GraphView", () => {
     expect(nodes.find((n) => n.id === "extract")?.style?.borderColor).toBe("var(--chakra-colors-state-succeeded-solid)");
   });
 
+  it("gives each node its size, so the minimap can draw it", () => {
+    for (const n of graphNodes(graph, statusOf)) {
+      expect({ width: n.width, height: n.height }).toEqual({ width: 180, height: 52 });
+    }
+  });
+
   it("gives a node without a status the neutral outline state", () => {
     const nodes = graphNodes(graph, undefined);
     expect(nodes[0].style?.borderColor).toBe("var(--chakra-colors-state-unknown-solid)");
