@@ -63,9 +63,11 @@ function retryRuleOf(t: TaskSpec): RetryRule {
   return { maxAttempts: once ? 1 : (t.retry?.maximumAttempts ?? 0), nonRetryable: t.retry?.nonRetryableErrors ?? [] };
 }
 
-// scheduleOf describes a spec's schedule, or returns null when the job only
-// runs when triggered.
-// The words match Describe in internal/schedules/schedules.go.
+// scheduleOf writes a spec's schedule as the spec states it, cron included,
+// or returns null when the job only runs when triggered. Only the Code tab
+// and the Details tab's Cron row show it; everywhere else the UI shows the
+// server's words (JobSchedule.description, from Describe in
+// internal/schedules/schedules.go), which never show cron.
 export function scheduleOf(spec: JobSpec | null): string | null {
   const s = spec?.schedule;
   const cron = s?.cron;

@@ -52,7 +52,7 @@ three run times (in the schedule's time zone) and, when the calendar's
 holiday list is about to run out, a warning:
 
 ```text
-Schedule: 1st business day of the month at 10:00, America/Sao_Paulo, calendar br
+Schedule: 1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)
 Next:     2026-12-01T10:00:00-03:00, 2027-01-04T10:00:00-03:00, 2027-02-01T10:00:00-03:00
 Warning:  calendar br has holidays only through 2026-12-31; runs after that ignore holidays
 ```
