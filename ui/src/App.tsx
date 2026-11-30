@@ -26,10 +26,9 @@ const JobVersionsTab = lazyPage(() => import("./pages/job/VersionsTab").then((m)
 const JobEventsTab = lazyPage(() => import("./pages/job/EventsTab").then((m) => m.EventsTab));
 const JobsPage = lazyPage(() => import("./pages/JobsPage").then((m) => m.JobsPage));
 const RunPage = lazyPage(() => import("./pages/run/RunPage").then((m) => m.RunPage));
-const RunGridView = lazyPage(() => import("./pages/run/RunGridView").then((m) => m.RunGridView));
-const RunGraphView = lazyPage(() => import("./pages/run/RunGraphView").then((m) => m.RunGraphView));
-const RunGanttView = lazyPage(() => import("./pages/run/RunGanttView").then((m) => m.RunGanttView));
-const RunDetailsView = lazyPage(() => import("./pages/run/DetailsView").then((m) => m.DetailsView));
+const RunViewRedirect = lazyPage(() => import("./pages/run/RunPage").then((m) => m.RunViewRedirect));
+const RunOverview = lazyPage(() => import("./pages/run/RunOverview").then((m) => m.RunOverview));
+const TaskPanel = lazyPage(() => import("./pages/run/TaskPanel").then((m) => m.TaskPanel));
 const RunsPage = lazyPage(() => import("./pages/RunsPage").then((m) => m.RunsPage));
 const SchedulesPage = lazyPage(() => import("./pages/SchedulesPage").then((m) => m.SchedulesPage));
 
@@ -73,14 +72,11 @@ function Shell() {
             </Route>
             <Route path="/jobs/:name/*" element={<Text>Page not found.</Text>} />
             <Route path="/runs" element={<RunsPage />} />
-            <Route path="/runs/:id" element={<RunRedirect />} />
-            <Route path="/runs/:id/tasks/:taskId" element={<TaskRedirect />} />
-            <Route element={<RunPage />}>
-              <Route path="/runs/:id/grid" element={<RunGridView />} />
-              <Route path="/runs/:id/graph" element={<RunGraphView />} />
-              <Route path="/runs/:id/gantt" element={<RunGanttView />} />
-              <Route path="/runs/:id/details" element={<RunDetailsView />} />
+            <Route path="/runs/:id" element={<RunPage />}>
+              <Route index element={<RunOverview />} />
+              <Route path="tasks/:taskId" element={<TaskPanel />} />
             </Route>
+            <Route path="/runs/:id/:view" element={<RunViewRedirect />} />
             <Route path="/runs/:id/*" element={<Text>Page not found.</Text>} />
             <Route path="/schedules" element={<SchedulesPage />} />
             <Route path="/calendars" element={<CalendarsPage />} />
@@ -99,24 +95,6 @@ function JobRedirect() {
   const name = useParams().name ?? "";
   const { search } = useLocation();
   return <Navigate to={{ pathname: `/jobs/${encodeURIComponent(name)}/overview`, search }} replace />;
-}
-
-// RunRedirect sends /runs/:id (the link in Slack messages) to the grid,
-// keeping the query string.
-function RunRedirect() {
-  const id = useParams().id ?? "";
-  const { search } = useLocation();
-  return <Navigate to={{ pathname: `/runs/${encodeURIComponent(id)}/grid`, search }} replace />;
-}
-
-// TaskRedirect sends the old /runs/:id/tasks/:taskId to the grid with that
-// task's panel open, keeping other parameters and the hash.
-function TaskRedirect() {
-  const { id = "", taskId = "" } = useParams();
-  const { search, hash } = useLocation();
-  const q = new URLSearchParams(search);
-  q.set("task", taskId);
-  return <Navigate to={{ pathname: `/runs/${encodeURIComponent(id)}/grid`, search: `?${q.toString()}`, hash }} replace />;
 }
 
 function SignIn() {

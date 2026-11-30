@@ -1,25 +1,474 @@
-import { CloseButton, Drawer, Portal } from "@chakra-ui/react";
+import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
+import { Box, Button, Code, Field, Flex, Heading, HStack, IconButton, SimpleGrid, Tabs, Text, Textarea } from "@chakra-ui/react";
+import { useState } from "react";
+import { LuRecycle, LuRotateCw, LuSend, LuTriangleAlert, LuX } from "react-icons/lu";
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { TaskPage } from "../TaskPage";
-import { useTaskSelection } from "./selection";
+import { errorMessage, hasScope } from "../../api";
+import { classLabel } from "../../failureClass";
+import { durationBetween, formatCost, formatDuration, formatTokens, none, sumUsage } from "../../format";
+import { ApprovalStatus, EventWaitStatus, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "../../gen/ajs/v1/run_pb";
+import { Scope } from "../../gen/ajs/v1/token_pb";
+import { redactText } from "../../redact";
+import { graphOf, kindLabel } from "../../spec";
+import {
+  baseTaskId,
+  completionOf,
+  fanOutFinished,
+  instanceIndex,
+  isTerminal,
+  latestAttempts,
+  summarizeTasks,
+  summaryLabel,
+  taskStatus,
+  waitKind,
+} from "../../status";
+import { TaskLogsView } from "../../TaskLogsView";
+import { AppLink } from "../../ui/AppLink";
+import { DataTable, type DataColumn } from "../../ui/DataTable";
+import { JsonView } from "../../ui/JsonView";
+import { Facts } from "../../ui/Section";
+import { EmptyState, ErrorState, Loading } from "../../ui/States";
+import { StatusBadge } from "../../ui/StatusBadge";
+import { useQuery } from "../../useQuery";
+import { useClients, useSession } from "../../useSession";
+import { FactsRow, When } from "./facts";
+import { needsRun } from "./RunHeader";
+import { useRunContext, type RunContext } from "./runContext";
 
-// TaskPanel is the drawer of the task named by ?task. It mounts its content
-// only while open, so a closed panel reads and polls nothing.
-export function TaskPanel({ runId }: { runId: string }) {
-  const { task, clear } = useTaskSelection();
+const needsApprove = "Needs a token with the approve scope";
+// Task 8 builds the Send event dialog; until then the button says so.
+const sendEventSoon = "Coming in this PR";
+
+function ms(t: Timestamp | undefined): number | null {
+  return t ? timestampMs(t) : null;
+}
+
+const tabs = [
+  { id: "logs", label: "Logs" },
+  { id: "attempts", label: "Attempts" },
+  { id: "io", label: "Inputs and outputs" },
+  { id: "error", label: "Error" },
+  { id: "usage", label: "Usage" },
+] as const;
+
+// TaskPanel is the right pane at /runs/:id/tasks/:taskId: Airflow's Task
+// Instance view. The task row is "task" (every instance of a fan-out) or
+// "task[2]" (one instance); ?attempt picks one attempt. It reads the run
+// from the run page, so it makes no GetRun of its own.
+export function TaskPanel() {
+  const ctx = useRunContext();
+  const param = useParams().taskId ?? "";
+  const [search, setSearch] = useSearchParams();
+  const [tab, setTab] = useState<string>("logs");
+  const { run, spec } = ctx;
+
+  // The view is per spec task. A fan-out instance id ("task[2]") shows just
+  // that instance, with the spec task's settings.
+  const taskId = baseTaskId(param);
+  const only = instanceIndex(param);
+  const n = Number.parseInt(search.get("attempt") ?? "", 10);
+  const picked = Number.isInteger(n) && n > 0 ? n : 0;
+  const task = spec?.tasks.find((t) => t.id === taskId);
+  const edges = spec ? graphOf(spec).edges : [];
+
+  const attempts = ctx.taskRuns
+    .filter((tr) => baseTaskId(tr.taskId) === taskId && (only === null || instanceIndex(tr.taskId) === only))
+    .sort((a, b) => (instanceIndex(a.taskId) ?? -1) - (instanceIndex(b.taskId) ?? -1) || a.attempt - b.attempt);
+  const shown = picked > 0 ? attempts.filter((a) => a.attempt === picked) : attempts;
+  const fanOut = task?.fanOut !== undefined || attempts.some((a) => instanceIndex(a.taskId) !== null);
+  const summary = summarizeTasks(attempts).get(taskId);
+  const completion = completionOf(taskId, edges, summarizeTasks(ctx.taskRuns), run.status);
+  // A fan-out's total is known only once it has finished (see fanOutFinished).
+  const wholeFanOut = fanOut && only === null;
+  const finished = wholeFanOut ? fanOutFinished(summary, completion) : true;
+  const latest = [...latestAttempts(attempts).values()];
+  const nowMs = Date.now();
+
+  // The header and facts describe the picked attempt, else the whole task.
+  const one = picked > 0 && shown.length === 1 && !wholeFanOut ? shown[0] : null;
+  const [taskLabel] = waitKind(summaryLabel(summary, wholeFanOut, completion), taskId, ctx.approvals, ctx.eventWaits);
+  const label = one ? waitKind(taskStatus(one.status), taskId, ctx.approvals, ctx.eventWaits)[0] : taskLabel;
+  const showBadge = one !== null || summary !== undefined || (wholeFanOut && finished);
+  const starts = shown.map((a) => ms(a.startedAt)).filter((x) => x !== null);
+  const startMs = starts.length > 0 ? Math.min(...starts) : null;
+  const ends = one ? [one] : latest;
+  const open = one ? one.finishedAt === undefined : !finished || summary === undefined || latest.some((a) => a.finishedAt === undefined);
+  const finishes = ends.map((a) => ms(a.finishedAt)).filter((x) => x !== null);
+  const finishMs = !open && finishes.length > 0 ? Math.max(...finishes) : null;
+  // The header's time is the shown attempt's start: the picked one, else the
+  // latest attempt of a plain task or instance.
+  const headAttempt = one ?? (only !== null || !fanOut ? latest[latest.length - 1] : undefined);
+  const headMs = headAttempt ? ms(headAttempt.startedAt) : startMs;
+  const models = [...new Set(shown.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
+  const recorded = summary?.instances.length ?? 0;
+  const attemptText = one ? String(one.attempt) : latest.length > 0 ? String(Math.max(...latest.map((a) => a.attempt))) : none;
+
+  // Logs follow new lines while their tab is open, the run goes on and an
+  // attempt shown is still open.
+  const logsActive = !isTerminal(run.status) && (picked > 0 ? shown : latest).some((a) => a.finishedAt === undefined);
+  const pickAttempt = (a: number) =>
+    setSearch(
+      (p) => {
+        const q = new URLSearchParams(p);
+        if (a > 0) q.set("attempt", String(a));
+        else q.delete("attempt");
+        return q;
+      },
+      { replace: true },
+    );
+
   return (
-    <Drawer.Root lazyMount unmountOnExit open={task !== ""} onOpenChange={(e) => !e.open && clear()} placement="end" size="lg">
-      <Portal>
-        <Drawer.Backdrop />
-        <Drawer.Positioner>
-          <Drawer.Content aria-label="Task">
-            <Drawer.CloseTrigger asChild>
-              <CloseButton aria-label="Close task panel" />
-            </Drawer.CloseTrigger>
-            <Drawer.Body pt="10">{task !== "" && <TaskPage id={runId} taskId={task} />}</Drawer.Body>
-          </Drawer.Content>
-        </Drawer.Positioner>
-      </Portal>
-    </Drawer.Root>
+    <Box>
+      <Box as="header" mb="3">
+        <Flex align="flex-start" justify="space-between" gap="3">
+          <Heading as="h1" fontSize="18px" fontWeight="semibold" display="flex" alignItems="center" gap="2" flexWrap="wrap" minW="0">
+            <Text as="span" fontFamily="mono" truncate title={param} maxW="24rem">
+              {param}
+            </Text>{" "}
+            <When ms={headMs} /> {showBadge && <StatusBadge status={label} />}
+          </Heading>
+          <IconButton asChild aria-label="Close task" title="Back to the run" size="sm" variant="ghost">
+            <RouterLink to={ctx.runHref}>
+              <LuX />
+            </RouterLink>
+          </IconButton>
+        </Flex>
+        {only !== null && (
+          <Text fontSize="13px" mt="1">
+            Instance {only} of a fan-out. <AppLink to={ctx.taskHref(taskId)}>All instances</AppLink>
+          </Text>
+        )}
+        <TaskActions ctx={ctx} taskId={taskId} />
+        <FactsRow
+          items={[
+            ["Kind", task ? kindLabel(task.kind) : none],
+            ["Start", <When ms={startMs} />],
+            ["End", <When ms={finishMs} />],
+            ["Duration", startMs === null ? none : formatDuration((finishMs ?? nowMs) - startMs)],
+            ["Attempt", attemptText],
+            ["Model", models.join(", ") || none],
+            ...(wholeFanOut
+              ? [["Instances", finished ? String(recorded) : `${recorded} so far (total not known yet)`] as [string, string]]
+              : []),
+          ]}
+        />
+      </Box>
+
+      <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value)} lazyMount unmountOnExit size="sm">
+        <Tabs.List>
+          {tabs.map((t) => (
+            <Tabs.Trigger key={t.id} value={t.id}>
+              {t.label}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
+        <Tabs.Content value="logs">
+          <Box as="section" id="logs" aria-label="Logs">
+            <TaskLogsView
+              runId={run.id}
+              taskId={taskId}
+              instance={only}
+              fanOut={fanOut}
+              attempts={attempts.map((a) => a.attempt)}
+              attempt={picked}
+              onAttemptChange={pickAttempt}
+              active={logsActive}
+            />
+          </Box>
+        </Tabs.Content>
+        <Tabs.Content value="attempts">
+          <Facts
+            items={[
+              ["Function", task?.function ? <Text as="span" fontFamily="mono">{task.function}</Text> : none],
+              ["Max attempts", task?.retry?.maximumAttempts ? String(task.retry.maximumAttempts) : none],
+            ]}
+          />
+          <Box mt="3">
+            <DataTable
+              columns={attemptColumns(ctx, taskId, fanOut, nowMs)}
+              data={attempts}
+              caption="Attempts"
+              empty={wholeFanOut && finished ? "This fan-out had no items, so no attempts ran." : "This task has not started."}
+              getRowId={(a) => `${a.taskId}#${a.attempt}`}
+            />
+          </Box>
+        </Tabs.Content>
+        <Tabs.Content value="io">
+          <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4">
+            <Box>
+              <Heading as="h2" fontSize="15px" fontWeight="semibold" mb="2">
+                Inputs
+              </Heading>
+              <AttemptValues
+                attempts={shown}
+                fanOut={fanOut}
+                valueOf={(a) => a.inputs}
+                empty={(a) => (a.status === TaskRunStatus.SKIPPED ? "Skipped, so it had no inputs." : "No inputs recorded.")}
+              />
+            </Box>
+            <Box>
+              <Heading as="h2" fontSize="15px" fontWeight="semibold" mb="2">
+                Outputs
+              </Heading>
+              <AttemptValues
+                attempts={shown.filter((a) => a.status === TaskRunStatus.SUCCEEDED)}
+                fanOut={fanOut}
+                valueOf={(a) => a.outputs}
+                empty={() => "No outputs."}
+                none="No attempt has succeeded yet."
+              />
+            </Box>
+          </SimpleGrid>
+        </Tabs.Content>
+        <Tabs.Content value="error">
+          <TaskError ctx={ctx} param={param} taskId={taskId} latest={one ? [one] : latest} fanOut={fanOut} />
+        </Tabs.Content>
+        <Tabs.Content value="usage">
+          <TaskUsage attempts={shown} fanOut={fanOut} />
+        </Tabs.Content>
+      </Tabs.Root>
+    </Box>
+  );
+}
+
+// TaskActions are the task's actions: retry the run from this task once it
+// finished without succeeding, decide a waiting approval, send a waited-for
+// event. Each shows only when it applies and is disabled, with the reason,
+// without its scope.
+function TaskActions({ ctx, taskId }: { ctx: RunContext; taskId: string }) {
+  const { runs } = useClients();
+  const { session } = useSession();
+  const navigate = useNavigate();
+  const [comment, setComment] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { run } = ctx;
+  const scopes = session?.scopes ?? [];
+  const mayRun = hasScope(scopes, Scope.RUN);
+  const mayApprove = hasScope(scopes, Scope.APPROVE);
+  const canRetry = isTerminal(run.status) && run.status !== RunStatus.SUCCEEDED;
+  const approval = ctx.approvals.find((a) => a.taskId === taskId && a.status === ApprovalStatus.WAITING);
+  const eventWait = ctx.eventWaits.find((w) => w.taskId === taskId && w.status === EventWaitStatus.WAITING);
+  if (!canRetry && !approval && !eventWait) {
+    return null;
+  }
+
+  const act = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const retry = () =>
+    void act(async () => {
+      // A fan-out instance retries its whole spec task.
+      const out = await runs.retryRun({ runId: run.id, fromTaskId: taskId, trigger: RunTrigger.MANUAL });
+      if (out.run) navigate(`/runs/${out.run.id}`);
+    });
+  const decide = (approve: boolean) =>
+    void act(async () => {
+      const req = { runId: run.id, taskId, comment };
+      await (approve ? runs.approve(req) : runs.reject(req));
+      setComment("");
+      ctx.reload();
+    });
+
+  return (
+    <Box mt="2">
+      {approval && (
+        <Box mb="2">
+          {approval.message && (
+            <Text fontSize="13px" mb="1">
+              {approval.message}
+            </Text>
+          )}
+          <Field.Root maxW="md" disabled={!mayApprove}>
+            <Field.Label fontSize="12px">Comment</Field.Label>
+            <Textarea size="sm" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
+          </Field.Root>
+        </Box>
+      )}
+      <HStack gap="2" wrap="wrap">
+        {canRetry && (
+          <Button size="sm" variant="outline" onClick={retry} disabled={!mayRun || busy} title={mayRun ? `Run ${taskId} and what follows again` : needsRun}>
+            <LuRotateCw aria-hidden="true" /> Retry from this task
+          </Button>
+        )}
+        {approval && (
+          <>
+            <Button size="sm" onClick={() => decide(true)} disabled={!mayApprove || busy} title={mayApprove ? undefined : needsApprove}>
+              Approve
+            </Button>
+            <Button size="sm" variant="outline" colorPalette="red" onClick={() => decide(false)} disabled={!mayApprove || busy} title={mayApprove ? undefined : needsApprove}>
+              Reject
+            </Button>
+          </>
+        )}
+        {eventWait && (
+          // Task 8 opens SendEventDialog here, with eventWait.name prefilled.
+          <Button size="sm" variant="outline" disabled title={mayRun ? sendEventSoon : needsRun}>
+            <LuSend aria-hidden="true" /> Send event
+          </Button>
+        )}
+      </HStack>
+      {error && <ErrorState message={error} />}
+    </Box>
+  );
+}
+
+function attemptColumns(ctx: RunContext, taskId: string, fanOut: boolean, nowMs: number): DataColumn<TaskRun>[] {
+  const instance: DataColumn<TaskRun>[] = fanOut
+    ? [
+        {
+          id: "instance",
+          header: "Instance",
+          cell: ({ row: { original: a } }) => (
+            <AppLink to={ctx.taskHref(a.taskId)} mono>
+              {instanceIndex(a.taskId) ?? none}
+            </AppLink>
+          ),
+        },
+      ]
+    : [];
+  return [
+    ...instance,
+    {
+      id: "attempt",
+      header: "Attempt",
+      cell: ({ row: { original: a } }) => <AppLink to={ctx.taskHref(a.taskId, a.attempt)}>{`#${a.attempt}`}</AppLink>,
+    },
+    {
+      id: "status",
+      header: "State",
+      cell: ({ row: { original: a } }) => (
+        <>
+          <StatusBadge status={waitKind(taskStatus(a.status), taskId, ctx.approvals, ctx.eventWaits)[0]} />
+          {a.reusedFromRunId && (
+            <>
+              {" "}
+              <AppLink to={`/runs/${a.reusedFromRunId}`}>
+                <span title="Outputs reused from the retried run">
+                  <StatusBadge status="reused" palette="blue" icon={LuRecycle} />
+                </span>
+              </AppLink>
+            </>
+          )}
+        </>
+      ),
+    },
+    { id: "started", header: "Start", cell: ({ row }) => <When at={row.original.startedAt} /> },
+    { id: "finished", header: "End", cell: ({ row }) => <When at={row.original.finishedAt} /> },
+    { id: "duration", header: "Duration", cell: ({ row: { original: a } }) => durationBetween(a.startedAt, a.finishedAt, nowMs) },
+    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none },
+    { id: "error", header: "Error", cell: ({ row: { original: a } }) => (a.error ? redactText(a.error) : none) },
+  ];
+}
+
+// TaskError shows why the task failed: for a failed run, the class and the
+// explanation from ExplainFailure when it names this task; and the error of
+// each latest attempt.
+function TaskError({ ctx, param, taskId, latest, fanOut }: { ctx: RunContext; param: string; taskId: string; latest: TaskRun[]; fanOut: boolean }) {
+  const { runs } = useClients();
+  const { run } = ctx;
+  const failed = run.status === RunStatus.FAILED || run.status === RunStatus.CANCELLED;
+  const res = useQuery(`explain:${run.id}#${failed ? 1 : 0}`, async () =>
+    failed ? runs.explainFailure({ runId: run.id, includeLlmSummary: true }) : null,
+  );
+  const e = res.data?.explanation;
+  const matches = (row: string) => row === param || (param === taskId && baseTaskId(row) === taskId);
+  const ft = e?.failedTask && matches(e.failedTask.taskRowId) ? e.failedTask : e?.otherFailedTasks.find((o) => matches(o.taskRowId));
+  const errors = latest.filter((a) => a.error !== "");
+  if (!ft && errors.length === 0) {
+    return failed && res.loading ? <Loading /> : <EmptyState>This task has no error.</EmptyState>;
+  }
+  return (
+    <>
+      {res.error && <ErrorState message={res.error} />}
+      {ft && (
+        <Box mb="3">
+          <Text mb="1">
+            <StatusBadge status={classLabel(ft.classification)} palette="red" icon={LuTriangleAlert} /> after {ft.attempts} attempt(s)
+          </Text>
+          {e?.failedTask === ft && <Text fontSize="13px">{redactText(e.summary)}</Text>}
+        </Box>
+      )}
+      {errors.map((a) => (
+        <Box key={a.taskId} mb="2">
+          {fanOut && (
+            <Text fontFamily="mono" fontSize="12px" mb="1">
+              {a.taskId}
+            </Text>
+          )}
+          <Code as="pre" display="block" p="3" overflow="auto" whiteSpace="pre-wrap" color="fg.error" fontSize="12px">
+            {redactText(a.error)}
+          </Code>
+        </Box>
+      ))}
+    </>
+  );
+}
+
+// TaskUsage is the task's token use and cost, in total and per attempt.
+function TaskUsage({ attempts, fanOut }: { attempts: TaskRun[]; fanOut: boolean }) {
+  const usage = sumUsage(attempts.map((a) => a.usage));
+  const models = [...new Set(attempts.map((a) => [a.provider, a.model].filter(Boolean).join(" ")).filter(Boolean))];
+  const columns: DataColumn<TaskRun>[] = [
+    { id: "attempt", header: "Attempt", cell: ({ row: { original: a } }) => (fanOut ? `${a.taskId} ` : "") + `#${a.attempt}` },
+    { id: "model", header: "Model", cell: ({ row: { original: a } }) => [a.provider, a.model].filter(Boolean).join(" ") || none },
+    { id: "tokens", header: "Tokens", cell: ({ row }) => formatTokens(row.original.usage) ?? none },
+    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none },
+  ];
+  return (
+    <>
+      <Facts
+        items={[
+          ["Cost", formatCost(usage) ?? "none recorded"],
+          ["Tokens", formatTokens(usage) ?? none],
+          ["Model", models.join(", ") || none],
+        ]}
+      />
+      <Box mt="3">
+        <DataTable columns={columns} data={attempts} caption="Usage by attempt" empty="No attempt has started yet." getRowId={(a) => `${a.taskId}#${a.attempt}`} />
+      </Box>
+    </>
+  );
+}
+
+type AttemptValuesProps = {
+  attempts: readonly TaskRun[];
+  fanOut: boolean;
+  valueOf: (a: TaskRun) => TaskRun["inputs"];
+  empty: (a: TaskRun) => string;
+  none?: string;
+};
+
+// AttemptValues shows a JSON object recorded for each attempt (its inputs or
+// outputs) with secret-looking keys redacted. The API stores and returns
+// inputs redacted already; JsonView redacts again on the way to the page.
+function AttemptValues({ attempts, fanOut, valueOf, empty, none: nothing = "No attempt has started yet." }: AttemptValuesProps) {
+  if (attempts.length === 0) {
+    return <Text color="fg.muted">{nothing}</Text>;
+  }
+  return (
+    <>
+      {attempts.map((a) => {
+        const v = valueOf(a);
+        const name = `${fanOut ? a.taskId : "Attempt"} #${a.attempt}`;
+        return (
+          <Box key={`${a.taskId}#${a.attempt}`} role="group" aria-label={name} _notFirst={{ mt: "3" }}>
+            <Heading as="h3" fontSize="13px" fontFamily="mono" mb="1">
+              {name}
+            </Heading>
+            {v && Object.keys(v).length > 0 ? <JsonView value={v} /> : <Text color="fg.muted">{empty(a)}</Text>}
+          </Box>
+        );
+      })}
+    </>
   );
 }

@@ -8,27 +8,44 @@ import { Scope } from "../../gen/ajs/v1/token_pb";
 import { approval, backend, renderApp, run, taskRun, usage, version, type Backend } from "../../test/backend";
 
 const runID = "11111111-2222-3333-4444-555555555555";
-const path = `/runs/${runID}/details`;
+const path = `/runs/${runID}?tab=details`;
+const eventsPath = `/runs/${runID}?tab=events`;
+
+// details waits for the run's pane and returns the open tab's panel, once
+// the run has loaded (its h1 shows the state), so later queries never race
+// the GetRun answer.
+async function details() {
+  const pane = await screen.findByRole("region", { name: "Run details" });
+  await within(pane).findByText(/./, { selector: "h1 .badge" });
+  return within(pane).findByRole("tabpanel");
+}
 
 describe("details view", () => {
-  it("keeps the spaces and wraps long values in the summary facts", async () => {
+  it("keeps the spaces and wraps long values in the IDs", async () => {
     const retryOf = "1a2b3c4d-2222-3333-4444-555555555555";
     renderApp(backend({ runs: [run({ retryOfRunId: retryOf, retryFromTaskId: "fetch" })] }), path);
-    const value = (await screen.findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
+    const panel = await details();
+    const value = within(panel).getByText("Retry of", { selector: "dt" }).nextSibling as HTMLElement;
     expect(value.textContent).toBe("1a2b3c4d from task fetch");
     expect(value.style.overflowWrap || getComputedStyle(value).overflowWrap).toBe("anywhere");
     expect(getComputedStyle(value).display).toBe("block");
   });
 
-  it("shows redacted inputs, the trigger and no cost", async () => {
+  it("shows redacted inputs, the IDs and no cost", async () => {
     renderApp(backend(), path);
-    expect(await screen.findByText(/"api_key": "••••"/)).toBeInTheDocument();
+    const panel = await details();
+    expect(within(panel).getByText(/"api_key": "••••"/)).toBeInTheDocument();
     expect(screen.queryByText(/should-not-show/)).not.toBeInTheDocument();
-    expect(screen.getByText("Trigger", { selector: "dt" }).nextSibling).toHaveTextContent("manual");
-    expect(screen.getByText("Total cost").nextSibling).toHaveTextContent("none recorded");
-    expect(screen.getByText("No task recorded token use or cost.")).toBeInTheDocument();
+    expect(within(panel).getByText("Workflow", { selector: "dt" }).nextSibling).toHaveTextContent(`run-${runID}`);
+    expect(within(panel).getByText("Total cost").nextSibling).toHaveTextContent("none recorded");
+    expect(within(panel).getByText("No task recorded token use or cost.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Approvals" })).not.toBeInTheDocument();
+  });
+
+  it("says when the run has no approvals or event waits", async () => {
+    renderApp(backend(), eventsPath);
+    const panel = await details();
+    expect(within(panel).getByText("This run has no approvals or event waits.")).toBeInTheDocument();
   });
 });
 
@@ -47,10 +64,11 @@ describe("cost", () => {
       ],
     });
     renderApp(b, path);
-    expect(await screen.findByText("$0.0675 (partial: some calls had no price)", { selector: "dd" })).toBeInTheDocument();
-    expect(screen.getByText("Tokens", { selector: "dt" }).nextSibling).toHaveTextContent("1,200 in / 300 out");
+    const panel = await details();
+    expect(await within(panel).findByText("$0.0675 (partial: some calls had no price)", { selector: "dd" })).toBeInTheDocument();
+    expect(within(panel).getByText("Tokens", { selector: "dt" }).nextSibling).toHaveTextContent("1,200 in / 300 out");
 
-    const costs = screen.getByRole("heading", { name: "Cost by task" }).parentElement!;
+    const costs = within(panel).getByRole("heading", { name: "Cost by task" }).parentElement!;
     const rows = within(costs).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toHaveTextContent("summarize");
@@ -88,11 +106,10 @@ describe("approvals", () => {
     ["an admin token", [Scope.ADMIN]],
   ])("approves a waiting step with %s, then shows the outcome from GetRun", async (_name, scopes) => {
     const b = approvalBackend({ scopes });
-    renderApp(b, path);
+    renderApp(b, eventsPath);
     const group = await screen.findByRole("group", { name: "Approval review" });
     expect(within(group).getByText("Publish the digest?")).toBeInTheDocument();
     expect(within(group).getByText("waiting")).toBeInTheDocument();
-    expect(screen.getByText("Approvals", { selector: "dt" }).nextSibling).toHaveTextContent("1 waiting");
 
     await userEvent.type(within(group).getByLabelText("Comment"), "looks good");
     const before = b.getRun.mock.calls.length;
@@ -107,7 +124,7 @@ describe("approvals", () => {
 
   it("rejects a waiting step", async () => {
     const b = approvalBackend({ scopes: [Scope.APPROVE] });
-    renderApp(b, path);
+    renderApp(b, eventsPath);
     const group = await screen.findByRole("group", { name: "Approval review" });
     await userEvent.click(within(group).getByRole("button", { name: "Reject" }));
     expect(b.reject).toHaveBeenCalledWith(runID, "review", "");
@@ -116,7 +133,7 @@ describe("approvals", () => {
 
   it("hides Approve and Reject without the approve scope", async () => {
     const b = approvalBackend({ scopes: [Scope.READ, Scope.RUN] });
-    renderApp(b, path);
+    renderApp(b, eventsPath);
     const group = await screen.findByRole("group", { name: "Approval review" });
     expect(within(group).getByText("Deciding needs a token with the approve scope.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
@@ -124,7 +141,7 @@ describe("approvals", () => {
 
   it("shows no buttons on a decided step", async () => {
     const decided = approval("review", { status: ApprovalStatus.TIMED_OUT });
-    renderApp(approvalBackend({ scopes: [Scope.ADMIN], approvals: [decided] }), path);
+    renderApp(approvalBackend({ scopes: [Scope.ADMIN], approvals: [decided] }), eventsPath);
     const group = await screen.findByRole("group", { name: "Approval review" });
     expect(within(group).getByText("timed out")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Approve|Reject/ })).not.toBeInTheDocument();
@@ -132,7 +149,7 @@ describe("approvals", () => {
 
   it("shows the error when a decision fails", async () => {
     const b = approvalBackend({ scopes: [Scope.APPROVE], decideError: "approval is not waiting" });
-    renderApp(b, path);
+    renderApp(b, eventsPath);
     const group = await screen.findByRole("group", { name: "Approval review" });
     await userEvent.click(within(group).getByRole("button", { name: "Approve" }));
     expect(await within(group).findByRole("alert")).toHaveTextContent("approval is not waiting");

@@ -1,11 +1,11 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RunStatus, RunTrigger } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
-import { backend, failedRunBackend, renderApp, run, t0 } from "../../test/backend";
+import { approval, backend, failedRunBackend, renderApp, run, t0 } from "../../test/backend";
 import { pollRun, runRefreshMs } from "./useRun";
 
 afterEach(() => {
@@ -14,182 +14,323 @@ afterEach(() => {
 });
 
 const runID = "11111111-2222-3333-4444-555555555555";
-const tabs = ["Grid", "Graph", "Gantt", "Details"];
+const base = `/runs/${runID}`;
+// vitest runs in America/Sao_Paulo, so t0 (09:00 UTC) is 06:00 local.
+const startText = "2026-01-02 06:00:00";
 
-describe("run page shell", () => {
-  it("redirects /runs/:id to the grid tab, keeping the query", async () => {
-    renderApp(backend(), `/runs/${runID}?x=1`);
-    const nav = await screen.findByRole("navigation", { name: "Run pages" });
-    const grid = within(nav).getByRole("link", { name: "Grid" });
-    expect(grid).toHaveAttribute("aria-current", "page");
-    expect(grid).toHaveAttribute("href", `/runs/${runID}/grid?x=1`);
+const paneNav = () => screen.findByRole("group", { name: "Left pane view" });
+const runPane = () => screen.findByRole("region", { name: "Run details" });
+
+describe("run page layout", () => {
+  it("shows the two panes as landmarks, at /runs/:id with no redirect", async () => {
+    renderApp(backend(), base);
+    expect(await screen.findByRole("region", { name: "Run tasks" })).toBeInTheDocument();
+    const right = await runPane();
+    expect(await within(right).findByRole("heading", { level: 1, name: new RegExp(startText) })).toBeInTheDocument();
+    expect(within(right).getByText("running", { selector: "h1 .badge" })).toBeInTheDocument();
   });
 
-  it("lists the four tabs in order and marks the active one", async () => {
-    renderApp(backend(), `/runs/${runID}/gantt`);
-    const nav = await screen.findByRole("navigation", { name: "Run pages" });
-    const links = within(nav).getAllByRole("link");
-    expect(links.map((l) => l.textContent)).toEqual(tabs);
-    expect(links.filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent)).toEqual(["Gantt"]);
+  it("shows the graph by default and switches panes through ?pane, keeping other parameters", async () => {
+    renderApp(backend(), `${base}?x=1`);
+    const nav = await paneNav();
+    const link = (name: string) => within(nav).getByRole("link", { name });
+    expect(link("Graph")).toHaveAttribute("aria-current", "page");
+    expect(link("Grid")).toHaveAttribute("href", `${base}?x=1&pane=grid`);
+    expect(await screen.findByRole("list", { name: "Tasks" })).toBeInTheDocument();
+
+    await userEvent.click(link("Grid"));
+    expect(await screen.findByRole("table", { name: "Task grid" })).toBeInTheDocument();
+    expect(link("Grid")).toHaveAttribute("aria-current", "page");
+    await userEvent.click(link("Gantt"));
+    expect(await screen.findByRole("table", { name: "Timeline of attempts" })).toBeInTheDocument();
+    await userEvent.click(link("Graph"));
+    expect(await screen.findByRole("list", { name: "Tasks" })).toBeInTheDocument();
+    expect(link("Grid")).toHaveAttribute("href", `${base}?x=1&pane=grid`);
   });
 
-  it("redirects /runs/:id/tasks/:taskId to the grid with the task panel open", async () => {
-    renderApp(backend(), `/runs/${runID}/tasks/fetch`);
-    const panel = await screen.findByRole("dialog");
-    expect(await within(panel).findByRole("heading", { name: /Task\s+fetch/ })).toBeInTheDocument();
+  it("shows each task's status in the graph's list", async () => {
+    renderApp(backend(), base);
+    const tasks = await screen.findByRole("list", { name: "Tasks" });
+    const line = (name: string) => within(tasks).getByRole("link", { name }).closest("li");
+    await waitFor(() => expect(line("fetch")).toHaveTextContent("succeeded"));
+    expect(line("summarize")).toHaveTextContent("running");
+    expect(line("publish")).toHaveTextContent("not started");
+    expect(within(tasks).getByRole("link", { name: "fetch" })).toHaveAttribute("href", `${base}/tasks/fetch`);
   });
 
-  it("keeps ?task and &attempt in the tab links and closes the panel with its button", async () => {
-    renderApp(backend(), `/runs/${runID}/grid?task=fetch&attempt=2`);
-    const panel = await screen.findByRole("dialog");
-    const nav = screen.getByRole("navigation", { name: "Run pages", hidden: true });
-    expect(within(nav).getByRole("link", { name: "Graph", hidden: true })).toHaveAttribute(
+  it("opens the task when a graph node is clicked, keeping the pane", async () => {
+    const { container } = renderApp(backend(), `${base}?pane=graph`);
+    await screen.findByRole("list", { name: "Tasks" });
+    const node = await waitFor(() => {
+      const n = container.querySelector<HTMLElement>('.react-flow__node[data-id="fetch"]');
+      expect(n).not.toBeNull();
+      return n!;
+    });
+    fireEvent.click(node);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    expect(await within(pane).findByRole("heading", { level: 1, name: /^fetch/ })).toBeInTheDocument();
+    expect(within(pane).getByRole("link", { name: "Close task" })).toHaveAttribute("href", `${base}?pane=graph`);
+  });
+
+  it("lists the tasks in the grid with attempt squares that open the attempt", async () => {
+    renderApp(backend(), `${base}?pane=grid`);
+    const grid = await screen.findByRole("table", { name: "Task grid" });
+    const rows = await waitFor(() => {
+      const r = within(grid).getAllByRole("row").slice(1);
+      expect(r).toHaveLength(3);
+      return r;
+    });
+    // DAG order: fetch, summarize, publish.
+    expect(rows.map((r) => within(r).getAllByRole("link")[0].textContent)).toEqual(["fetch", "summarize", "publish"]);
+    expect(within(rows[0]).getByRole("link", { name: "fetch attempt 1: failed" })).toHaveAttribute(
       "href",
-      `/runs/${runID}/graph?task=fetch&attempt=2`,
+      `${base}/tasks/fetch?pane=grid&attempt=1`,
     );
-    await userEvent.click(within(panel).getByRole("button", { name: "Close task panel" }));
-    // The URL no longer names a task (the drawer's exit animation does not finish in jsdom).
-    await waitFor(() =>
-      expect(within(nav).getByRole("link", { name: "Graph", hidden: true })).toHaveAttribute("href", `/runs/${runID}/graph`),
+    expect(within(rows[0]).getByText("succeeded", { selector: ".badge" })).toBeInTheDocument();
+    expect(within(rows[2]).getByText("not started", { selector: ".badge" })).toBeInTheDocument();
+  });
+
+  it("draws every attempt and the retry wait in the Gantt, with bars that open the attempt", async () => {
+    renderApp(backend(), `${base}?pane=gantt`);
+    const gantt = await screen.findByRole("table", { name: "Timeline of attempts" });
+    expect(within(gantt).getByLabelText(/^fetch attempt 1: failed/)).toBeInTheDocument();
+    expect(within(gantt).getByLabelText(/^fetch attempt 2: succeeded/)).toBeInTheDocument();
+    expect(within(gantt).getByLabelText(/^summarize attempt 1: running/)).toBeInTheDocument();
+    expect(within(gantt).getByLabelText("waiting to retry · 5.0s")).toBeInTheDocument();
+    expect(within(gantt).getByLabelText("Now")).toBeInTheDocument();
+    expect(within(gantt).getByLabelText(/^fetch attempt 2: succeeded/).closest("a")).toHaveAttribute(
+      "href",
+      `${base}/tasks/fetch?pane=gantt&attempt=2`,
     );
   });
 
-  it("opens no panel without ?task", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    await screen.findByRole("navigation", { name: "Run pages" });
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  it("shows no now line once the run has finished", async () => {
+    renderApp(backend({ runs: [run({ status: RunStatus.SUCCEEDED, finishedAt: timestampFromMs(t0 + 30_000) })] }), `${base}?pane=gantt`);
+    const gantt = await screen.findByRole("table", { name: "Timeline of attempts" });
+    expect(within(gantt).queryByLabelText("Now")).not.toBeInTheDocument();
   });
 
-  it("shows the crumbs with a link to the job", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    expect(await screen.findByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
-    const crumbs = screen.getByRole("navigation", { name: "breadcrumb" });
+  it("shows the crumbs: the job, then the run's local start time", async () => {
+    renderApp(backend(), base);
+    const crumbs = await screen.findByRole("navigation", { name: "breadcrumb" });
+    expect(await within(crumbs).findByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
     expect(within(crumbs).getByText("Job")).toBeInTheDocument();
     expect(within(crumbs).getByText("Run")).toBeInTheDocument();
-    expect(within(crumbs).getByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
+    expect(within(crumbs).getByRole("link", { name: startText })).toHaveAttribute("href", base);
+    expect(within(crumbs).queryByText("Task")).not.toBeInTheDocument();
+  });
+
+  it("adds the task crumb when a task is open", async () => {
+    renderApp(backend(), `${base}/tasks/fetch`);
+    const crumbs = await screen.findByRole("navigation", { name: "breadcrumb" });
+    expect(await within(crumbs).findByText("Task")).toBeInTheDocument();
+    expect(within(crumbs).getByText("fetch")).toBeInTheDocument();
   });
 
   it("shows page not found for an unknown view", async () => {
-    renderApp(backend(), `/runs/${runID}/nope`);
+    renderApp(backend(), `${base}/nope`);
     expect(await screen.findByText("Page not found.")).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Run pages" })).not.toBeInTheDocument();
+  });
+});
+
+describe("old links", () => {
+  it.each(["grid", "graph", "gantt"])("opens /runs/:id/%s with that left pane", async (view) => {
+    renderApp(backend(), `${base}/${view}?x=1`);
+    const nav = await paneNav();
+    const current = within(nav).getAllByRole("link").filter((l) => l.getAttribute("aria-current") === "page");
+    expect(current.map((l) => l.textContent?.toLowerCase())).toEqual([view]);
+    expect(within(nav).getByRole("link", { name: "Graph" }).getAttribute("href")).toContain("x=1");
   });
 
-  it("opens a tab as its own page", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    const nav = await screen.findByRole("navigation", { name: "Run pages" });
-    await userEvent.click(within(nav).getByRole("link", { name: "Details" }));
-    expect(await screen.findByRole("heading", { name: "Summary" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Details" })).toHaveAttribute("aria-current", "page");
+  it("opens /runs/:id/details on the Details tab", async () => {
+    renderApp(backend(), `${base}/details`);
+    expect(await screen.findByRole("tab", { name: "Details", selected: true })).toBeInTheDocument();
+  });
+
+  it("opens /runs/:id/tasks/:task as the task view, keeping other parameters", async () => {
+    renderApp(backend(), `${base}/tasks/fetch?x=1&pane=gantt`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    expect(await within(pane).findByRole("heading", { level: 1, name: /^fetch/ })).toBeInTheDocument();
+    expect(within(pane).getByRole("link", { name: "Close task" })).toHaveAttribute("href", `${base}?x=1&pane=gantt`);
+    expect(await screen.findByRole("table", { name: "Timeline of attempts" })).toBeInTheDocument();
+  });
+
+  it("turns the earlier ?task and &attempt into the task route, keeping the rest", async () => {
+    renderApp(backend(), `${base}/grid?task=fetch&attempt=2&x=1`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    expect(await within(pane).findByRole("heading", { level: 1, name: /^fetch/ })).toBeInTheDocument();
+    const nav = await paneNav();
+    expect(within(nav).getByRole("link", { name: "Grid" })).toHaveAttribute("aria-current", "page");
+    expect(within(pane).getByRole("link", { name: "Close task" }).getAttribute("href")).toBe(`${base}?pane=grid&x=1`);
+  });
+});
+
+describe("one request per refresh", () => {
+  it("reads the run once when the page opens on a task", async () => {
+    const b = backend();
+    renderApp(b, `${base}/tasks/fetch`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    await within(pane).findByRole("heading", { level: 1, name: /^fetch/ });
+    await screen.findByRole("list", { name: "Tasks" });
+    expect(b.getRun).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not read the run again when a task opens", async () => {
+    const b = backend();
+    renderApp(b, base);
+    const tasks = await screen.findByRole("list", { name: "Tasks" });
+    await within(await runPane()).findByRole("heading", { level: 1 });
+    const before = b.getRun.mock.calls.length;
+    await userEvent.click(within(tasks).getByRole("link", { name: "summarize" }));
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    await within(pane).findByRole("heading", { level: 1, name: /^summarize/ });
+    await userEvent.click(within(pane).getByRole("link", { name: "Close task" }));
+    await runPane();
+    expect(b.getRun.mock.calls.length).toBe(before);
   });
 });
 
 describe("run header", () => {
-  it("shows the status, the job and version, the trigger and the times", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    expect(await screen.findByText("running", { selector: "h1 .badge" })).toBeInTheDocument();
-    const header = screen.getByRole("region", { name: "Run summary" });
-    expect(within(header).getByRole("link", { name: "digest v2" })).toHaveAttribute("href", "/jobs/digest?version=2");
-    expect(within(header).getByText("manual")).toBeInTheDocument();
-    expect(within(header).getByText("11111111")).toBeInTheDocument();
-    const created = within(header).getByText("Created").nextElementSibling as HTMLElement;
-    expect(created.tagName).toBe("TIME");
-    expect(created).toHaveAttribute("title", "2026-01-02 09:00 UTC");
-    expect(within(header).getByText("Finished").parentElement).toHaveTextContent("Finished —");
+  it("shows the start time with UTC on hover, the state and the facts", async () => {
+    renderApp(backend(), base);
+    const pane = await runPane();
+    const time = await within(pane).findByText(startText, { selector: "h1 time" });
+    expect(time).toHaveAttribute("title", "2026-01-02 09:00 UTC");
+    const fact = (name: string) => within(pane).getByText(name, { selector: "dt" }).nextSibling as HTMLElement;
+    expect(fact("Trigger")).toHaveTextContent("manual");
+    expect(fact("Started")).toHaveTextContent(startText);
+    expect(fact("Finished")).toHaveTextContent("—");
+    expect(within(fact("Version")).getByRole("link", { name: "v2" })).toHaveAttribute("href", "/jobs/digest?version=2");
+    expect(within(pane).queryByText("Late by", { selector: "dt" })).not.toBeInTheDocument();
+    expect(within(pane).queryByText("Retry of", { selector: "dt" })).not.toBeInTheDocument();
+    expect(within(pane).getByText(/Live: refreshing every 5s/)).toBeInTheDocument();
   });
 
-  it("copies the run ID", async () => {
-    const writeText = vi.fn().mockResolvedValue(undefined);
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    renderApp(backend(), `/runs/${runID}/grid`);
-    await userEvent.click(await screen.findByRole("button", { name: "Copy run ID" }));
-    expect(writeText).toHaveBeenCalledWith(runID);
-    vi.unstubAllGlobals();
-  });
-
-  it("shows Late by on a late run and nothing on an on-time run", async () => {
+  it("shows Late by on a late run", async () => {
     vi.spyOn(Date, "now").mockReturnValue(t0 + 125 * 60_000);
-    renderApp(backend({ runs: [run({ lateAt: timestampFromMs(t0) })] }), `/runs/${runID}/grid`);
-    expect(await screen.findByText("Late by 2 h 5 min")).toBeInTheDocument();
-  });
-
-  it("shows no late badge when the run is on time", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    await screen.findByText("running", { selector: "h1 .badge" });
-    expect(screen.queryByText(/Late by/)).not.toBeInTheDocument();
+    renderApp(backend({ runs: [run({ lateAt: timestampFromMs(t0) })] }), base);
+    const pane = await runPane();
+    expect((await within(pane).findByText("Late by", { selector: "dt" })).nextSibling).toHaveTextContent("2 h 5 min");
   });
 
   it("links to the run this one retries", async () => {
     const retryOf = "1a2b3c4d-2222-3333-4444-555555555555";
-    renderApp(backend({ runs: [run({ retryOfRunId: retryOf })] }), `/runs/${runID}/grid`);
-    const link = await screen.findByRole("link", { name: "1a2b3c4d" });
-    expect(link).toHaveAttribute("href", `/runs/${retryOf}`);
-    expect(link.parentElement).toHaveTextContent("Retry of 1a2b3c4d");
+    renderApp(backend({ runs: [run({ retryOfRunId: retryOf, retryFromTaskId: "fetch" })] }), base);
+    const pane = await runPane();
+    const value = (await within(pane).findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
+    expect(within(value).getByRole("link", { name: "1a2b3c4d" })).toHaveAttribute("href", `/runs/${retryOf}`);
+    expect(value).toHaveTextContent("1a2b3c4d from fetch");
+  });
+
+  it("offers Cancel run on a running run, and no Retry run", async () => {
+    renderApp(backend(), base);
+    const pane = await runPane();
+    expect(await within(pane).findByRole("button", { name: "Cancel run" })).toBeEnabled();
+    expect(within(pane).queryByRole("button", { name: "Retry run" })).not.toBeInTheDocument();
+  });
+
+  it("offers neither on a succeeded run", async () => {
+    renderApp(backend({ runs: [run({ status: RunStatus.SUCCEEDED })] }), base);
+    const pane = await runPane();
+    await within(pane).findByText("succeeded", { selector: "h1 .badge" });
+    expect(within(pane).queryByRole("button", { name: /Cancel run|Retry run/ })).not.toBeInTheDocument();
   });
 
   it("cancels a running run after confirmation, then reloads", async () => {
     const b = backend();
     vi.spyOn(window, "confirm").mockReturnValue(true);
-    renderApp(b, `/runs/${runID}/grid`);
-    expect(screen.queryByText(/Needs a token/)).not.toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    renderApp(b, base);
+    await userEvent.click(await within(await runPane()).findByRole("button", { name: "Cancel run" }));
     await waitFor(() => expect(b.cancelRun).toHaveBeenCalledWith(runID));
     expect(await screen.findByText("cancelling", { selector: "h1 .badge" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   });
 
   it("does not cancel when the confirmation is declined", async () => {
     const b = backend();
     vi.spyOn(window, "confirm").mockReturnValue(false);
-    renderApp(b, `/runs/${runID}/grid`);
-    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+    renderApp(b, base);
+    await userEvent.click(await within(await runPane()).findByRole("button", { name: "Cancel run" }));
     expect(b.cancelRun).not.toHaveBeenCalled();
-  });
-
-  it("disables Retry run on a running run and Cancel on a finished one", async () => {
-    renderApp(backend(), `/runs/${runID}/grid`);
-    expect(await screen.findByRole("button", { name: "Retry run" })).toBeDisabled();
-  });
-
-  it("disables Cancel on a finished run", async () => {
-    renderApp(backend({ runs: [run({ status: RunStatus.SUCCEEDED })] }), `/runs/${runID}/grid`);
-    expect(await screen.findByRole("button", { name: "Cancel" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Retry run" })).toBeDisabled();
   });
 
   it("retries a failed run with a manual trigger and opens the new run", async () => {
     const b = failedRunBackend();
-    renderApp(b, `/runs/${runID}/grid`);
-    await userEvent.click(await screen.findByRole("button", { name: "Retry run" }));
+    renderApp(b, base);
+    const pane = await runPane();
+    expect(within(pane).queryByRole("button", { name: "Cancel run" })).not.toBeInTheDocument();
+    await userEvent.click(await within(pane).findByRole("button", { name: "Retry run" }));
     await waitFor(() => expect(b.retryRun).toHaveBeenCalledTimes(1));
     expect(b.retryRun.mock.calls[0][0]).toMatchObject({ runId: runID, trigger: RunTrigger.MANUAL });
-    expect(await screen.findByText("99999999")).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "11111111" })).toHaveAttribute("href", `/runs/${runID}`);
+    const crumbs = screen.getByRole("navigation", { name: "breadcrumb" });
+    await waitFor(() => expect(within(crumbs).getByRole("link", { name: startText })).toHaveAttribute("href", "/runs/99999999-2222-3333-4444-555555555555"));
   });
 
-  it("shows the failure explanation of a failed run with one Retry run button", async () => {
-    renderApp(failedRunBackend(), `/runs/${runID}/grid`);
-    const view = await screen.findByRole("region", { name: "Failure explanation" });
-    expect(await within(view).findByRole("button", { name: "Retry from failed task" })).toBeInTheDocument();
+  it("leads a failed run with the Why it failed card and its Retry from buttons", async () => {
+    renderApp(failedRunBackend(), base);
+    const pane = await runPane();
+    const card = await within(pane).findByRole("region", { name: "Failure explanation" });
+    expect(within(card).getByRole("heading", { name: /Why it failed/ })).toBeInTheDocument();
+    expect(await within(card).findByRole("button", { name: "Retry from summarize" })).toBeInTheDocument();
+    expect(within(card).getAllByText("rate limit", { selector: ".badge" }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole("button", { name: "Retry run" })).toHaveLength(1);
   });
 
   it.each([
-    ["a running run", backend({ scopes: [Scope.READ] })],
-    ["a failed run", failedRunBackend({ scopes: [Scope.READ] })],
-  ])("disables Cancel and Retry run with a read-only token on %s", async (_name, b) => {
-    renderApp(b, `/runs/${runID}/grid`);
-    const cancel = await screen.findByRole("button", { name: "Cancel" });
-    const retry = screen.getByRole("button", { name: "Retry run" });
-    expect(cancel).toBeDisabled();
-    expect(retry).toBeDisabled();
-    expect(cancel).toHaveAttribute("title", "Needs a token with the run scope");
-    expect(retry).toHaveAttribute("title", "Needs a token with the run scope");
-    expect(screen.getByText("Needs a token with the run scope")).toBeInTheDocument();
-    await userEvent.click(cancel);
-    await userEvent.click(retry);
+    ["a running run", backend({ scopes: [Scope.READ] }), "Cancel run"],
+    ["a failed run", failedRunBackend({ scopes: [Scope.READ] }), "Retry run"],
+  ])("disables the action with its reason for a read-only token on %s", async (_name, b, name) => {
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderApp(b, base);
+    const pane = await runPane();
+    const button = await within(pane).findByRole("button", { name });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("title", "Needs a token with the run scope");
+    expect(within(pane).getByText("Needs a token with the run scope")).toBeInTheDocument();
+    await userEvent.click(button);
     expect(b.cancelRun).not.toHaveBeenCalled();
     expect(b.retryRun).not.toHaveBeenCalled();
+  });
+});
+
+describe("run tabs", () => {
+  it("lists the task runs, and a row click opens the task", async () => {
+    renderApp(backend(), base);
+    const pane = await runPane();
+    expect(within(pane).getByRole("tab", { name: "Task runs", selected: true })).toBeInTheDocument();
+    const table = await within(pane).findByRole("table", { name: "Task runs" });
+    const rows = await waitFor(() => {
+      const r = within(table).getAllByRole("row").slice(1);
+      expect(r).toHaveLength(2);
+      return r;
+    });
+    expect(rows[0]).toHaveTextContent("fetch");
+    expect(within(rows[0]).getByText("succeeded", { selector: ".badge" })).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent("2");
+    expect(within(rows[1]).getByText("running", { selector: ".badge" })).toBeInTheDocument();
+    await userEvent.click(within(rows[1]).getAllByRole("cell")[1]);
+    const task = await screen.findByRole("region", { name: "Task details" });
+    expect(await within(task).findByRole("heading", { level: 1, name: /^summarize/ })).toBeInTheDocument();
+  });
+
+  it("shows approvals and event waits under Events", async () => {
+    renderApp(backend({ approvals: [approval("summarize")], scopes: [Scope.APPROVE] }), base);
+    const pane = await runPane();
+    await userEvent.click(within(pane).getByRole("tab", { name: "Events" }));
+    const group = await within(pane).findByRole("group", { name: "Approval summarize" });
+    expect(within(group).getByRole("button", { name: "Approve" })).toBeInTheDocument();
+  });
+
+  it("shows inputs, cost and IDs under Details", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    renderApp(backend(), `${base}?tab=details`);
+    const pane = await runPane();
+    const panel = await within(pane).findByRole("tabpanel");
+    expect(await within(panel).findByText(/"api_key": "••••"/)).toBeInTheDocument();
+    expect(within(panel).getByText("Run ID", { selector: "dt" }).nextSibling).toHaveTextContent(runID);
+    await userEvent.click(within(panel).getByRole("button", { name: "Copy run ID" }));
+    expect(writeText).toHaveBeenCalledWith(runID);
+    vi.unstubAllGlobals();
   });
 });
 
@@ -207,7 +348,7 @@ describe("polling", () => {
   it("refreshes while the run is in progress and stops when it finishes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const b = backend();
-    renderApp(b, `/runs/${runID}/grid`);
+    renderApp(b, base);
     await screen.findByText("running", { selector: "h1 .badge" });
     const first = b.getRun.mock.calls.length;
 

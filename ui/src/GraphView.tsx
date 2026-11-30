@@ -20,11 +20,13 @@ type Props = {
   statuses?: Record<string, TaskRunStatus>;
   // Link to a task's detail page.
   linkFor?: (taskId: string) => string;
+  // Called with the task ID when a node is clicked.
+  onSelect?: (taskId: string) => void;
 };
 
 // GraphView draws a job's task graph and, below it, the same tasks as a list
 // (readable on a phone and by screen readers).
-export function GraphView({ graph, statusOf, statuses, linkFor }: Props) {
+export function GraphView({ graph, statusOf, statuses, linkFor, onSelect }: Props) {
   const { resolved } = useColorMode();
   const { nodes, edges } = useMemo(() => {
     const nodes = graphNodes(graph, statusOf, statuses);
@@ -53,6 +55,7 @@ export function GraphView({ graph, statusOf, statuses, linkFor }: Props) {
           nodesDraggable={false}
           nodesConnectable={false}
           proOptions={{ hideAttribution: true }}
+          onNodeClick={onSelect ? (_e, node) => onSelect(node.id) : undefined}
         >
           <Background />
           <Controls showInteractive={false} />

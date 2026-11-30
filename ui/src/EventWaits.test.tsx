@@ -1,6 +1,7 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { EventWaits } from "./EventWaits";
@@ -56,9 +57,10 @@ describe("event waits on the run page", () => {
   it("labels an approval task and an event task each by what it waits for", async () => {
     const b = waiting();
     b.approvals = [approval("review")];
-    renderApp(b, `/runs/${runID}/details`);
+    renderApp(b, `/runs/${runID}?tab=events`);
     expect(await screen.findByRole("group", { name: "Event close" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Events" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Approval review" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Events", selected: true })).toBeInTheDocument();
   });
 
   it("labels the graph tasks by what they wait for", async () => {
@@ -72,8 +74,8 @@ describe("event waits on the run page", () => {
 
   it("labels the task page of an event task", async () => {
     renderApp(waiting(), `/runs/${runID}/tasks/close`);
-    expect(await screen.findByRole("heading", { name: /Task close waiting for event/ })).toBeInTheDocument();
-    expect(await screen.findByRole("group", { name: "Event close" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: /^close.*waiting for event/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send event" })).toBeInTheDocument();
   });
 
   it("keeps the body out of the Events section and shows it redacted in the outputs", async () => {
@@ -86,12 +88,13 @@ describe("event waits on the run page", () => {
       taskRuns: [done],
       eventWaits: [eventWait("close", { status: EventWaitStatus.RECEIVED, receivedAt: timestampFromMs(t0 + 40_000), eventId: "evt-1" })],
     });
-    renderApp(b, `/runs/${runID}/details`);
+    renderApp(b, `/runs/${runID}?tab=events`);
     const group = await screen.findByRole("group", { name: "Event close" });
     expect(within(group).queryByText(/visible-body-text|s3cret-value|2026-11/)).not.toBeInTheDocument();
     expect(within(group).getByText(/^received /)).toBeInTheDocument();
 
     renderApp(b, `/runs/${runID}/tasks/close`);
+    await userEvent.click(await screen.findByRole("tab", { name: "Inputs and outputs" }));
     expect(await screen.findAllByText(/visible-body-text/)).not.toHaveLength(0);
     expect(screen.queryByText(/s3cret-value/)).not.toBeInTheDocument();
   });
