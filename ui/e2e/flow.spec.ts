@@ -102,6 +102,7 @@ test("phone: navigate with the menu; no page scrolls sideways", async ({ page, r
   await signIn(page);
   await viaMenu("Runs");
   await expect(page.getByRole("heading", { name: "Runs", level: 1 })).toBeVisible();
+  await expectNoSidewaysScroll(page);
   await viaMenu("Jobs");
   await expect(page.getByRole("heading", { name: "Jobs", level: 1 })).toBeVisible();
   await expect(page.getByRole("table").first()).toBeVisible();

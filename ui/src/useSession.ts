@@ -11,6 +11,8 @@ export type Session = {
 export type SessionState = {
   clients: Clients;
   session: Session | null;
+  // epoch counts sign-ins, so two sessions in one namespace differ.
+  epoch: number;
   signIn: (token: string) => Promise<string | null>;
   signOut: () => void;
 };

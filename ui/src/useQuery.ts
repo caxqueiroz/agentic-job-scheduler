@@ -1,7 +1,8 @@
 import { useQuery as useTanstackQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "./api";
+import { SessionContext } from "./useSession";
 
 export type Query<T> = {
   data: T | undefined;
@@ -32,6 +33,10 @@ export function useVisible(): boolean {
 // TanStack Query: the key is the cache key, and the cache is not kept after
 // the page unmounts, so a page always opens on a loading state.
 export function useQuery<T>(key: string, fetcher: () => Promise<T>, opts: QueryOptions<T> = {}): Query<T> {
+  // The key is scoped by the session (namespace and sign-in count), so an
+  // answer fetched for one session is never reused by another.
+  const sess = useContext(SessionContext);
+  const scope = sess ? `${sess.session?.namespace ?? ""}#${sess.epoch}` : "";
   const fetcherRef = useRef(fetcher);
   const pollRef = useRef(opts.pollMs);
   useEffect(() => {
@@ -40,7 +45,7 @@ export function useQuery<T>(key: string, fetcher: () => Promise<T>, opts: QueryO
   });
 
   const q = useTanstackQuery<T, Error>({
-    queryKey: [key],
+    queryKey: [scope, key],
     queryFn: () => fetcherRef.current(),
     retry: false,
     gcTime: 0,

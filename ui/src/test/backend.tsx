@@ -401,13 +401,15 @@ export function transportFor(b: Backend) {
           async listRuns(req, ctx) {
             authed(ctx.requestHeader);
             b.listRuns(req);
-            await b.holdListRuns?.(req);
+            // Answer from the data as of the request, then wait, so a held
+            // answer is the one its caller's namespace would have got.
             const runs = b.runs.filter(
               (r) =>
                 (!req.jobName || r.jobName === req.jobName) &&
                 (req.statuses.length === 0 || req.statuses.includes(r.status)) &&
                 (req.triggers.length === 0 || req.triggers.includes(r.trigger)),
             );
+            await b.holdListRuns?.(req);
             return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
           },
           getRun(req, ctx) {

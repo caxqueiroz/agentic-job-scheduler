@@ -63,6 +63,37 @@ describe("sign-in", () => {
   });
 });
 
+describe("sign-out", () => {
+  it("does not show a held answer for one namespace to the next one signed in", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const b = backend({
+      namespace: "alpha",
+      jobs: [job("digest")],
+      runs: [run({ id: "aaaaaaaa-0000-0000-0000-000000000001", status: RunStatus.FAILED })],
+      holdListRuns: () => (calls++ === 0 ? held : undefined),
+    });
+    renderApp(b, "/jobs");
+    const user = userEvent.setup();
+    expect(await screen.findByText("alpha")).toBeInTheDocument();
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.type(await screen.findByLabelText("API token"), validToken);
+    b.namespace = "beta";
+    b.runs = [run({ id: "bbbbbbbb-0000-0000-0000-000000000002", status: RunStatus.SUCCEEDED })];
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("beta")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "digest" })).toBeInTheDocument();
+
+    act(() => release());
+    expect(await screen.findByText("succeeded")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "aaaaaaaa" })).not.toBeInTheDocument();
+  });
+});
+
 describe("jobs page", () => {
   it("lists jobs with last run status and schedule, and searches by name", async () => {
     const b = backend({
