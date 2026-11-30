@@ -197,6 +197,12 @@ describe("calendar page", () => {
     expect(within(header).getByRole("group", { name: "Holidays entered through" })).toHaveTextContent("Thu, Dec 31, 2026");
   });
 
+  it("keeps an h1 with the calendar's name when it cannot be read", async () => {
+    renderApp(backend({ calendars: [] }), "/calendars/missing");
+    expect(await screen.findByRole("heading", { level: 1, name: "missing" })).toBeInTheDocument();
+    expect(await screen.findByText(/calendar not found/)).toBeInTheDocument();
+  });
+
   it("opens the holiday editor in the Holidays tab", async () => {
     today("2026-06-01");
     const user = userEvent.setup();

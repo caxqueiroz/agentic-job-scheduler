@@ -1,4 +1,4 @@
-import { Box, Flex, Link, Text } from "@chakra-ui/react";
+import { Box, Flex, Link } from "@chakra-ui/react";
 import { Suspense, useCallback, useMemo } from "react";
 import { Link as RouterLink, Navigate, Outlet, useLocation, useParams } from "react-router";
 
@@ -6,7 +6,7 @@ import { graphOf, parseSpec } from "../../spec";
 import { usePageChrome } from "../../shell/pageChrome";
 import { stampOf } from "../../time";
 import { PageHeader } from "../../ui/PageHeader";
-import { ErrorState, Loading } from "../../ui/States";
+import { ErrorState, Loading, NotFound } from "../../ui/States";
 import { TwoPane } from "../../ui/TwoPane";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
@@ -159,7 +159,7 @@ export function RunViewRedirect() {
   const q = new URLSearchParams();
   if (view === "details") q.set("tab", "details");
   else if (panes.some((p) => p.id === view)) q.set("pane", view);
-  else return <Text>Page not found.</Text>;
+  else return <NotFound />;
   for (const [k, v] of new URLSearchParams(search)) q.append(k, v);
   return <Navigate to={{ pathname: `/runs/${encodeURIComponent(id)}`, search: `?${q.toString()}`, hash }} replace />;
 }

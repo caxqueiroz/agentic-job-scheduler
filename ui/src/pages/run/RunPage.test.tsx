@@ -186,9 +186,9 @@ describe("run page layout", () => {
     expect(within(crumbs).getByText("fetch")).toBeInTheDocument();
   });
 
-  it("shows page not found for an unknown view", async () => {
-    renderApp(backend(), `${base}/nope`);
-    expect(await screen.findByText("Page not found.")).toBeInTheDocument();
+  it.each([`${base}/nope`, `${base}/nope/deeper`, "/nowhere"])("titles page not found at %s", async (path) => {
+    renderApp(backend(), path);
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found." })).toBeInTheDocument();
   });
 });
 

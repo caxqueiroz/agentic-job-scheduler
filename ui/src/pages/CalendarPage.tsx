@@ -14,6 +14,7 @@ import { usePageChrome } from "../shell/pageChrome";
 import { relativeTime, utcTitle } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
+import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
 import { When } from "../ui/When";
 import { useQuery } from "../useQuery";
@@ -150,7 +151,12 @@ export function CalendarPage() {
 
   return (
     <>
-      {cal.error && !c && <ErrorState message={cal.error} onRetry={cal.reload} />}
+      {cal.error && !c && (
+        <>
+          <PageHeader title={name} />
+          <ErrorState message={cal.error} onRetry={cal.reload} />
+        </>
+      )}
       {cal.loading && !c && <Loading />}
       {banner && (
         <Alert.Root status="warning" role="alert" mb="3">

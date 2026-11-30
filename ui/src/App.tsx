@@ -8,7 +8,7 @@ import { lazyPage } from "./chunkReload";
 import { AppShell } from "./shell/AppShell";
 import { SessionProvider } from "./session";
 import { PageBoundary } from "./ui/PageBoundary";
-import { Loading } from "./ui/States";
+import { Loading, NotFound } from "./ui/States";
 import { useSession } from "./useSession";
 
 // One chunk per page keeps the first load small.
@@ -70,18 +70,18 @@ function Shell() {
               <Route path="/jobs/:name/events" element={<JobEventsTab />} />
               <Route path="/jobs/:name/details" element={<JobDetailsTab />} />
             </Route>
-            <Route path="/jobs/:name/*" element={<Text>Page not found.</Text>} />
+            <Route path="/jobs/:name/*" element={<NotFound />} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />}>
               <Route index element={<RunOverview />} />
               <Route path="tasks/:taskId" element={<TaskPanel />} />
             </Route>
             <Route path="/runs/:id/:view" element={<RunViewRedirect />} />
-            <Route path="/runs/:id/*" element={<Text>Page not found.</Text>} />
+            <Route path="/runs/:id/*" element={<NotFound />} />
             <Route path="/schedules" element={<SchedulesPage />} />
             <Route path="/calendars" element={<CalendarsPage />} />
             <Route path="/calendars/:name" element={<CalendarPage />} />
-            <Route path="*" element={<Text>Page not found.</Text>} />
+            <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
       </PageBoundary>

@@ -46,7 +46,7 @@ describe("job page shell", () => {
 
   it("shows page not found for an unknown tab", async () => {
     renderApp(backend(), "/jobs/digest/nope");
-    expect(await screen.findByText("Page not found.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found." })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Job pages" })).not.toBeInTheDocument();
   });
 
