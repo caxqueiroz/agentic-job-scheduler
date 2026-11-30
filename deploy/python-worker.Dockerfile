@@ -10,6 +10,7 @@ COPY sdk/python/src ./src
 RUN pip install --no-cache-dir '.[otel]' && useradd --create-home --uid 10001 worker
 COPY sdk/python/examples ./examples
 COPY examples ./examples
+COPY deploy/fake_slack.py ./deploy/
 USER worker
 ENTRYPOINT ["ajs"]
 CMD ["worker", "examples.e2e"]

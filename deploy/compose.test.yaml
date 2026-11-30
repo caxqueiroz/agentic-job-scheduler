@@ -14,6 +14,12 @@ services:
     ports: !override
       - "127.0.0.1::8080"
   api:
+    environment:
+      # A test key (base64 of 32 bytes of 0x01), not a secret: it seals the
+      # synthetic webhook URL of the end-to-end suite.
+      AJS_SECRET_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      # Alerts go to the fake Slack, never to hooks.slack.com.
+      AJS_SLACK_URL_OVERRIDE: http://fake-slack:8098
     ports: !override
       - "127.0.0.1::8080"
       - "127.0.0.1::9090"
@@ -30,6 +36,9 @@ services:
   flaky-tool:
     ports: !override
       - "127.0.0.1::8099"
+  fake-slack:
+    ports: !override
+      - "127.0.0.1::8098"
   ui:
     ports: !override
       - "127.0.0.1::80"

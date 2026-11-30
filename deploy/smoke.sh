@@ -128,7 +128,7 @@ e2e_jobs() {
 # (deploy/e2e_examples.py). It needs go and uv on the host.
 e2e_examples() {
   # Called after ||, so set -e does not apply here: every step checks itself.
-  local token="$1" spec_dir="$2" api="$3" repo mcp tool bin pair temporal status=0
+  local token="$1" spec_dir="$2" api="$3" repo mcp tool slack bin pair temporal status=0
   repo="$(cd "$here/.." && pwd)"
   for pair in research:research approval_pipeline:approval_pipeline \
     scheduled:digest flaky:flaky_tool client_reports:client_reports \
@@ -141,11 +141,13 @@ e2e_examples() {
   mcp="$(url_for mcp 8082 /mcp)" || return 1
   wait_for flaky-tool 8099 /healthz || return 1
   tool="$(url_for flaky-tool 8099 "")" || return 1
+  wait_for fake-slack 8098 /healthz || return 1
+  slack="$(url_for fake-slack 8098 "")" || return 1
   # The Temporal CLI in the temporal container: the suite triggers the digest
   # schedule with it rather than wait for the next cron tick.
   temporal="$(printf '%q ' "${compose[@]}" exec -T -e TEMPORAL_ADDRESS=temporal:7233 temporal temporal)"
   AJS_E2E_TOKEN="$token" python3 -I "$here/e2e_examples.py" \
-    --api "$api" --mcp "$mcp" --tool "$tool" --ajs "$bin/ajs" \
+    --api "$api" --mcp "$mcp" --tool "$tool" --slack "$slack" --ajs "$bin/ajs" \
     --python "uv run --project $repo/sdk/python python" \
     --spec-dir "$spec_dir" --repo "$repo" \
     --namespace e2e-jobs --temporal "$temporal" || status=$?
