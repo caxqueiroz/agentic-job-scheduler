@@ -6,14 +6,14 @@ import { useParams } from "react-router";
 import type { TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { GraphView } from "../../GraphView";
 import { graphOf } from "../../spec";
-import { aggregateStatus, baseTaskId, isTerminal, latestAttempts, runStatus } from "../../status";
+import { aggregateStatus, baseTaskId, latestAttempts, runStatus } from "../../status";
 import { relativeTime } from "../../time";
 import { Section } from "../../ui/Section";
 import { ErrorState, Loading } from "../../ui/States";
 import { useQuery } from "../../useQuery";
 import { useSearchState } from "../../useSearchState";
 import { useClients } from "../../useSession";
-import { graphPollMs } from "./graphPoll";
+import { graphPollMs, selectedRunPollMs } from "./graphPoll";
 import { useJobVersion } from "./useJobVersion";
 
 // GraphTab draws the job's DAG from the selected version's spec, coloured by
@@ -35,7 +35,7 @@ export function GraphTab() {
     `graph-run:${selected}`,
     () => (selected ? runs.getRun({ runId: selected }) : Promise.resolve(undefined)),
     {
-      pollMs: (data) => (data?.run && !isTerminal(data.run.status) ? 5000 : 30_000),
+      pollMs: (data) => selectedRunPollMs(data?.run),
     },
   );
   const taskRuns = detail.data?.taskRuns;

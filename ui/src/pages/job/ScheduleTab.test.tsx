@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
@@ -65,6 +65,18 @@ describe("ScheduleTab", () => {
     await user.paste("é".repeat(600));
     expect(screen.getByText("1200 of 1000 bytes")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Pause schedule" })).toBeDisabled();
+    expect(b.pauseSchedule).not.toHaveBeenCalled();
+  });
+
+  it("refuses to submit a note over 1000 bytes even when the form is submitted directly", async () => {
+    const b = backend({ schedules: { digest: schedule() } });
+    show(b);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Pause" }));
+    await user.click(screen.getByLabelText("Note (optional)"));
+    await user.paste("é".repeat(600));
+    fireEvent.submit(screen.getByLabelText("Note (optional)").closest("form")!);
+    await new Promise((r) => setTimeout(r, 50));
     expect(b.pauseSchedule).not.toHaveBeenCalled();
   });
 

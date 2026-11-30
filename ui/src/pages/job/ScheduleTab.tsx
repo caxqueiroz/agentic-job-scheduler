@@ -50,6 +50,7 @@ function Controls({ schedule, onDone }: { schedule: JobSchedule; onDone: () => v
           gap="2"
           onSubmit={(e) => {
             e.preventDefault();
+            if (noteBytes > noteLimit) return;
             void act(() =>
               schedules.pauseSchedule({
                 jobName: schedule.jobName,
