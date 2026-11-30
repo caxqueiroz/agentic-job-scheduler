@@ -103,7 +103,7 @@ describe("JobsPage cards", () => {
     expect(next.getAttribute("title")).toMatch(/UTC/);
     expect(next.getAttribute("title")).toContain("America/Sao_Paulo");
     expect(within(n).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(n).getByRole("button", { name: "Trigger" })).toBeEnabled();
+    expect(within(n).getByRole("button", { name: "Trigger nightly" })).toBeEnabled();
   });
 
   it("styles the job name with the shared link style: brand blue, no underline at rest", async () => {
@@ -128,13 +128,17 @@ describe("JobsPage cards", () => {
     const link = await screen.findByRole("link", { name: long });
     expect(link).toHaveAttribute("title", long);
     expect(link).toHaveStyle({ textOverflow: "ellipsis" });
-    expect(within(card(long)).getByRole("button", { name: "Trigger" })).toBeInTheDocument();
+    expect(within(card(long)).getByRole("button", { name: `Trigger ${long}` })).toBeInTheDocument();
   });
 
   it("shows a Paused badge for a paused schedule", async () => {
     open(backend({ jobSummaries: [summary("p", { schedule: sched({ paused: true }) })] }));
     await screen.findByRole("link", { name: "p" });
-    expect(within(card("p")).getByText("Paused")).toBeInTheDocument();
+    // The badge, and the switch, which words its state as the job page does.
+    expect(within(card("p")).getAllByText("Paused")).toHaveLength(2);
+    const sw = within(card("p")).getByRole("checkbox", { name: "Paused: p" });
+    expect(sw).not.toBeChecked();
+    expect(within(sw.closest("label")!).getByText("Paused")).toBeVisible();
   });
 
   it("clicking a run bar opens the run", async () => {
@@ -149,20 +153,20 @@ describe("JobsPage cards", () => {
     open(b);
     await screen.findByRole("link", { name: "nightly" });
     const calls = b.listJobSummaries.mock.calls.length;
-    const sw = within(card("nightly")).getByRole("checkbox", { name: "Active" });
+    const sw = within(card("nightly")).getByRole("checkbox", { name: "Active: nightly" });
     expect(sw).toBeChecked();
     await userEvent.click(sw);
     await waitFor(() => expect(b.pauseSchedule).toHaveBeenCalledWith("nightly", ""));
     await waitFor(() => expect(b.listJobSummaries.mock.calls.length).toBeGreaterThan(calls));
-    await waitFor(() => expect(within(card("nightly")).getByRole("checkbox", { name: "Active" })).not.toBeChecked());
-    await userEvent.click(within(card("p")).getByRole("checkbox", { name: "Active" }));
+    await waitFor(() => expect(within(card("nightly")).getByRole("checkbox", { name: "Paused: nightly" })).not.toBeChecked());
+    await userEvent.click(within(card("p")).getByRole("checkbox", { name: "Paused: p" }));
     await waitFor(() => expect(b.resumeSchedule).toHaveBeenCalledWith("p"));
   });
 
   it("pause toggle is disabled without the run scope, and says why", async () => {
     open(backend({ jobSummaries: threeJobs(), scopes: [Scope.READ] }));
     await screen.findByRole("link", { name: "nightly" });
-    expect(within(card("nightly")).getByRole("checkbox", { name: "Active" })).toBeDisabled();
+    expect(within(card("nightly")).getByRole("checkbox", { name: "Active: nightly" })).toBeDisabled();
     expect(screen.getAllByTitle("Needs a token with the run scope").length).toBeGreaterThan(0);
   });
 
@@ -170,7 +174,7 @@ describe("JobsPage cards", () => {
     const b = backend({ jobSummaries: threeJobs(), scheduleError: new ConnectError("no permission", Code.PermissionDenied) });
     open(b);
     await screen.findByRole("link", { name: "nightly" });
-    await userEvent.click(within(card("nightly")).getByRole("checkbox", { name: "Active" }));
+    await userEvent.click(within(card("nightly")).getByRole("checkbox", { name: "Active: nightly" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't pause nightly: no permission");
   });
 
@@ -279,7 +283,7 @@ describe("JobsPage filters, sort and view", () => {
     const b = backend({ jobSummaries: threeJobs() });
     open(b);
     await screen.findByRole("link", { name: "nightly" });
-    await userEvent.click(within(card("nightly")).getByRole("button", { name: "Trigger" }));
+    await userEvent.click(within(card("nightly")).getByRole("button", { name: "Trigger nightly" }));
     expect(await screen.findByRole("dialog", { name: "Trigger job – nightly" })).toBeInTheDocument();
     expect(url()).toBe("/jobs");
     expect(b.startRun).not.toHaveBeenCalled();
@@ -288,14 +292,15 @@ describe("JobsPage filters, sort and view", () => {
   it("Trigger in the table view opens the dialog too", async () => {
     open(backend({ jobSummaries: threeJobs() }), "/jobs?view=table");
     const row = (await screen.findByRole("link", { name: "nightly" })).closest("tr")!;
-    await userEvent.click(within(row).getByRole("button", { name: "Trigger" }));
+    expect(within(row).getByRole("checkbox", { name: "Active: nightly" })).toBeChecked();
+    await userEvent.click(within(row).getByRole("button", { name: "Trigger nightly" }));
     expect(await screen.findByRole("dialog", { name: "Trigger job – nightly" })).toBeInTheDocument();
   });
 
   it("Trigger is disabled without the run scope, with the reason", async () => {
     open(backend({ jobSummaries: threeJobs(), scopes: [Scope.READ] }));
     await screen.findByRole("link", { name: "nightly" });
-    const t = within(card("nightly")).getByRole("button", { name: "Trigger" });
+    const t = within(card("nightly")).getByRole("button", { name: "Trigger nightly" });
     expect(t).toBeDisabled();
     expect(t).toHaveAttribute("title", "Needs a token with the run scope");
   });

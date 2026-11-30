@@ -9,6 +9,7 @@ export function CountBadge({ status, count }: { status: string; count: number })
   return (
     <Box
       as="span"
+      role="img"
       aria-label={`${count} ${status}`}
       display="inline-flex"
       alignItems="center"

@@ -95,7 +95,7 @@ describe("StateIcon", () => {
 describe("CountBadge", () => {
   it("shows the number with the state icon and names both", () => {
     renderApp(<CountBadge status="failed" count={9} />);
-    const badge = screen.getByLabelText("9 failed");
+    const badge = screen.getByRole("img", { name: "9 failed" });
     expect(badge).toHaveTextContent("9");
     expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     expect(getComputedStyle(badge).backgroundColor).toBe(rgb("#DC2626"));

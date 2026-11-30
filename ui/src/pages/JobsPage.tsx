@@ -1,5 +1,5 @@
 import { timestampDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { Alert, Badge, Box, Button, Flex, Grid, Icon, IconButton, Input, Link, NativeSelect, Switch, Text } from "@chakra-ui/react";
+import { Alert, Badge, Box, Button, Flex, Grid, Icon, IconButton, Input, Link, NativeSelect, Switch, Text, VisuallyHidden } from "@chakra-ui/react";
 import type { SortingState } from "@tanstack/react-table";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LuCalendarClock, LuLayoutGrid, LuList, LuPause, LuPlay, LuSearch } from "react-icons/lu";
@@ -323,11 +323,18 @@ function PauseSwitch({ j, canRun, toggle }: { j: JobSummary; canRun: boolean; to
     return null;
   }
   const active = !j.schedule.paused;
+  // Worded as on the job page (Active or Paused). Its name, "Active:
+  // nightly", also says which job, since every card and row has a switch:
+  // readers get that, sighted users the word.
+  const word = active ? "Active" : "Paused";
   return (
     <Switch.Root size="sm" checked={active} disabled={!canRun} title={canRun ? undefined : noRunScope} onCheckedChange={() => void toggle(j, !active)}>
       <Switch.HiddenInput />
       <Switch.Control />
-      <Switch.Label>Active</Switch.Label>
+      <Switch.Label>
+        <span aria-hidden="true">{word}</span>
+        <VisuallyHidden>{`${word}: ${j.name}`}</VisuallyHidden>
+      </Switch.Label>
     </Switch.Root>
   );
 }
@@ -349,7 +356,7 @@ function CardField({ label, children }: { label: string; children: ReactNode }) 
 // and is disabled, with the reason, without the run scope.
 function TriggerAction({ name, canRun, onTrigger }: { name: string; canRun: boolean; onTrigger: (name: string) => void }) {
   return (
-    <Button size="xs" variant="outline" flexShrink={0} disabled={!canRun} title={canRun ? undefined : noRunScope} onClick={() => onTrigger(name)}>
+    <Button size="xs" variant="outline" flexShrink={0} aria-label={`Trigger ${name}`} disabled={!canRun} title={canRun ? undefined : noRunScope} onClick={() => onTrigger(name)}>
       <LuPlay aria-hidden="true" /> Trigger
     </Button>
   );
