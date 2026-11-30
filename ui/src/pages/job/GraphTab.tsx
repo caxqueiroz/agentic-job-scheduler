@@ -5,7 +5,7 @@ import { useParams } from "react-router";
 
 import type { TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { GraphView } from "../../GraphView";
-import { graphOf } from "../../spec";
+import { graphOf, parseSpec } from "../../spec";
 import { aggregateStatus, baseTaskId, latestAttempts, runStatus } from "../../status";
 import { relativeTime } from "../../time";
 import { Section } from "../../ui/Section";
@@ -16,12 +16,13 @@ import { useClients } from "../../useSession";
 import { graphPollMs, selectedRunPollMs } from "./graphPoll";
 import { useJobVersion } from "./useJobVersion";
 
-// GraphTab draws the job's DAG from the selected version's spec, coloured by
-// the run picked in the run picker (the newest unless ?run= says otherwise).
+// GraphTab draws the job's DAG coloured by the run picked in the run picker
+// (the newest unless ?run= says otherwise). A run is drawn from the version it
+// ran on; with no run, the selected version is drawn.
 export function GraphTab() {
   const name = useParams().name ?? "";
-  const { runs } = useClients();
-  const { version, spec } = useJobVersion(name);
+  const { jobs, runs } = useClients();
+  const sel = useJobVersion(name);
   const [{ run: wanted }, setSearch] = useSearchState({ run: "" });
 
   const list = useQuery(`graph-runs:${name}`, () => runs.listRuns({ jobName: name, pageSize: 25 }), {
@@ -31,14 +32,34 @@ export function GraphTab() {
   const selected = wanted || choices[0]?.id || "";
   const summary = choices.find((r) => r.id === selected);
 
+  // null stands for "no run": TanStack Query treats undefined data as an error.
   const detail = useQuery(
     `graph-run:${selected}`,
-    () => (selected ? runs.getRun({ runId: selected }) : Promise.resolve(undefined)),
+    () => (selected ? runs.getRun({ runId: selected }) : Promise.resolve(null)),
     {
       pollMs: (data) => selectedRunPollMs(data?.run),
     },
   );
   const taskRuns = detail.data?.taskRuns;
+
+  // A run is drawn from the version it ran on, so tasks removed since then
+  // are drawn and its failures stay visible. Without a run, the selected
+  // version is drawn.
+  const runVersion = summary?.jobVersion ?? detail.data?.run?.jobVersion ?? 0;
+  const own = useQuery(
+    runVersion > 0 ? `version:${name}:${runVersion}` : `version-none:${name}`,
+    () => (runVersion > 0 ? jobs.getJobVersion({ jobName: name, version: runVersion }) : Promise.resolve(null)),
+  );
+  // A run still being looked up (its summary is not in the list and its
+  // detail has not arrived) waits rather than flashing the wrong version.
+  const waitingForRun = selected !== "" && runVersion === 0 && !detail.error && detail.data === undefined;
+  const useOwn = runVersion > 0;
+  const ownVersion = own.data?.version;
+  const ownSpec = useMemo(() => parseSpec(ownVersion?.spec), [ownVersion]);
+  const version = waitingForRun ? undefined : useOwn ? ownVersion : sel.version;
+  const spec = waitingForRun ? null : useOwn ? ownSpec : sel.spec;
+  const versionError = useOwn ? own.error : sel.error;
+  const versionReload = useOwn ? own.reload : undefined;
   // One status per base task. Memoised: GraphView keys its layout on it.
   const statuses = useMemo(() => {
     const byTask = new Map<string, TaskRunStatus[]>();
@@ -82,7 +103,13 @@ export function GraphTab() {
       {version && !spec && (
         <Text color="fg.muted">The graph is unavailable: this version's spec could not be read.</Text>
       )}
-      {!version && <Loading />}
+      {versionError && <ErrorState message={versionError} onRetry={versionReload} />}
+      {!version && !versionError && (waitingForRun || useOwn || sel.loading) && <Loading />}
+      {version && spec && useOwn && (
+        <Text fontSize="sm" color="fg.muted" mb="2">
+          {`Version ${version.version} \u2014 the version this run used`}
+        </Text>
+      )}
       {graph && (
         <GraphView
           graph={graph}

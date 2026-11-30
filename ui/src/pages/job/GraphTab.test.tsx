@@ -4,7 +4,7 @@ import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { RunStatus, TaskRunStatus } from "../../gen/ajs/v1/run_pb";
-import { backend, renderPage, run, t0, taskRun, version } from "../../test/backend";
+import { backend, renderPage, run, specJSON, t0, taskRun, version } from "../../test/backend";
 import { GraphTab } from "./GraphTab";
 
 function show(b: ReturnType<typeof backend>, search = "") {
@@ -87,6 +87,29 @@ describe("GraphTab", () => {
     expect(list.querySelectorAll(".badge")).toHaveLength(0);
     expect(screen.getByText("No runs yet.")).toBeInTheDocument();
     expect(b.getRun).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("draws the version a run used, not the selected one, and says so", async () => {
+    const v1 = { ...specJSON, tasks: [{ id: "legacy", kind: "TASK_KIND_PYTHON", function: "digest:legacy" }], edges: [] };
+    const b = backend({
+      versions: [version("digest", 2), version("digest", 1, v1)],
+      runs: [run({ id: newest.id, jobVersion: 1, status: RunStatus.FAILED })],
+      taskRuns: [taskRun("legacy", 1, TaskRunStatus.FAILED, 0, 5, "boom")],
+    });
+    show(b);
+    const list = await screen.findByRole("list", { name: "Tasks" });
+    await waitFor(() => expect(within(list).getByText("failed")).toHaveClass("badge"));
+    expect(within(list).getByText("legacy")).toBeInTheDocument();
+    expect(within(list).queryByText("summarize")).not.toBeInTheDocument();
+    expect(screen.getByText("Version 1 \u2014 the version this run used")).toBeInTheDocument();
+  });
+
+  it("shows an error, not Loading forever, when the version cannot be read", async () => {
+    const b = backend({ versions: [], runs: [] });
+    show(b);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("Loading")).not.toBeInTheDocument();
   });
 
   it("says the graph is unavailable when the spec cannot be read", async () => {
