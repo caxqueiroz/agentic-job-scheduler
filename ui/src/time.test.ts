@@ -1,6 +1,7 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
-import { localDayKey, relativeTime, utcTitle, zoneTime } from "./time";
+import { localDayKey, relativeTime, stamp, stampOf, utcTitle, zoneTime } from "./time";
 
 const now = new Date("2026-12-01T12:00:00Z");
 const at = (ms: number) => new Date(now.getTime() + ms);
@@ -43,5 +44,31 @@ describe("localDayKey", () => {
   it("is the date in the browser zone as YYYY-MM-DD", () => {
     const x = new Date(2026, 0, 5, 23, 30);
     expect(localDayKey(x)).toBe("2026-01-05");
+  });
+});
+
+describe("stamp", () => {
+  // vitest runs in America/Sao_Paulo (UTC-3).
+  const at = new Date(Date.UTC(2026, 0, 2, 9, 0, 5));
+
+  it("writes an instant as YYYY-MM-DD HH:mm:ss in the browser's zone", () => {
+    expect(stamp(at)).toBe("2026-01-02 06:00:05");
+    expect(stamp(at.getTime())).toBe("2026-01-02 06:00:05");
+    expect(stamp(at, { seconds: false })).toBe("2026-01-02 06:00");
+    expect(stampOf(timestampFromMs(at.getTime()))).toBe("2026-01-02 06:00:05");
+    expect(stampOf(undefined)).toBe("—");
+  });
+
+  it("is the only copy: no other source writes its own stamp or a locale time", () => {
+    const sources = import.meta.glob<string>(["./**/*.{ts,tsx}", "!./gen/**", "!./**/*.test.{ts,tsx}"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const copy = /getDate\(\)\)\} \$\{pad\(/;
+    const offenders = Object.entries(sources)
+      .filter(([path, src]) => path !== "./time.ts" && (copy.test(src) || /formatTime\(/.test(src) || /toLocaleString\(\)/.test(src)))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
   });
 });

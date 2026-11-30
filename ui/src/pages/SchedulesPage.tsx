@@ -163,10 +163,18 @@ function nextRuns(s: ScheduledJob, now: Date, n: number): Date[] {
     .slice(0, n);
 }
 
-function Label({ children }: { children: string }) {
+function Label({ children, note }: { children: string; note?: string }) {
   return (
     <Text fontSize="12px" fontWeight="semibold" color="fg.muted" mb="1">
       {children}
+      {note && (
+        <>
+          {" · "}
+          <Text as="span" fontWeight="normal">
+            {note}
+          </Text>
+        </>
+      )}
     </Text>
   );
 }
@@ -224,7 +232,8 @@ function ScheduleCard({ s }: { s: ScheduledJob }) {
       )}
       {!sc.paused && (
         <>
-          <Label>Next runs</Label>
+          {/* The rule above is in the job's zone; these are the viewer's. */}
+          <Label note="your time">Next runs</Label>
           {next.length === 0 ? (
             <Text fontSize="13px" color="fg.muted">
               No upcoming runs

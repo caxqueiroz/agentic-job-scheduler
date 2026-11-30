@@ -3,11 +3,12 @@ import { Box, Icon, Table, Text } from "@chakra-ui/react";
 import { LuPlay } from "react-icons/lu";
 import { useParams } from "react-router";
 
-import { formatDuration, formatTime } from "../../format";
+import { formatDuration } from "../../format";
 import type { RunBrief, TaskCell } from "../../gen/ajs/v1/insights_pb";
 import { TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { runStatus, taskStatus } from "../../status";
 import { statusStyle } from "../../theme";
+import { stampOf } from "../../time";
 import { AppLink } from "../../ui/AppLink";
 import { ErrorState, Loading } from "../../ui/States";
 import { useQuery } from "../../useQuery";
@@ -27,7 +28,7 @@ const minBar = 15;
 function cellLabel(task: string, c: TaskCell): string {
   if (c.status === TaskRunStatus.UNSPECIFIED) return `${task} · did not run`;
   const [status] = taskStatus(c.status);
-  let s = `${task} · ${status} · ${c.attempts} attempts · ${formatTime(c.startedAt)} – ${formatTime(c.finishedAt)}`;
+  let s = `${task} · ${status} · ${c.attempts} attempts · ${stampOf(c.startedAt)} – ${stampOf(c.finishedAt)}`;
   if (c.instances > 0) s += ` · ${c.instances} instances`;
   return s;
 }
@@ -56,7 +57,7 @@ function RunBar({ run, longest }: { run: RunBrief; longest: number }) {
   const [status] = runStatus(run.status);
   const ms = run.duration ? durationMs(run.duration) : null;
   const pct = ms === null || longest === 0 ? minBar : Math.max(minBar, (ms / longest) * 100);
-  const label = `Run ${run.id} · ${status} · ${formatTime(run.createdAt)}`;
+  const label = `Run ${run.id} · ${status} · ${stampOf(run.createdAt)}`;
   return (
     <AppLink to={`/runs/${run.id}`} label={label} fill>
       <Box display="flex" flexDirection="column" alignItems="center" justifyContent="flex-end" w="full" h="full" gap="1px">

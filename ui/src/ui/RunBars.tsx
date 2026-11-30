@@ -1,10 +1,11 @@
 import { durationMs } from "@bufbuild/protobuf/wkt";
 import { Box, Flex, Text } from "@chakra-ui/react";
 
-import { formatDuration, formatTime } from "../format";
+import { formatDuration } from "../format";
 import type { RunBrief } from "../gen/ajs/v1/insights_pb";
 import { runStatus } from "../status";
 import { statusStyle } from "../theme";
+import { stampOf } from "../time";
 import { AppLink } from "./AppLink";
 
 const minHeight = 15;
@@ -34,7 +35,7 @@ export function RunBars({ runs, height = 40 }: { runs: RunBrief[]; height?: numb
       {bars.map(({ r, ms }) => {
         const [status] = runStatus(r.status);
         const state = statusStyle(status).state;
-        const label = `${capitalize(status)} · ${ms === null ? "not started" : formatDuration(ms)} · ${formatTime(r.createdAt)}`;
+        const label = `${capitalize(status)} · ${ms === null ? "not started" : formatDuration(ms)} · ${stampOf(r.createdAt)}`;
         const height = ms === null || longest === 0 ? minHeight : Math.max(minHeight, (ms / longest) * 100);
         return (
           <Box key={r.id} role="listitem" h="full" w="4px" flexShrink={0} display="flex" alignItems="flex-end">

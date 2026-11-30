@@ -157,6 +157,7 @@ describe("EventsTab", () => {
     expect(within(section).getByText("Runs")).toBeInTheDocument();
     expect(within(section).getByText("Event: order_paid")).toBeInTheDocument();
     expect(within(section).getAllByRole("button", { name: /Copy/ })).toHaveLength(2);
+    expect(within(section).getAllByText("2026-01-02 06:00:00")).toHaveLength(2);
     expect(b.listWebhooks.mock.calls[0][0].jobName).toBe("digest");
   });
 

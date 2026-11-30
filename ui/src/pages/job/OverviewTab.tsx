@@ -1,11 +1,11 @@
-import { durationMs, timestampFromMs, timestampMs, type Duration } from "@bufbuild/protobuf/wkt";
+import { durationMs, timestampDate, timestampFromMs, timestampMs, type Duration } from "@bufbuild/protobuf/wkt";
 import { Box, Flex, NativeSelect, SimpleGrid, Stack, Text } from "@chakra-ui/react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { LuTriangleAlert } from "react-icons/lu";
 import { useParams } from "react-router";
 
 import { classLabel } from "../../failureClass";
-import { formatDuration, formatInZone, none, pusdToUsd } from "../../format";
+import { formatDuration, none, pusdToUsd } from "../../format";
 import { RunStatus } from "../../gen/ajs/v1/run_pb";
 import { StatsBucket, type JobFailure, type RunStats, type TaskStats } from "../../gen/ajs/v1/insights_pb";
 import { localDayKey, relativeTime, utcTitle } from "../../time";
@@ -19,6 +19,7 @@ import { StatusBadge } from "../../ui/StatusBadge";
 import { useQuery } from "../../useQuery";
 import { useSearchState } from "../../useSearchState";
 import { useClients } from "../../useSession";
+import { NextRun } from "./JobHeader";
 
 // The ranges the select offers, in days; 30 is the default.
 const ranges = [7, 30];
@@ -382,10 +383,12 @@ function NextRuns({ name }: { name: string }) {
         if (s.nextRunTimes.length === 0) return <Text color="fg.muted">No runs are due. {link}</Text>;
         return (
           <Stack gap="1">
-            <Text color="fg.muted">Times in {s.timezone}</Text>
+            <Text color="fg.muted">Your time; hover for {s.timezone}</Text>
             <Box as="ul" ps="5">
               {s.nextRunTimes.slice(0, 5).map((t, i) => (
-                <li key={i}>{formatInZone(t, s.timezone)}</li>
+                <li key={i}>
+                  <NextRun at={timestampDate(t)} zone={s.timezone} />
+                </li>
               ))}
             </Box>
             {link}

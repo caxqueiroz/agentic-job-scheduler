@@ -16,6 +16,7 @@ describe("VersionList", () => {
     expect(getComputedStyle(other).textDecorationLine).toBe("none");
     expect(getComputedStyle(selected).color).not.toBe(rgb("#1D4ED8"));
     expect(getComputedStyle(selected).fontWeight).toBe("700");
+    expect(selected.parentElement).toHaveTextContent("v2 2026-01-02 06:00:00");
   });
 
   it("pages through more versions than fit on one page and selects one", async () => {

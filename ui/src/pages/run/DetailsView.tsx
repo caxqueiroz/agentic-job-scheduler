@@ -8,7 +8,7 @@ import { AppLink } from "../../ui/AppLink";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { JsonView } from "../../ui/JsonView";
 import { Facts, Section } from "../../ui/Section";
-import { When } from "./facts";
+import { When } from "../../ui/When";
 import { useRunContext } from "./runContext";
 
 // DetailsView is the Details tab of the run's pane: its IDs, its cost by

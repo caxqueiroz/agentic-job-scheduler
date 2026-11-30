@@ -1,14 +1,15 @@
 import { Box, Button, Field, Heading, HStack, Text, Textarea } from "@chakra-ui/react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { errorMessage } from "./api";
-import { formatTime, none } from "./format";
+import { none } from "./format";
 import { ApprovalStatus, type Approval } from "./gen/ajs/v1/run_pb";
 import { approvalStatus } from "./status";
 import { AppLink } from "./ui/AppLink";
 import { ErrorState } from "./ui/States";
 import { Facts } from "./ui/Section";
 import { StatusBadge } from "./ui/StatusBadge";
+import { When } from "./ui/When";
 import { useClients } from "./useSession";
 
 type Props = {
@@ -109,16 +110,16 @@ function ApprovalItem({
       {a.message && <Text mb="2">{a.message}</Text>}
       <Facts
         items={[
-          ["Requested", formatTime(a.requestedAt)],
-          ["Expires", a.expiresAt ? formatTime(a.expiresAt) : "never"],
+          ["Requested", <When at={a.requestedAt} />],
+          ["Expires", a.expiresAt ? <When at={a.expiresAt} /> : "never"],
           ["On timeout", a.onTimeout || none],
           ...(decided || a.decidedBy
             ? ([
                 ["Decided by", a.decidedBy || none],
-                ["Decided", formatTime(a.decidedAt)],
-              ] as [string, string][])
+                ["Decided", <When at={a.decidedAt} />],
+              ] as [string, ReactNode][])
             : []),
-          ...(a.comment ? ([["Comment", a.comment]] as [string, string][]) : []),
+          ...(a.comment ? ([["Comment", a.comment]] as [string, ReactNode][]) : []),
         ]}
       />
       {waiting && (canDecide || disabledReason) && (

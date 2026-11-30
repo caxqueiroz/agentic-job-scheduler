@@ -32,9 +32,10 @@ import { JsonView } from "../../ui/JsonView";
 import { Facts } from "../../ui/Section";
 import { EmptyState, ErrorState, Loading } from "../../ui/States";
 import { StatusBadge } from "../../ui/StatusBadge";
+import { When } from "../../ui/When";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
-import { FactsRow, When } from "./facts";
+import { FactsRow } from "./facts";
 import { needsRun } from "./RunHeader";
 import { retryPendingIn, useRunContext, type RunContext } from "./runContext";
 

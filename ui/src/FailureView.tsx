@@ -11,7 +11,7 @@ import {
   type EventWait,
   type FailedTaskExplanation,
 } from "./gen/ajs/v1/run_pb";
-import { When } from "./pages/run/facts";
+import { When } from "./ui/When";
 import { redactText } from "./redact";
 import { baseTaskId, taskStatus, waitKind } from "./status";
 import { AppLink } from "./ui/AppLink";

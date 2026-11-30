@@ -276,6 +276,8 @@ describe("SchedulesPage", () => {
       expect(within(nightly).getByTitle("calendar br runs out")).toBeInTheDocument();
       expect(within(nightly).getByText("calendar br runs out")).toBeInTheDocument();
       expect(within(within(nightly).getByRole("list", { name: "Next runs" })).getAllByRole("listitem")).toHaveLength(3);
+      // The rule is in the job's zone; the next runs are in the viewer's.
+      expect(within(nightly).getByText("your time")).toBeInTheDocument();
       expect(within(nightly).getByText(/^in /)).toBeInTheDocument();
       const weekly = within(section).getByRole("article", { name: "weekly" });
       expect(within(weekly).getByText("Paused")).toBeInTheDocument();

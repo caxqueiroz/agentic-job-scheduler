@@ -263,7 +263,7 @@ describe("RunBars", () => {
   it("labels each bar with status, duration and local time", () => {
     renderApp(<RunBars runs={runs} />);
     const [none, failed] = screen.getAllByRole("link");
-    expect(failed.getAttribute("aria-label")).toMatch(/^Failed · 1\.0s · /);
+    expect(failed.getAttribute("aria-label")).toBe("Failed · 1.0s · 2026-12-01 09:00:00");
     expect(failed).toHaveAttribute("title", failed.getAttribute("aria-label"));
     expect(none.getAttribute("aria-label")).toMatch(/^Pending · not started · /);
   });

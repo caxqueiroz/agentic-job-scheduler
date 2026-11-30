@@ -11,7 +11,7 @@ import type { JobSummary } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { filterableRunStatuses, runStatus } from "../status";
-import { utcTitle, zoneTime } from "../time";
+import { stamp, utcTitle, zoneTime } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { linkStyle } from "../theme";
 import { DataTable, type DataColumn } from "../ui/DataTable";
@@ -45,13 +45,6 @@ function statusByName(name: string): RunStatus | undefined {
 function successRate(j: JobSummary): number | null {
   const done = j.succeeded + j.failed;
   return done === 0 ? null : j.succeeded / done;
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-// stamp is a date-time in the browser's zone, as YYYY-MM-DD HH:mm:ss.
-function stamp(at: Date): string {
-  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`;
 }
 
 const nextMs = (j: JobSummary) => (j.nextRunAt ? timestampDate(j.nextRunAt).getTime() : undefined);

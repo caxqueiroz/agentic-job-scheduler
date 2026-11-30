@@ -148,6 +148,14 @@ describe("run page layout", () => {
     expect(within(waits).getByRole("link", { name: "publish" })).toHaveAttribute("href", `${base}/tasks/publish?pane=grid`);
   });
 
+  it("writes approval times as the app's stamps, UTC on hover", async () => {
+    const b = backend({ approvals: [approval("summarize", { expiresAt: timestampFromMs(t0 + 3_600_000) })] });
+    renderApp(b, `${base}?tab=events`);
+    const group = await within(await runPane()).findByRole("group", { name: "Approval summarize" });
+    expect(within(group).getByText("2026-01-02 06:00:30")).toHaveAttribute("title", "2026-01-02 09:00 UTC");
+    expect(within(group).getByText("2026-01-02 07:00:00")).toBeInTheDocument();
+  });
+
   it("keeps ?pane on the task links of the failure card", async () => {
     renderApp(failedRunBackend(), `${base}?pane=grid`);
     const card = await screen.findByRole("heading", { name: /Why it failed/ });

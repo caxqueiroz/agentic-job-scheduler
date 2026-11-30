@@ -13,9 +13,9 @@ import { latestAttempts } from "../../status";
 import { AppLink } from "../../ui/AppLink";
 import { EmptyState, ErrorState } from "../../ui/States";
 import { StatusBadge } from "../../ui/StatusBadge";
+import { When } from "../../ui/When";
 import { useSession } from "../../useSession";
 import { DetailsView } from "./DetailsView";
-import { When } from "./facts";
 import { RunHeader } from "./RunHeader";
 import { useRowState, useRunContext, type RunContext } from "./runContext";
 

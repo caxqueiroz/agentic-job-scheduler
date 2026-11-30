@@ -29,6 +29,7 @@ describe("CodeTab", () => {
     expect(screen.getByText("registry.example/digest:1")).toBeInTheDocument();
     expect(screen.getByText("ab".repeat(32))).toBeInTheDocument();
     expect(screen.getByText("0 6 * * * (UTC)")).toBeInTheDocument();
+    expect(screen.getByText("2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC");
     expect(screen.getByText("Version 2")).toBeInTheDocument();
     expect(screen.getByText("1")).toBeInTheDocument();
   });

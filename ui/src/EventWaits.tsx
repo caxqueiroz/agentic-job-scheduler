@@ -1,6 +1,6 @@
 import { Box, Heading, Text } from "@chakra-ui/react";
 
-import { formatTime } from "./format";
+import { stampOf } from "./time";
 import { EventWaitStatus, type EventWait } from "./gen/ajs/v1/run_pb";
 import { eventWaitStatus } from "./status";
 import { AppLink } from "./ui/AppLink";
@@ -47,11 +47,11 @@ export function EventWaits({ waits, runId, taskHref }: Props) {
 function describe(w: EventWait): string {
   switch (w.status) {
     case EventWaitStatus.WAITING:
-      return `waiting for event ${w.name} since ${formatTime(w.startedAt)}, times out at ${formatTime(w.deadline)}`;
+      return `waiting for event ${w.name} since ${stampOf(w.startedAt)}, times out at ${stampOf(w.deadline)}`;
     case EventWaitStatus.RECEIVED:
-      return `received ${formatTime(w.receivedAt)}`;
+      return `received ${stampOf(w.receivedAt)}`;
     case EventWaitStatus.TIMED_OUT:
-      return `not received; timed out ${formatTime(w.deadline)}`;
+      return `not received; timed out ${stampOf(w.deadline)}`;
     case EventWaitStatus.CANCELLED:
       return "cancelled";
     default:

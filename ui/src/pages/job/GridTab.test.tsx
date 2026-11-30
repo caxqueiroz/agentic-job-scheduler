@@ -1,10 +1,10 @@
-import { durationFromMs } from "@bufbuild/protobuf/wkt";
+import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, waitFor } from "@testing-library/react";
 import { Route, Routes, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { RunStatus, TaskRunStatus } from "../../gen/ajs/v1/run_pb";
-import { backend, gridRow, renderPage, runBrief, taskCell } from "../../test/backend";
+import { backend, gridRow, renderPage, runBrief, t0, taskCell } from "../../test/backend";
 import { GridTab } from "./GridTab";
 import { gridPollMs } from "./gridPoll";
 
@@ -55,6 +55,13 @@ describe("GridTab", () => {
     expect(cell).toHaveAttribute("title", cell.getAttribute("aria-label"));
     const bars = screen.getAllByRole("link", { name: /^Run run-/ });
     expect(bars.map((h) => h.getAttribute("href"))).toEqual(["/runs/run-1", "/runs/run-2"]);
+    expect(bars[0]).toHaveAccessibleName("Run run-1 · succeeded · 2026-01-02 06:00:00");
+  });
+
+  it("names a square's attempt times as the app's stamps", async () => {
+    const cells = [taskCell(S.SUCCEEDED, { startedAt: timestampFromMs(t0), finishedAt: timestampFromMs(t0 + 5_000) })];
+    at(backend({ taskGrid: { runs: [runBrief("run-1")], rows: [gridRow("fetch", cells)] } }));
+    expect(await screen.findByRole("link", { name: "fetch · succeeded · 1 attempts · 2026-01-02 06:00:00 – 2026-01-02 06:00:05" })).toBeInTheDocument();
   });
 
   it("draws a 14 px state square per run with the state colour, and a bar per run", async () => {

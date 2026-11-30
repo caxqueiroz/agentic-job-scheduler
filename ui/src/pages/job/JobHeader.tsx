@@ -8,10 +8,10 @@ import { none } from "../../format";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { runStatus } from "../../status";
 import { AppLink } from "../../ui/AppLink";
+import { stamp, utcTitle, zoneTime } from "../../time";
 import { StateIcon } from "../../ui/StateIcon";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
-import { stamp, stampUtc } from "./stamp";
 import { useSchedule } from "./useSchedule";
 
 const needsRun = "Needs a token with the run scope";
@@ -25,6 +25,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
       <Box overflowWrap="anywhere">{children}</Box>
     </Box>
   );
+}
+
+// NextRun is a next run time in the browser's zone, with UTC and the job's
+// zone on hover (as the Overview's Next runs and the Jobs list show it).
+export function NextRun({ at, zone }: { at: Date; zone: string }) {
+  return <span title={zone ? `${utcTitle(at)} · ${zoneTime(at, zone)}` : utcTitle(at)}>{stamp(at)}</span>;
 }
 
 // JobHeader is the card on top of the right pane: the job's icon and name, the
@@ -97,7 +103,7 @@ export function JobHeader({ name, description, version }: { name: string; descri
           {run?.createdAt ? (
             <Flex align="center" gap="1">
               <AppLink to={`/runs/${run.id}`}>
-                <span title={stampUtc(timestampDate(run.createdAt))}>{stamp(timestampDate(run.createdAt))}</span>
+                <span title={utcTitle(timestampDate(run.createdAt))}>{stamp(timestampDate(run.createdAt))}</span>
               </AppLink>
               <StateIcon status={runStatus(run.status)[0]} />
             </Flex>
@@ -106,7 +112,7 @@ export function JobHeader({ name, description, version }: { name: string; descri
           )}
         </Fact>
         <Fact label="Next run">
-          {next ? <span title={stampUtc(timestampDate(next))}>{stamp(timestampDate(next))}</span> : s?.paused ? "Paused" : none}
+          {next && s ? <NextRun at={timestampDate(next)} zone={s.timezone} /> : s?.paused ? "Paused" : none}
         </Fact>
         <Fact label="Calendar">
           {s?.calendar ? <AppLink to={`/calendars/${encodeURIComponent(s.calendar)}`}>{s.calendar}</AppLink> : none}

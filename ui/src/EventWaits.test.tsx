@@ -5,7 +5,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { EventWaits } from "./EventWaits";
-import { formatTime } from "./format";
 import { EventWaitStatus, TaskRunSchema, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { approval, backend, eventWait, renderApp, t0, taskRun, version } from "./test/backend";
 import { renderApp as renderUI } from "./test/render";
@@ -25,17 +24,17 @@ describe("EventWaits", () => {
     const w = eventWait("close");
     renderUI(<EventWaits waits={[w]} />);
     const group = screen.getByRole("group", { name: "Event close" });
-    expect(within(group).getByText(`waiting for event month_end_close since ${formatTime(w.startedAt)}, times out at ${formatTime(w.deadline)}`)).toBeInTheDocument();
+    expect(within(group).getByText("waiting for event month_end_close since 2026-01-02 06:00:30, times out at 2026-01-02 16:00:30")).toBeInTheDocument();
   });
 
   it.each([
-    [EventWaitStatus.RECEIVED, (w: ReturnType<typeof eventWait>) => `received ${formatTime(w.receivedAt)}`],
-    [EventWaitStatus.TIMED_OUT, (w: ReturnType<typeof eventWait>) => `not received; timed out ${formatTime(w.deadline)}`],
+    [EventWaitStatus.RECEIVED, () => "received 2026-01-02 06:01:00"],
+    [EventWaitStatus.TIMED_OUT, () => "not received; timed out 2026-01-02 16:00:30"],
     [EventWaitStatus.CANCELLED, () => "cancelled"],
   ])("reads a settled wait (status %s)", (status, want) => {
     const w = eventWait("close", { status, receivedAt: timestampFromMs(t0 + 60_000), eventId: "evt-1" });
     renderUI(<EventWaits waits={[w]} />);
-    expect(screen.getByText(want(w), { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText(want(), { selector: "p" })).toBeInTheDocument();
     expect(screen.queryByText(/waiting for event/)).not.toBeInTheDocument();
   });
 

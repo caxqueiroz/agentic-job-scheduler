@@ -115,6 +115,15 @@ describe("header card", () => {
     expect(within(await fact("Latest version")).getByText("v2")).toBeInTheDocument();
   });
 
+  it("shows the next run in the browser's zone with the job's zone on hover, as the Overview does", async () => {
+    const tokyo = { digest: create(JobScheduleSchema, { ...schedules().digest, timezone: "Asia/Tokyo" }) };
+    renderApp(backend({ schedules: tokyo }), "/jobs/digest/overview");
+    const right = await screen.findByRole("region", { name: "Job details" });
+    const next = (await within(right).findByText("Next run", { selector: "p" })).parentElement!;
+    // t0 + 1 day: 06:00 in Sao Paulo (vitest's zone), 18:00 in Tokyo.
+    expect(await within(next).findByText("2026-01-03 06:00:00")).toHaveAttribute("title", "2026-01-03 09:00 UTC · 18:00 Asia/Tokyo");
+  });
+
   it("says a job without a schedule runs when triggered", async () => {
     renderApp(backend(), "/jobs/digest/overview");
     const right = await screen.findByRole("region", { name: "Job details" });
@@ -173,5 +182,6 @@ describe("Details tab", () => {
     }
     expect(within(section).getByText("registry.example/digest:1")).toBeInTheDocument();
     expect(within(section).getByText("Fetch, summarise and publish a digest.")).toBeInTheDocument();
+    expect(within(section).getByText("2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC");
   });
 });

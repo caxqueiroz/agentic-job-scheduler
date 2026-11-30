@@ -11,8 +11,9 @@ import { canCancel, isTerminal, runStatus, runTrigger } from "../../status";
 import { AppLink } from "../../ui/AppLink";
 import { ErrorState } from "../../ui/States";
 import { StatusBadge } from "../../ui/StatusBadge";
+import { When } from "../../ui/When";
 import { useClients, useSession } from "../../useSession";
-import { FactsRow, When } from "./facts";
+import { FactsRow } from "./facts";
 import type { RunContext } from "./runContext";
 import { runRefreshMs } from "./useRun";
 

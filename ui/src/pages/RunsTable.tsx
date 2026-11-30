@@ -10,6 +10,7 @@ import { statusStyle } from "../theme";
 import { EmptyState } from "../ui/States";
 
 import { StatusBadge } from "../ui/StatusBadge";
+import { When } from "../ui/When";
 import { lateShort, triggerIcons } from "./runsFilters";
 
 type Props = {
@@ -17,14 +18,6 @@ type Props = {
   nowMs: number;
   showJob?: boolean;
 };
-
-const pad = (n: number) => String(n).padStart(2, "0");
-
-// localStamp is "YYYY-MM-DD HH:mm:ss" in the browser's zone.
-function localStamp(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-}
 
 function lateMs(r: Run, nowMs: number): number | null {
   if (!r.lateAt) return null;
@@ -117,13 +110,7 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
                   </Flex>
                 </Table.Cell>
                 <Table.Cell whiteSpace="nowrap">
-                  {started === null ? (
-                    none
-                  ) : (
-                    <time dateTime={new Date(started).toISOString()} title={`${new Date(started).toISOString().replace("T", " ").slice(0, 19)} UTC`}>
-                      {localStamp(started)}
-                    </time>
-                  )}
+                  <When ms={started} />
                 </Table.Cell>
                 <Table.Cell>
                   {dur === null ? (

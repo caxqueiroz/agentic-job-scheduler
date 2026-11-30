@@ -6,7 +6,7 @@ import { useNavigate, useParams } from "react-router";
 
 import { hasScope } from "../api";
 import { daysUntil, formatCivilDate } from "../civilDate";
-import { formatTime, none } from "../format";
+import { none } from "../format";
 import type { Calendar, Holiday } from "../gen/ajs/v1/calendar_pb";
 import type { ScheduledJob } from "../gen/ajs/v1/insights_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
@@ -15,6 +15,7 @@ import { relativeTime, utcTitle } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
 import { ErrorState, Loading } from "../ui/States";
+import { When } from "../ui/When";
 import { useQuery } from "../useQuery";
 import { useClients, useSession } from "../useSession";
 import { weekendText } from "./calendarText";
@@ -68,11 +69,6 @@ function jobColumns(now: Date): DataColumn<ScheduledJob>[] {
       },
     },
   ];
-}
-
-function When({ label, t }: { label: string; t: Calendar["createdAt"] }) {
-  if (!t) return null;
-  return <span title={utcTitle(timestampDate(t))}>{`${label} ${formatTime(t)}`}</span>;
 }
 
 // Kpi is one number of the header card: a 12 px muted label over the value.
@@ -313,8 +309,8 @@ function CoverageTab({ c, now, jobs }: { c: Calendar; now: Date; jobs: Scheduled
         ))
       )}
       <Flex gap="4" wrap="wrap" mt="3" pt="3" borderTopWidth="1px" borderColor="card.border" color="fg.muted">
-        <When label="Created" t={c.createdAt} />
-        <When label="Updated" t={c.updatedAt} />
+        {c.createdAt && <When label="Created" at={c.createdAt} />}
+        {c.updatedAt && <When label="Updated" at={c.updatedAt} />}
       </Flex>
     </Box>
   );

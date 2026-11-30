@@ -293,6 +293,7 @@ describe("calendar page", () => {
     const panel = await screen.findByRole("tabpanel", { name: "Coverage" });
     expect(within(panel).getByText(/ends on 2026-12-31/)).toBeInTheDocument();
     expect(await within(panel).findByText(warning)).toBeInTheDocument();
+    expect(within(panel).getByText("Created 2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC");
   });
 
   it("hides every edit control from read-only tokens", async () => {

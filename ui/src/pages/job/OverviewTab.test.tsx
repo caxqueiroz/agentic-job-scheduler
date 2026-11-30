@@ -247,8 +247,8 @@ describe("OverviewTab", () => {
     );
     const section = (await screen.findByRole("heading", { name: "Next runs" })).closest("section")!;
     expect(await within(section).findAllByRole("listitem")).toHaveLength(5);
-    expect(within(section).getByText(/Jan 2, 2026, 06:00/)).toBeInTheDocument();
-    expect(within(section).getByText(/America\/Sao_Paulo/)).toBeInTheDocument();
+    // Browser zone, as everywhere else, with the job's zone on hover.
+    expect(within(section).getByText("2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC · 06:00 America/Sao_Paulo");
     expect(within(section).getByRole("link", { name: "Schedule" })).toHaveAttribute("href", "/jobs/digest/schedule");
   });
 
@@ -265,7 +265,7 @@ describe("OverviewTab", () => {
       }),
     );
     const section = (await screen.findByRole("heading", { name: "Next runs" })).closest("section")!;
-    expect(await within(section).findByText(/Jan 2, 2026, 09:00/)).toBeInTheDocument();
+    expect(await within(section).findByText("2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC · 09:00 UTC");
     expect((await screen.findAllByText(/insights down/)).length).toBeGreaterThanOrEqual(3);
     expect(screen.getAllByRole("button", { name: "Retry" }).length).toBeGreaterThanOrEqual(3);
   });

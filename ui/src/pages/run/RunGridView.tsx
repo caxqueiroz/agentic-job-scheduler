@@ -6,10 +6,10 @@ import type { TaskRun } from "../../gen/ajs/v1/run_pb";
 import { layout, type JobGraph } from "../../spec";
 import { baseTaskId, instanceIndex, taskStatus, waitKind } from "../../status";
 import { statusStyle } from "../../theme";
+import { stampOf } from "../../time";
 import { AppLink } from "../../ui/AppLink";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { useTaskState, type RunContext } from "./runContext";
-import { stampOf } from "./stamp";
 
 // rowOrder lists the spec tasks in DAG order (by layer, then as written),
 // then tasks only seen in the run, in first-seen order.

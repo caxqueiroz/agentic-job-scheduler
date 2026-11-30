@@ -2,11 +2,12 @@ import { Text } from "@chakra-ui/react";
 import type { JsonValue } from "@bufbuild/protobuf";
 import { useParams } from "react-router";
 
-import { formatTime, none } from "../../format";
+import { none } from "../../format";
 import { scheduleOf } from "../../spec";
 import { JsonView } from "../../ui/JsonView";
 import { Facts, Section } from "../../ui/Section";
 import { ErrorState, Loading } from "../../ui/States";
+import { When } from "../../ui/When";
 import { useJobVersion } from "./useJobVersion";
 
 // DetailsTab is the job's spec facts. It and the Code tab are the only places
@@ -31,7 +32,7 @@ export function DetailsTab() {
               {version.specDigest}
             </Text>,
           ],
-          ["Deployed", formatTime(version.createdAt)],
+          ["Deployed", <When key="t" at={version.createdAt} />],
           ["Cron", cron ? <Text key="c" as="span" fontFamily="mono">{cron}</Text> : none],
           ["Time zone", schedule?.timezone || none],
           ["Input schema", spec?.inputSchema ? <JsonView key="s" value={spec.inputSchema as JsonValue} /> : none],

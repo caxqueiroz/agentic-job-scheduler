@@ -4,8 +4,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { LuMaximize2, LuMinimize2 } from "react-icons/lu";
 
 import { LogLevel } from "./gen/ajs/v1/run_pb";
-import { localStamp } from "./pages/run/stamp";
 import { redactText } from "./redact";
+import { stamp } from "./time";
 import { ErrorState, Loading } from "./ui/States";
 import { useTaskLogs } from "./useTaskLogs";
 
@@ -168,7 +168,7 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, attemp
                 </Text>
                 <Box as="span" whiteSpace="pre-wrap" wordBreak="break-word" minW="0">
                   <Text as="time" color="fg.muted">
-                    {t ? `[${localStamp(timestampMs(t))}]` : ""}
+                    {t ? `[${stamp(timestampMs(t))}]` : ""}
                   </Text>{" "}
                   <Text as="span" color={lv.color} fontWeight="semibold">
                     {lv.word}

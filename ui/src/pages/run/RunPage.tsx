@@ -4,12 +4,12 @@ import { Link as RouterLink, Navigate, Outlet, useLocation, useParams } from "re
 
 import { graphOf, parseSpec } from "../../spec";
 import { usePageChrome } from "../../shell/pageChrome";
+import { stampOf } from "../../time";
 import { PageHeader } from "../../ui/PageHeader";
 import { ErrorState, Loading } from "../../ui/States";
 import { TwoPane } from "../../ui/TwoPane";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
-import { stampOf } from "./stamp";
 import type { RunContext } from "./runContext";
 import { RunGanttView } from "./RunGanttView";
 import { RunGraphView } from "./RunGraphView";
