@@ -33,6 +33,10 @@ service InsightsService {
   // GetTaskGrid returns a job's latest runs as columns and its tasks as rows,
   // one cell per run and task, for the job page's Grid tab.
   rpc GetTaskGrid(GetTaskGridRequest) returns (GetTaskGridResponse) {}
+
+  // GetTaskStats returns per-task duration percentiles, failures, tokens and
+  // cost of a job's runs created in a range, for the job page's Overview.
+  rpc GetTaskStats(GetTaskStatsRequest) returns (GetTaskStatsResponse) {}
 }
 
 enum HealthState {
@@ -231,4 +235,32 @@ message GetTaskGridResponse {
   repeated RunBrief runs = 1;
   // Latest version's DAG order first, then tasks only older versions had, in first-seen order.
   repeated GridRow rows = 2;
+}
+
+message TaskStats {
+  string task_id = 1;
+  // Runs in the range in which the task ran (its final status, instances rolled up).
+  int32 runs = 2;
+  int32 failed = 3;
+  // Of the final succeeded attempt (finished_at - started_at; fan-out: first start to last finish); unset with no successes.
+  google.protobuf.Duration duration_p50 = 4;
+  google.protobuf.Duration duration_p95 = 5;
+  // p50 in the previous period of equal length; unset unless both periods have >= 5 runs of the task.
+  google.protobuf.Duration previous_p50 = 6;
+  int64 input_tokens = 7;
+  int64 output_tokens = 8;
+  int64 cost_pusd = 9;
+  bool cost_incomplete = 10;
+}
+
+message GetTaskStatsRequest {
+  string job_name = 1;
+  // Required; [from, to), at most 400 days.
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+}
+
+message GetTaskStatsResponse {
+  // By duration_p50 descending, tasks without a p50 last, then by task_id.
+  repeated TaskStats tasks = 1;
 }

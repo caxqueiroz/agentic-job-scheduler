@@ -183,6 +183,129 @@ func (q *Queries) GetRunStats(ctx context.Context, arg GetRunStatsParams) ([]Get
 	return items, nil
 }
 
+const getTaskStats = `-- name: GetTaskStats :many
+WITH att AS (
+    SELECT r.id AS run_id, r.created_at,
+        regexp_replace(t.task_id, '\[[0-9]+\]$', '') AS base_id,
+        t.status, t.started_at, t.finished_at,
+        t.input_tokens, t.output_tokens, t.cost_pusd, t.cost_complete,
+        (t.attempt = max(t.attempt) OVER (PARTITION BY t.run_id, t.task_id)) AS is_final
+    FROM runs r
+    JOIN task_runs t ON t.namespace_id = r.namespace_id AND t.run_id = r.id
+    WHERE r.namespace_id = $2 AND r.job_id = $3
+      AND r.created_at >= $4::timestamptz AND r.created_at < $5::timestamptz
+),
+rolled AS (
+    SELECT run_id, base_id, min(created_at) AS created_at,
+        CASE
+            WHEN bool_or(status = 'running') FILTER (WHERE is_final) THEN 'running'
+            WHEN bool_or(status = 'waiting') FILTER (WHERE is_final) THEN 'waiting'
+            WHEN bool_or(status = 'pending') FILTER (WHERE is_final) THEN 'pending'
+            WHEN bool_or(status = 'failed') FILTER (WHERE is_final) THEN 'failed'
+            WHEN bool_or(status = 'cancelled') FILTER (WHERE is_final) THEN 'cancelled'
+            WHEN bool_or(status = 'succeeded') FILTER (WHERE is_final) THEN 'succeeded'
+            ELSE 'skipped'
+        END AS status,
+        min(started_at) FILTER (WHERE is_final) AS started_at,
+        max(finished_at) FILTER (WHERE is_final) AS finished_at,
+        sum(input_tokens) AS input_tokens, sum(output_tokens) AS output_tokens,
+        sum(cost_pusd) AS cost_pusd, bool_and(cost_complete) AS cost_complete
+    FROM att
+    GROUP BY run_id, base_id
+)
+SELECT base_id::text AS task_id,
+    (count(*) FILTER (WHERE created_at >= $1::timestamptz AND status <> 'skipped'))::int AS runs,
+    (count(*) FILTER (WHERE created_at >= $1::timestamptz AND status = 'failed'))::int AS failed,
+    (count(*) FILTER (WHERE created_at < $1::timestamptz AND status <> 'skipped'))::int AS previous_runs,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE created_at >= $1::timestamptz AND status = 'succeeded'
+                AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p50_seconds,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE created_at >= $1::timestamptz AND status = 'succeeded'
+                AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p95_seconds,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE created_at < $1::timestamptz AND status = 'succeeded'
+                AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS previous_p50_seconds,
+    (COALESCE(sum(input_tokens) FILTER (WHERE created_at >= $1::timestamptz), 0))::bigint AS input_tokens,
+    (COALESCE(sum(output_tokens) FILTER (WHERE created_at >= $1::timestamptz), 0))::bigint AS output_tokens,
+    (COALESCE(sum(cost_pusd) FILTER (WHERE created_at >= $1::timestamptz), 0))::bigint AS cost_pusd,
+    COALESCE(bool_or(NOT cost_complete) FILTER (WHERE created_at >= $1::timestamptz), false)::boolean AS cost_incomplete
+FROM rolled
+GROUP BY base_id
+HAVING count(*) FILTER (WHERE created_at >= $1::timestamptz AND status <> 'skipped') > 0
+    OR count(*) FILTER (WHERE created_at < $1::timestamptz AND status <> 'skipped') > 0
+`
+
+type GetTaskStatsParams struct {
+	FromTime    time.Time
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+	PrevFrom    time.Time
+	ToTime      time.Time
+}
+
+type GetTaskStatsRow struct {
+	TaskID             string
+	Runs               int32
+	Failed             int32
+	PreviousRuns       int32
+	DurationP50Seconds float64
+	DurationP95Seconds float64
+	PreviousP50Seconds float64
+	InputTokens        int64
+	OutputTokens       int64
+	CostPusd           int64
+	CostIncomplete     bool
+}
+
+// Per base task (fan-out instances "<task>[<i>]" roll up under "<task>") over
+// the runs of one job created in [prev_from, to_time): counts, duration
+// percentiles of succeeded roll-ups, tokens and cost. Current is
+// created_at >= from_time, previous is before it. Step 1 rolls up each
+// (run, base task): the final status follows rollUp in insights_grid.go
+// (running, waiting, pending, failed, cancelled, succeeded, else skipped) over
+// the latest attempt of each instance; start is the first start and finish the
+// last finish of those attempts; usage sums every attempt. Skipped roll-ups are
+// not runs. The duration columns are -1 when there is no succeeded roll-up with
+// both timestamps. cost_incomplete follows the GetRunUsage rule.
+func (q *Queries) GetTaskStats(ctx context.Context, arg GetTaskStatsParams) ([]GetTaskStatsRow, error) {
+	rows, err := q.db.Query(ctx, getTaskStats,
+		arg.FromTime,
+		arg.NamespaceID,
+		arg.JobID,
+		arg.PrevFrom,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetTaskStatsRow{}
+	for rows.Next() {
+		var i GetTaskStatsRow
+		if err := rows.Scan(
+			&i.TaskID,
+			&i.Runs,
+			&i.Failed,
+			&i.PreviousRuns,
+			&i.DurationP50Seconds,
+			&i.DurationP95Seconds,
+			&i.PreviousP50Seconds,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CostPusd,
+			&i.CostIncomplete,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listJobsForSummary = `-- name: ListJobsForSummary :many
 SELECT j.id, j.name, j.latest_version, (s.job_id IS NOT NULL)::boolean AS has_schedule
 FROM jobs j

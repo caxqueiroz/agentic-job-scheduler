@@ -94,6 +94,17 @@ type Querier interface {
 	// total_cost_pusd then covers only the priced calls.
 	GetRunUsage(ctx context.Context, arg GetRunUsageParams) (GetRunUsageRow, error)
 	GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSchedule, error)
+	// Per base task (fan-out instances "<task>[<i>]" roll up under "<task>") over
+	// the runs of one job created in [prev_from, to_time): counts, duration
+	// percentiles of succeeded roll-ups, tokens and cost. Current is
+	// created_at >= from_time, previous is before it. Step 1 rolls up each
+	// (run, base task): the final status follows rollUp in insights_grid.go
+	// (running, waiting, pending, failed, cancelled, succeeded, else skipped) over
+	// the latest attempt of each instance; start is the first start and finish the
+	// last finish of those attempts; usage sums every attempt. Skipped roll-ups are
+	// not runs. The duration columns are -1 when there is no succeeded roll-up with
+	// both timestamps. cost_incomplete follows the GetRunUsage rule.
+	GetTaskStats(ctx context.Context, arg GetTaskStatsParams) ([]GetTaskStatsRow, error)
 	GetToken(ctx context.Context, arg GetTokenParams) (ApiToken, error)
 	// Authentication lookup. This is the one query not filtered by namespace:
 	// it is how the caller's namespace is found.
