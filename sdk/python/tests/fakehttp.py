@@ -91,6 +91,8 @@ class FakeServer:
 
             do_PUT = do_POST
             do_PATCH = do_POST
+            # Recorded too, so a test sees a redirect that was followed as a GET.
+            do_GET = do_POST
 
             def log_message(self, *_args: object) -> None:
                 return None

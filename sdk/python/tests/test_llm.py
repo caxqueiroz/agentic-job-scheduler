@@ -276,6 +276,26 @@ def test_provider_errors_are_classified_and_safe(
     assert_clean(f.message, f.details, logs.getvalue())
 
 
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_provider_redirect_is_refused(status: int) -> None:
+    # The API key header must never follow a redirect to another origin.
+    with FakeServer(Reply(body={})) as elsewhere:
+        moved = Reply(status, None, {"Location": elsewhere.url + "/v1/messages"})
+        with FakeServer(moved) as srv:
+            provider = llm.AnthropicProvider(api_key_env=KEY_ENV, base_url=srv.url, timeout=5)
+            llm.configure(llm.LLMConfig(provider, PRICES))
+            task = task_input("llm", output_schema=SCHEMA)
+            with captured_logs() as logs, running(task) as ctx:
+                with pytest.raises(ProviderError, match="redirect refused") as e:
+                    agent.finish(llm.Prompt(user=PROMPT_MARKER), task, ctx)
+                f = agent.failure(e.value, ctx)
+    assert elsewhere.seen == []
+    assert len(srv.seen) == 1
+    assert f.non_retryable
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
 PROTOCOL_ERRORS = [
     # A status line http.client rejects; BadStatusLine keeps the raw line.
     f"HTTP/1.1 SYNTH {SECRET_MARKER}\r\n\r\n".encode(),

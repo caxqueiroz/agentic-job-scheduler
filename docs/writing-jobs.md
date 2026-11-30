@@ -113,6 +113,9 @@ declared `input_schema` and calls the HTTP endpoint or MCP tool named in
 `AJS_TOOLS_FILE` (see [`examples/tools.json`](../examples/tools.json)), with
 the task's idempotency key. Failures are classified: a 5xx answer is a
 retryable `ToolError`, a 429 is `RateLimited`, a timeout is `ToolTimeout`.
+Redirects are never followed, so credentials only ever reach the declared
+URL: a 3xx answer fails the call with a non-retryable `ToolError`
+(model providers likewise).
 [`flaky.py`](../examples/flaky.py) shows a tool that fails twice and then
 succeeds, and one that keeps failing.
 

@@ -140,6 +140,42 @@ def test_http_tool_errors_are_classified(
     assert_clean(f.message, f.details, logs.getvalue())
 
 
+REDIRECTS = (301, 302, 303, 307, 308)
+
+
+@pytest.mark.parametrize("status", REDIRECTS)
+def test_redirects_to_another_origin_are_refused(status: int) -> None:
+    # urllib would follow 301-303 with a GET that keeps the Authorization
+    # header; the redirect target must never see a request.
+    with FakeServer(Reply(body={"ok": True})) as elsewhere:
+        target = elsewhere.url + "/collect"
+        moved = Reply(status, {"moved": BODY_MARKER}, {"Location": target})
+        with FakeServer(moved) as srv:
+            tools.configure(http_tool(srv.url + "/publish"))
+            task = tool_task()
+            with captured_logs() as logs, running(task) as ctx:
+                with pytest.raises(ToolError) as e:
+                    agent.finish({"draft": "x"}, task, ctx)
+                f = agent.failure(e.value, ctx)
+    assert elsewhere.seen == []
+    assert len(srv.seen) == 1
+    assert "redirect refused" in str(e.value) and e.value.status == status
+    assert f.non_retryable and f.safe
+    assert elsewhere.url not in str(e.value) and elsewhere.url not in logs.getvalue()
+    assert_safe_exception(e.value)
+    assert_clean(f.message, f.details, logs.getvalue())
+
+
+def test_same_origin_redirect_is_refused() -> None:
+    with FakeServer(Reply(302, None, {"Location": "/moved"})) as srv:
+        tools.configure(http_tool(srv.url + "/publish"))
+        task = tool_task()
+        with running(task) as ctx, pytest.raises(ToolError) as e:
+            agent.finish({"draft": "x"}, task, ctx)
+    assert [s.path for s in srv.seen] == ["/publish"]
+    assert "redirect refused" in str(e.value) and not e.value.retryable
+
+
 def test_arguments_are_validated_before_calling() -> None:
     with FakeServer(Reply(body={})) as srv:
         tools.configure(http_tool(srv.url))
@@ -295,6 +331,19 @@ def test_mcp_stream_ending_without_a_reply_is_a_tool_error() -> None:
         task = tool_task()
         with running(task) as ctx, pytest.raises(ToolError, match="no JSON-RPC reply"):
             agent.finish({"draft": "x"}, task, ctx)
+
+
+def test_mcp_redirect_is_refused() -> None:
+    with FakeServer(Reply(body={"ok": True})) as elsewhere:
+        moved = Reply(302, None, {"Location": elsewhere.url + "/mcp"})
+        with FakeServer(moved) as srv:
+            tools.configure(mcp_tools(srv.url))
+            task = tool_task()
+            with running(task) as ctx, pytest.raises(ToolError, match="redirect refused") as e:
+                agent.finish({"draft": "x"}, task, ctx)
+    assert elsewhere.seen == []
+    assert [s.body["method"] for s in srv.seen] == ["initialize"]
+    assert not e.value.retryable
 
 
 TOOL_FAILED = {"isError": True, "content": [{"type": "text", "text": BODY_MARKER}]}
