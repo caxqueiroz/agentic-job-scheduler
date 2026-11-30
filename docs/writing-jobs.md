@@ -141,6 +141,13 @@ paths that must stay inside `AJS_SECRETS_DIR` (a Kubernetes secret volume
 mounted there works); the files are read for every call, so rotated
 certificates are picked up. See [`sdk/python/README.md`](../sdk/python/README.md).
 
+The server's certificate is always verified, against the bundle and by
+name; verification cannot be turned off. The name checked is the URL's
+host, unless the job names the DNS name the server's certificate carries:
+`ajs.ClientTLS(..., server_name="ranker.internal.example.test")` (also sent
+as SNI). Use it when the URL's host is not on the certificate, for example
+an IP address or an alias.
+
 **Signed caller assertions.** A service may also want a fresh signed
 assertion on every call. Add `assertion` to a tool task that uses `tls`;
 every request then carries `Authorization: Bearer <JWT>`, an Ed25519

@@ -110,13 +110,12 @@ class CA:
         )
         return Issued(cert.public_bytes(serialization.Encoding.PEM), key_pem)
 
-    def server(self) -> Issued:
-        """A server certificate for 127.0.0.1 and localhost."""
-        sans: list[x509.GeneralName] = [
-            x509.DNSName("localhost"),
-            x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
-        ]
-        return self._issue("localhost", sans, ExtendedKeyUsageOID.SERVER_AUTH, None)
+    def server(self, dns_names: tuple[str, ...] = ("localhost",), ip: bool = True) -> Issued:
+        """A server certificate for ``dns_names`` and, with ``ip``, 127.0.0.1."""
+        sans: list[x509.GeneralName] = [x509.DNSName(n) for n in dns_names]
+        if ip:
+            sans.append(x509.IPAddress(ipaddress.ip_address("127.0.0.1")))
+        return self._issue(dns_names[0], sans, ExtendedKeyUsageOID.SERVER_AUTH, None)
 
     def client(self, spiffe_id: str, password: bytes | None = None) -> Issued:
         """A client certificate whose only SAN is the SPIFFE ID."""

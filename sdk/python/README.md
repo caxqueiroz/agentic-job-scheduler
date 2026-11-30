@@ -214,7 +214,10 @@ a symbolic link, is refused. Only the names reach the job spec. Files are
 read again for every call, so rotated certificates are picked up. The key
 must not be encrypted. A missing or unreadable file is an `AgentConfigError`
 whose message names no path; a server the bundle does not trust is a
-`ToolError` ("TLS handshake failed").
+`ToolError` ("TLS handshake failed"). The server certificate's name is
+always checked: against the URL's host, or against `ClientTLS(...,
+server_name="...")`, a DNS name set per tool task when the URL's host is
+not on the certificate (also sent as SNI).
 
 **Signed caller assertions.** `tool_task(..., tls=..., assertion=ajs.CallerAssertion(issuer=...,
 audience=..., tenant=..., principal=..., purpose=..., key_id=...,

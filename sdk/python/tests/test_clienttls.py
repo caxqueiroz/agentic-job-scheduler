@@ -6,6 +6,7 @@ Every certificate is a throwaway made by tests/pki.py for this run.
 
 from __future__ import annotations
 
+import ssl
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -261,6 +262,60 @@ def test_rotated_certificates_are_read_again(pki: Pki) -> None:
     assert [uri_sans(s.peer_cert) for s in srv.seen] == [[SPIFFE_ID], [SPIFFE_ID + "-2"]]
 
 
+SERVER_NAME = "ranker-server.example.test"
+
+
+def named_server(pki: Pki, ca: CA | None = None) -> FakeServer:
+    """An https server on 127.0.0.1 whose certificate names only
+    SERVER_NAME (no IP), so the URL's host is not on it."""
+    issued = (ca or pki.ca).server(dns_names=(SERVER_NAME,), ip=False)
+    ctx = server_context(pki.ca, issued, pki.server_dir)
+    return FakeServer(Reply(body={"ok": True}), ssl_context=ctx)
+
+
+def test_the_expected_server_name_replaces_the_urls_host(pki: Pki) -> None:
+    named = {**TLS.to_config(), "server_name": SERVER_NAME}
+    with named_server(pki) as srv:
+        tools.configure(tool_at(srv.url + "/rank"))
+        # The URL's host, 127.0.0.1, is not on the certificate.
+        with pytest.raises(ToolError, match="TLS handshake failed"):
+            call(tls_task())
+        assert call(tls_task(named)) == {"ok": True}
+    assert len(srv.seen) == 1 and uri_sans(srv.seen[0].peer_cert) == [SPIFFE_ID]
+
+
+def test_the_server_certificate_is_still_verified_with_a_server_name(pki: Pki) -> None:
+    # A name the certificate does not carry, and the right name on a
+    # certificate from a CA the bundle does not trust, both fail.
+    tools.configure(tool_at("https://127.0.0.1:9/rank"))
+    for server, name in (
+        (named_server(pki), "other-server.example.test"),
+        (named_server(pki, CA("another synthetic CA")), SERVER_NAME),
+    ):
+        with server as srv:
+            tools.configure(tool_at(srv.url))
+            with pytest.raises(ToolError, match="TLS handshake failed"):
+                call(tls_task({**TLS.to_config(), "server_name": name}))
+        assert srv.seen == []
+
+
+def test_verification_is_never_turned_off(pki: Pki) -> None:
+    for tls in (TLS, ajs.ClientTLS(TLS.cert, TLS.key, TLS.ca, server_name=SERVER_NAME)):
+        ctx = clienttls.ssl_context(tls, "t")
+        assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
+
+
+@pytest.mark.parametrize(
+    "name", ["", "has space.example", "-lead.example", "a" * 64 + ".example", "x/y", "1.2.3.4/8"]
+)
+def test_bad_server_names_are_refused_when_defined_and_when_run(pki: Pki, name: str) -> None:
+    with pytest.raises(ajs.SpecError, match="server_name"):
+        ajs.ClientTLS(cert="c", key="k", ca="a", server_name=name)
+    tools.configure(tool_at("https://127.0.0.1:9/rank"))
+    with pytest.raises(AgentConfigError, match="server_name"):
+        call(tls_task({**TLS.to_config(), "server_name": name}))
+
+
 @ajs.tool_task(tool="blog.publish", idempotency="idempotent", tls=TLS)
 def publish(draft: str) -> dict[str, str]:
     return {"draft": draft}
@@ -270,3 +325,6 @@ def test_the_definition_holds_only_the_names() -> None:
     assert publish.config == {"tool": "blog.publish", "tls": TLS.to_config()}
     assert clienttls.from_config({"tls": TLS.to_config()}, "t") == TLS
     assert clienttls.from_config({}, "t") is None
+    named = ajs.ClientTLS(TLS.cert, TLS.key, TLS.ca, server_name=SERVER_NAME)
+    assert named.to_config() == {**TLS.to_config(), "server_name": SERVER_NAME}
+    assert clienttls.from_config({"tls": named.to_config()}, "t") == named

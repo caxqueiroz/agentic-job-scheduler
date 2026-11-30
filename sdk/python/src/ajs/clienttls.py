@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import ssl
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -29,7 +30,17 @@ SECRETS_DIR_ENV: Final = "AJS_SECRETS_DIR"
 #: Longest secret name accepted.
 MAX_NAME: Final = 255
 _FIELDS: Final = ("cert", "key", "ca")
+_OPTIONAL: Final = ("server_name",)
 _NAME_RE: Final = re.compile(r"[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*")
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_DNS_RE: Final = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
+
+
+def server_name_problem(name: object) -> str | None:
+    """Why ``name`` is not a valid expected server name, or None."""
+    if not isinstance(name, str) or len(name) > 253 or not _DNS_RE.fullmatch(name):
+        return "must be a DNS name such as tool.example.test"
+    return None
 
 
 def name_problem(name: object) -> str | None:
@@ -51,11 +62,17 @@ class ClientTLS:
     worker's ``AJS_SECRETS_DIR``: the client certificate (PEM, optionally
     followed by its chain), its private key (PEM, not encrypted) and the CA
     bundle that signs the tool's server certificate. Only that bundle is
-    trusted for the call."""
+    trusted for the call.
+
+    The server certificate is always verified, name included. By default
+    the name is the tool URL's host; ``server_name`` names the DNS name the
+    certificate must carry instead (it is also sent as SNI), for a URL whose
+    host is not on the certificate."""
 
     cert: str
     key: str
     ca: str
+    server_name: str | None = None
 
     def __post_init__(self) -> None:
         problems = []
@@ -63,11 +80,18 @@ class ClientTLS:
             problem = name_problem(getattr(self, field))
             if problem is not None:
                 problems.append(f"tls {field}: {problem}")
+        if self.server_name is not None:
+            problem = server_name_problem(self.server_name)
+            if problem is not None:
+                problems.append(f"tls server_name: {problem}")
         if problems:
             raise SpecError(problems)
 
     def to_config(self) -> dict[str, str]:
-        return {"cert": self.cert, "key": self.key, "ca": self.ca}
+        out = {"cert": self.cert, "key": self.key, "ca": self.ca}
+        if self.server_name is not None:
+            out["server_name"] = self.server_name
+        return out
 
 
 def from_config(config: Mapping[str, object], task: str) -> ClientTLS | None:
@@ -80,11 +104,22 @@ def from_config(config: Mapping[str, object], task: str) -> ClientTLS | None:
         return None
     if (
         not isinstance(raw, Mapping)
-        or set(raw) != set(_FIELDS)
+        or not set(_FIELDS) <= set(raw) <= {*_FIELDS, *_OPTIONAL}
         or any(name_problem(raw[f]) is not None for f in _FIELDS)
+        or ("server_name" in raw and server_name_problem(raw["server_name"]) is not None)
     ):
-        raise AgentConfigError(task, "tls must name cert, key and ca as relative secret names")
-    return ClientTLS(str(raw["cert"]), str(raw["key"]), str(raw["ca"]))
+        raise AgentConfigError(
+            task,
+            "tls must name cert, key and ca as relative secret names "
+            "(and optionally a DNS server_name)",
+        )
+    server_name = raw.get("server_name")
+    return ClientTLS(
+        str(raw["cert"]),
+        str(raw["key"]),
+        str(raw["ca"]),
+        server_name=str(server_name) if server_name is not None else None,
+    )
 
 
 def secrets_root(task: str, env: Mapping[str, str] | None = None) -> Path:
@@ -123,16 +158,49 @@ def _no_password() -> bytes:
     return b""
 
 
+class _ToolContext(ssl.SSLContext):
+    """A client context that checks the server certificate against
+    ``expected_name`` when one is set, instead of the URL's host. Only the
+    name changes: the certificate is still verified against the CA bundle,
+    and its name is still checked."""
+
+    expected_name: str | None = None
+
+    def wrap_socket(
+        self,
+        sock: socket.socket,
+        server_side: bool = False,
+        do_handshake_on_connect: bool = True,
+        suppress_ragged_eofs: bool = True,
+        server_hostname: str | bytes | None = None,
+        session: ssl.SSLSession | None = None,
+    ) -> ssl.SSLSocket:
+        return super().wrap_socket(
+            sock,
+            server_side=server_side,
+            do_handshake_on_connect=do_handshake_on_connect,
+            suppress_ragged_eofs=suppress_ragged_eofs,
+            server_hostname=self.expected_name or server_hostname,
+            session=session,
+        )
+
+
 def ssl_context(tls: ClientTLS, task: str, env: Mapping[str, str] | None = None) -> ssl.SSLContext:
     """A TLS context that presents the client certificate and trusts only
     the CA bundle. Raises :class:`AgentConfigError` when a file is missing,
     outside ``AJS_SECRETS_DIR`` or cannot be loaded."""
     root = secrets_root(task, env)
     cert, key, ca = (secret_path(n, root, task) for n in (tls.cert, tls.key, tls.ca))
-    ctx: ssl.SSLContext | None = None
+    ctx: _ToolContext | None = None
     try:
-        ctx = ssl.create_default_context(cafile=str(ca))
+        # As ssl.create_default_context does for a client, with only the
+        # bundle trusted.
+        ctx = _ToolContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.check_hostname = True
+        ctx.load_verify_locations(cafile=str(ca))
         ctx.load_cert_chain(certfile=str(cert), keyfile=str(key), password=_no_password)
+        ctx.expected_name = tls.server_name
     except (ssl.SSLError, OSError, ValueError):
         ctx = None
     if ctx is None:
