@@ -1,8 +1,6 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
-import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
 import { App } from "../App";
@@ -40,6 +38,7 @@ import {
 } from "../gen/ajs/v1/run_pb";
 import { ScheduleService, type JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
+import { renderApp as renderWithProviders } from "./render";
 
 // Synthetic data only.
 export const validToken = "ajs_test-token";
@@ -484,9 +483,5 @@ export function renderApp(b: Backend, path: string, signedIn = true) {
   if (signedIn) {
     sessionStorage.setItem("ajs.token", validToken);
   }
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <App makeTransport={transportFor(b)} />
-    </MemoryRouter>,
-  );
+  return renderWithProviders(<App makeTransport={transportFor(b)} />, { initialEntries: [path] });
 }
