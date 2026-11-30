@@ -27,6 +27,10 @@ different for each fan-out item: in the ``Idempotency-Key`` header (or
 the key as that argument; the schema must then allow it. Header values from
 ``headers_from_env`` and the key are never logged.
 
+A tool task's ``tls`` setting (:class:`~ajs.clienttls.ClientTLS`) makes every
+request of the call present a client certificate over https; see
+:mod:`ajs.clienttls`. Redirects are never followed.
+
 Errors are classified: :class:`~ajs.errors.ToolError`,
 :class:`~ajs.errors.ToolTimeout`, :class:`~ajs.errors.RateLimited`,
 :class:`~ajs.errors.InvalidToolArguments` and :class:`~ajs.errors.UnknownTool`.
@@ -37,13 +41,15 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import ssl
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from . import _http
+from . import _http, clienttls
+from .clienttls import ClientTLS
 from .errors import (
     AgentConfigError,
     InvalidToolArguments,
@@ -181,9 +187,19 @@ def _headers(tool: Tool) -> dict[str, str]:
     return out
 
 
-def call(tool: Tool, arguments: Mapping[str, Any], idempotency_key: str) -> dict[str, Any]:
+def call(
+    tool: Tool,
+    arguments: Mapping[str, Any],
+    idempotency_key: str,
+    *,
+    tls: ClientTLS | None = None,
+) -> dict[str, Any]:
     """Validate ``arguments`` and call ``tool``. Returns the tool's result as
-    a JSON object (a non-object result is returned as ``{"result": ...}``)."""
+    a JSON object (a non-object result is returned as ``{"result": ...}``).
+
+    With ``tls``, every request of the call presents that client certificate
+    and trusts only that CA bundle; the tool's URL must then be https. The
+    files are read for each call, so rotated certificates are picked up."""
     args = dict(arguments)
     if tool.kind == "mcp" and tool.idempotency_argument:
         args[tool.idempotency_argument] = idempotency_key
@@ -192,16 +208,23 @@ def call(tool: Tool, arguments: Mapping[str, Any], idempotency_key: str) -> dict
         raise InvalidToolArguments(
             tool.name, "arguments do not match the input schema: " + ", ".join(problems)
         )
+    context = None
+    if tls is not None:
+        if not tool.url.startswith("https://"):
+            raise AgentConfigError(tool.name, "a tool task with tls needs an https tool url")
+        context = clienttls.ssl_context(tls, tool.name)
     if tool.kind == "http":
-        return _call_http(tool, args, idempotency_key)
-    return _MCPSession(tool).call(args, idempotency_key)
+        return _call_http(tool, args, idempotency_key, context)
+    return _MCPSession(tool, context).call(args, idempotency_key)
 
 
 def _as_object(value: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, Mapping) else {"result": value}
 
 
-def _call_http(tool: Tool, args: Mapping[str, Any], key: str) -> dict[str, Any]:
+def _call_http(
+    tool: Tool, args: Mapping[str, Any], key: str, context: ssl.SSLContext | None
+) -> dict[str, Any]:
     error, timeout = _tool_errors(tool.name)
     headers = _headers(tool)
     headers[tool.idempotency_header] = key
@@ -214,6 +237,7 @@ def _call_http(tool: Tool, args: Mapping[str, Any], key: str) -> dict[str, Any]:
         error=error,
         timeout_error=timeout,
         method=tool.method,
+        ssl_context=context,
     )
     if not resp.body.strip():
         return {}
@@ -240,8 +264,9 @@ class _MCPSession:
     """A minimal MCP client over streamable HTTP: ``initialize``, then one
     ``tools/call``. Responses may be JSON or a server-sent event stream."""
 
-    def __init__(self, tool: Tool) -> None:
+    def __init__(self, tool: Tool, context: ssl.SSLContext | None = None) -> None:
         self.tool = tool
+        self.context = context
         self.session: str | None = None
         self.error, self.timeout_error = _tool_errors(tool.name)
 
@@ -272,6 +297,7 @@ class _MCPSession:
             error=self.error,
             timeout_error=self.timeout_error,
             accept_event=None if notify else is_reply,
+            ssl_context=self.context,
         )
         sid = _http.request_id(resp.headers, "mcp-session-id")
         if sid:

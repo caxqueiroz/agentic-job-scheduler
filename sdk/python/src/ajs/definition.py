@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any, Final, Literal, overload
 
+from ajs.clienttls import ClientTLS
 from ajs.errors import SpecError
 
 type Kind = Literal["python", "llm", "tool", "approval"]
@@ -463,11 +464,20 @@ def tool_task(
     outputs: Mapping[str, Mapping[str, object]] | Sequence[str] | None = None,
     config: Mapping[str, object] | None = None,
     optional: bool = False,
+    tls: ClientTLS | None = None,
 ) -> Callable[[TaskFunction], Task]:
-    """Declare a tool task. Tools have side effects, so idempotency is required."""
+    """Declare a tool task. Tools have side effects, so idempotency is required.
+
+    ``tls`` makes every request of the call present a client certificate and
+    trust only a CA bundle (mutual TLS). It names files mounted from secrets
+    on the worker, relative to ``AJS_SECRETS_DIR``; only the names go into
+    the job spec. The tool's URL must be https.
+    """
     merged: dict[str, object] = dict(config or {})
     if tool is not None:
         merged["tool"] = tool
+    if tls is not None:
+        merged["tls"] = tls.to_config()
     return task(
         id=id,
         kind="tool",

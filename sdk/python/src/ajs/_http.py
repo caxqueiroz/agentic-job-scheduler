@@ -146,12 +146,16 @@ def post_json(
     except TimeoutError:
         failure = (timeout_error or error)("timed out", None, True)
     except urllib.error.URLError as e:
-        timed_out = isinstance(e.reason, TimeoutError)
-        failure = (
-            (timeout_error or error)("timed out", None, True)
-            if timed_out
-            else error("connection failed", None, True)
-        )
+        if isinstance(e.reason, TimeoutError):
+            failure = (timeout_error or error)("timed out", None, True)
+        elif isinstance(e.reason, ssl.SSLError):
+            # An untrusted server certificate or a refused client one.
+            failure = error("TLS handshake failed", None, True)
+        else:
+            failure = error("connection failed", None, True)
+    except ssl.SSLError:
+        # With TLS 1.3 a refused client certificate shows up on the first read.
+        failure = error("TLS handshake failed", None, True)
     except OSError:
         failure = error("connection failed", None, True)
     except http.client.HTTPException:

@@ -183,6 +183,7 @@ and cost are recorded for the attempt, also when the attempt then fails
 | `AJS_LLM_PRICES_FILE` | | JSON `{"<model>": {"input": "3.00", "output": "15.00"}}`, USD per million tokens, at most 6 decimals |
 | `AJS_LLM_TIMEOUT` | `120` | Seconds per call |
 | `AJS_TOOLS_FILE` | | JSON tool declarations, see `ajs/tools.py` |
+| `AJS_SECRETS_DIR` | | Directory the secrets named by `ajs.ClientTLS` are mounted under; required by tool tasks with `tls` |
 
 Costs are exact integers in pico-USD (1e-12 USD). A model without a price
 records its tokens but no cost, and the run's cost is marked incomplete.
@@ -202,6 +203,18 @@ Every call carries the task's idempotency key (the same on every
 attempt, distinct per fan-out item): an `Idempotency-Key` header for HTTP,
 `params._meta.idempotency_key` for MCP. Errors are `ToolError`,
 `ToolTimeout`, `RateLimited`, `InvalidToolArguments` or `UnknownTool`.
+Redirects are never followed: a 3xx answer is a non-retryable `ToolError`.
+
+**Mutual TLS.** `tool_task(..., tls=ajs.ClientTLS(cert=..., key=...,
+ca=...))` presents a client certificate on every request of the call and
+trusts only the CA bundle; the tool's URL must be https. The three names are
+relative paths under the worker's `AJS_SECRETS_DIR` (mounted secrets, e.g.
+a Kubernetes secret volume); a name that leaves that directory, by `..` or
+a symbolic link, is refused. Only the names reach the job spec. Files are
+read again for every call, so rotated certificates are picked up. The key
+must not be encrypted. A missing or unreadable file is an `AgentConfigError`
+whose message names no path; a server the bundle does not trust is a
+`ToolError` ("TLS handshake failed").
 
 **`approval` tasks.** `ajs.approval("review", message=..., wait=timedelta(days=2),
 on_timeout="reject")` waits for `RunService.Approve` or `Reject` (scope

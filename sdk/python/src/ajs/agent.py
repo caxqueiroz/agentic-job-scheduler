@@ -20,7 +20,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Final
 
-from . import llm, runtime, tools
+from . import clienttls, llm, runtime, tools
 from .errors import AgentConfigError, InvalidToolArguments, SafeError
 
 ENVELOPE_KEY: Final = "$ajs"
@@ -46,11 +46,12 @@ def finish(value: object, task: runtime.TaskInput, ctx: runtime.TaskContext) -> 
         if not isinstance(name, str) or not name:
             raise AgentConfigError(task.task_id, "a tool task needs tool= in its definition")
         tool = tools.current_tools().get(name)
+        tls = clienttls.from_config(task.config, task.task_id)
         if value is None:
             value = {}
         if not isinstance(value, Mapping):
             raise InvalidToolArguments(name, "a tool task must return its arguments as a dict")
-        return tools.call(tool, value, ctx.idempotency_key)
+        return tools.call(tool, value, ctx.idempotency_key, tls=tls)
     return value
 
 

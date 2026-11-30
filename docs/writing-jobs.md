@@ -116,6 +116,29 @@ retryable `ToolError`, a 429 is `RateLimited`, a timeout is `ToolTimeout`.
 Redirects are never followed, so credentials only ever reach the declared
 URL: a 3xx answer fails the call with a non-retryable `ToolError`
 (model providers likewise).
+
+**Tools behind mutual TLS.** A tool task can present a client certificate
+and trust only a given CA bundle. Name the three files in the definition;
+they are mounted from secrets on the worker under `AJS_SECRETS_DIR`, and
+only their names go into the job spec:
+
+```python
+CLIENT = ajs.ClientTLS(cert="tool-client/tls.crt", key="tool-client/tls.key",
+                       ca="tool-ca/ca.crt")
+
+
+@ajs.tool_task(tool="ranker.rank", idempotency="idempotent", tls=CLIENT)
+def rank(items: list[str]) -> dict[str, object]:
+    return {"items": items}
+```
+
+The tool's URL in `AJS_TOOLS_FILE` must be https. A Connect RPC with the
+JSON codec is an `http` tool: `POST` to `https://<host>/<package.Service>/<Method>`;
+Connect error codes arrive as HTTP statuses, so `resource_exhausted` (429)
+is `RateLimited` and `unavailable` (503) is retried. Names are relative
+paths that must stay inside `AJS_SECRETS_DIR` (a Kubernetes secret volume
+mounted there works); the files are read for every call, so rotated
+certificates are picked up. See [`sdk/python/README.md`](../sdk/python/README.md).
 [`flaky.py`](../examples/flaky.py) shows a tool that fails twice and then
 succeeds, and one that keeps failing.
 

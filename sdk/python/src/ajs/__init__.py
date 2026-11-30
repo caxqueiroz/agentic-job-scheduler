@@ -6,6 +6,7 @@ runs a task, ``ajs.current_task()`` gives its context.
 """
 
 from ajs.builder import build, build_all, jobs_in, spec_from_job
+from ajs.clienttls import ClientTLS
 from ajs.definition import (
     Branch,
     Job,
@@ -30,6 +31,7 @@ from ajs.spec import JobSpec, compute_version
 
 __all__ = [
     "Branch",
+    "ClientTLS",
     "Job",
     "JobInput",
     "JobSpec",
