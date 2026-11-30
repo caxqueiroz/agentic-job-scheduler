@@ -14,6 +14,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"go.temporal.io/sdk/workflow"
 
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/testtemporal"
 )
@@ -242,5 +243,71 @@ func eventually(t *testing.T, ok func() bool, msg string) {
 			t.Fatal(msg)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// TestRunTimesMatchTemporal checks the Go matcher against the times
+// Temporal itself computes, including clock changes inside Temporal's
+// list: a wall time in a spring-forward gap does not fire and one that
+// happens twice fires twice.
+func TestRunTimesMatchTemporal(t *testing.T) {
+	c := testtemporal.Client(t)
+	ctx := context.Background()
+	s := NewTemporalScheduler(c, "orch-test")
+	now := time.Now()
+	local := func(days, hour int) LocalTime {
+		d := now.UTC().AddDate(0, 0, days)
+		return LocalTime{Date: calendar.Date{Year: d.Year(), Month: d.Month(), Day: d.Day()}, Hour: hour}
+	}
+	skip := now.UTC().AddDate(0, 0, 3)
+	tests := []struct {
+		name string
+		w    Wanted
+	}{
+		{"every 15 minutes", Wanted{Cron: "*/15 * * * *", Timezone: "UTC"}},
+		{"weekdays in Sao Paulo", Wanted{Cron: "0 9 * * MON-FRI", Timezone: "America/Sao_Paulo"}},
+		{"monthly", Wanted{Cron: "30 6 1 * *", Timezone: "UTC"}},
+		{"first of the month if Monday", Wanted{Cron: "0 9 1 * MON", Timezone: "UTC"}},
+		{"Sunday as 7", Wanted{Cron: "0 0 * * 7", Timezone: "UTC"}},
+		{"calendar", Wanted{
+			Cron: "0 10 * * *", Timezone: "UTC", Weekend: []time.Weekday{time.Saturday, time.Sunday},
+			SkipDates: []calendar.Date{{Year: skip.Year(), Month: skip.Month(), Day: skip.Day()}},
+		}},
+		{"business days", Wanted{Timezone: "UTC", RunAt: []LocalTime{local(20, 10), local(50, 10), local(80, 10)}}},
+		{"Sundays in March, with the gap", Wanted{Cron: "30 2 * 3 SUN", Timezone: "America/New_York"}},
+		{"Sundays in November, with the fall-back hour", Wanted{Cron: "30 1 * 11 SUN", Timezone: "America/New_York"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := tt.w
+			w.ScheduleID, w.NamespaceID, w.JobVersionID = "ajs-test-"+uuid.NewString(), uuid.New(), uuid.New()
+			w.Overlap = OverlapSkip
+			if err := s.Apply(ctx, w); err != nil {
+				t.Fatalf("apply: %v", err)
+			}
+			t.Cleanup(func() { _ = s.Delete(context.Background(), w.ScheduleID) })
+			theirs, err := s.NextTimes(ctx, w.ScheduleID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n := min(len(theirs), 10)
+			if n == 0 {
+				t.Fatal("Temporal returned no next times")
+			}
+			// Temporal looks years ahead for a sparse rule, past the
+			// 400-day window the API uses, so cover exactly its list.
+			ours, _, err := RunTimes(w, now, theirs[n-1].Add(time.Second), n)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(ours) != n {
+				t.Fatalf("Go has %d times, Temporal %d", len(ours), n)
+			}
+			for i := range n {
+				if !ours[i].Equal(theirs[i]) {
+					t.Errorf("time %d: Go %v, Temporal %v", i, ours[i].UTC(), theirs[i].UTC())
+				}
+			}
+		})
 	}
 }

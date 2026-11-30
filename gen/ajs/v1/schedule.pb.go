@@ -47,9 +47,8 @@ type JobSchedule struct {
 	// The rule in words, e.g. "1st business day of the month at 10:00,
 	// America/Sao_Paulo, calendar br".
 	Description string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
-	// The next (at most 5) times Temporal will start a run, as it reports
-	// them. Empty with next_run_times_unavailable when Temporal couldn't be
-	// asked.
+	// The next (at most 20) times a run starts, computed from the schedule
+	// and its calendar.
 	NextRunTimes            []*timestamppb.Timestamp `protobuf:"bytes,14,rep,name=next_run_times,json=nextRunTimes,proto3" json:"next_run_times,omitempty"`
 	NextRunTimesUnavailable bool                     `protobuf:"varint,15,opt,name=next_run_times_unavailable,json=nextRunTimesUnavailable,proto3" json:"next_run_times_unavailable,omitempty"`
 	// Set from 60 days before the calendar's holiday list runs out, e.g.

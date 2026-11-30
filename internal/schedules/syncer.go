@@ -151,54 +151,7 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 // calendar). It runs under the row's lock: a calendar change bumps the
 // row's generation, so it waits for this sync and is applied next.
 func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) (w Wanted, horizon pgtype.Timestamptz, err error) {
-	w = wantedFrom(row)
-	if row.CalendarID == nil {
-		return w, horizon, nil
-	}
-	loc, err := time.LoadLocation(row.Timezone)
-	if err != nil {
-		return w, horizon, fmt.Errorf("schedule time zone: %w", err)
-	}
-	cal, err := q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: row.NamespaceID, ID: *row.CalendarID})
-	if err != nil {
-		return w, horizon, fmt.Errorf("get calendar: %w", err)
-	}
-	y, m, d := s.cfg.Now().In(loc).Date()
-	from := calendar.Date{Year: y, Month: m, Day: d}
-	to := from.AddMonths(Horizon)
-	hs, err := q.ListCalendarHolidays(ctx, db.ListCalendarHolidaysParams{
-		NamespaceID: row.NamespaceID, CalendarID: cal.ID, FromDate: pgDate(from), ToDate: pgDate(to),
-	})
-	if err != nil {
-		return w, horizon, fmt.Errorf("list holidays: %w", err)
-	}
-	weekend := calendar.ISOWeekdays(cal.WeekendDays)
-	holidays := make([]calendar.Holiday, len(hs))
-	for i, h := range hs {
-		hy, hm, hd := h.Date.Time.Date()
-		holidays[i] = calendar.Holiday{Date: calendar.Date{Year: hy, Month: hm, Day: hd}, Name: h.Name}
-	}
-	end := to.AddDays(1)
-	horizon = pgtype.Timestamptz{Time: time.Date(end.Year, end.Month, end.Day, 0, 0, 0, 0, loc), Valid: true}
-	if !row.BusinessDayN.Valid {
-		w.Weekend = weekend
-		for _, h := range holidays {
-			w.SkipDates = append(w.SkipDates, h.Date)
-		}
-		return w, horizon, nil
-	}
-	c, err := calendar.New(weekend, holidays)
-	if err != nil {
-		return w, horizon, fmt.Errorf("calendar %s: %w", cal.Name, err)
-	}
-	hour, minute, err := ParseAt(row.BusinessDayAt.String)
-	if err != nil {
-		return w, horizon, err
-	}
-	for _, d := range c.NthBusinessDays(int(row.BusinessDayN.Int16), from, to) {
-		w.RunAt = append(w.RunAt, LocalTime{Date: d, Hour: hour, Minute: minute})
-	}
-	return w, horizon, nil
+	return WantedAt(ctx, q, row, s.cfg.Now())
 }
 
 // ParseAt parses a business-day time of day, HH:MM.

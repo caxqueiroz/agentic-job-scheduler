@@ -77,28 +77,36 @@ func (h *handlers) schedule(ctx context.Context, j db.Job) (*ajsv1.JobSchedule, 
 		out.CoverageWarning = coverageWarning(cal, row.Timezone)
 	}
 	out.Description = schedules.Describe(spec)
-	h.nextRunTimes(ctx, row.TemporalScheduleID, out)
+	h.nextRunTimes(ctx, row, out)
 	return out, nil
 }
 
-// maxNextRunTimes is how many upcoming run times a schedule shows.
-const maxNextRunTimes = 5
+const (
+	// maxNextRunTimes is how many upcoming run times a schedule shows.
+	maxNextRunTimes = 20
+	// nextRunWindow is how far ahead they are looked for.
+	nextRunWindow = 400 * 24 * time.Hour
+)
 
-// nextRunTimes fills in the schedule's next run times from Temporal. A
-// failure doesn't fail the call: the schedule says the times are
-// unavailable.
-func (h *handlers) nextRunTimes(ctx context.Context, scheduleID string, out *ajsv1.JobSchedule) {
-	if h.schedules == nil {
-		out.NextRunTimesUnavailable = true
+// nextRunTimes fills in the schedule's next run times, computed from the
+// row and its calendar. A paused schedule has none. A failure doesn't fail
+// the call: the schedule says the times are unavailable.
+func (h *handlers) nextRunTimes(ctx context.Context, row db.JobSchedule, out *ajsv1.JobSchedule) {
+	if row.Paused {
 		return
 	}
-	next, err := h.schedules.NextTimes(ctx, scheduleID)
+	now := h.now()
+	w, _, err := schedules.WantedAt(ctx, h.q, row, now)
+	var next []time.Time
+	if err == nil {
+		next, _, err = schedules.RunTimes(w, now, now.Add(nextRunWindow), maxNextRunTimes)
+	}
 	if err != nil {
-		h.logger.WarnContext(ctx, "next run times unavailable", "schedule_id", scheduleID, "error", err)
+		h.logger.WarnContext(ctx, "next run times unavailable", "schedule_id", row.TemporalScheduleID, "error", err)
 		out.NextRunTimesUnavailable = true
 		return
 	}
-	for _, t := range next[:min(len(next), maxNextRunTimes)] {
+	for _, t := range next {
 		out.NextRunTimes = append(out.NextRunTimes, timestamppb.New(t))
 	}
 }

@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -197,15 +196,6 @@ func TestDeployRacesSetHolidays(t *testing.T) {
 	}
 }
 
-func sevenTimes() []time.Time {
-	base := time.Date(2026, time.December, 1, 13, 0, 0, 0, time.UTC)
-	out := make([]time.Time, 7)
-	for i := range out {
-		out[i] = base.AddDate(0, i, 0)
-	}
-	return out
-}
-
 func getSchedule(t *testing.T, c clients, job string) *ajsv1.JobSchedule {
 	t.Helper()
 	resp, err := c.schedules.GetSchedule(context.Background(), connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: job}))
@@ -216,8 +206,7 @@ func getSchedule(t *testing.T, c clients, job string) *ajsv1.JobSchedule {
 }
 
 func TestGetScheduleBusinessDay(t *testing.T) {
-	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, next: sevenTimes()}
-	h := newHarnessWith(t, mem)
+	h := newSchedHarness(t)
 	a := h.clients(h.token("team-a", auth.ScopeAdmin))
 	createCalendar(t, a, "br")
 	loc, _ := time.LoadLocation("America/Sao_Paulo")
@@ -234,8 +223,16 @@ func TestGetScheduleBusinessDay(t *testing.T) {
 	if want := "1st business day of the month at 10:00, America/Sao_Paulo, calendar br"; s.GetDescription() != want {
 		t.Fatalf("description = %q, want %q", s.GetDescription(), want)
 	}
-	if got := s.GetNextRunTimes(); len(got) != 5 || !got[0].AsTime().Equal(sevenTimes()[0]) || !got[4].AsTime().Equal(sevenTimes()[4]) {
-		t.Fatalf("next run times = %v, want the first 5", got)
+	// The first business day of each month in the next 400 days, at 10:00
+	// in Sao Paulo (UTC-3).
+	got := s.GetNextRunTimes()
+	if len(got) < 12 || len(got) > 14 {
+		t.Fatalf("next run times = %v, want about 13", got)
+	}
+	for i, g := range got {
+		if g.AsTime().UTC().Format("15:04") != "13:00" || (i > 0 && !g.AsTime().After(got[i-1].AsTime())) {
+			t.Fatalf("next run time %d = %v, want 13:00 UTC and ascending", i, g.AsTime())
+		}
 	}
 	if s.GetNextRunTimesUnavailable() {
 		t.Fatal("next run times flagged unavailable")
@@ -254,10 +251,13 @@ func TestGetScheduleBusinessDay(t *testing.T) {
 }
 
 func TestGetScheduleNextTimesUnavailable(t *testing.T) {
-	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, nextErr: errors.New("temporal unavailable")}
-	h := newHarnessWith(t, mem)
+	h := newSchedHarness(t)
 	a := h.clients(h.token("team-a", auth.ScopeAdmin))
 	mustDeploy(t, a, "nightly", scheduledSpec(t, map[string]any{"cron": "0 5 * * *"}))
+	// A time zone the server can't load makes the computation fail.
+	if _, err := h.pool.Exec(context.Background(), `UPDATE job_schedules SET timezone = 'Mars/Base'`); err != nil {
+		t.Fatal(err)
+	}
 	s := getSchedule(t, a, "nightly")
 	if len(s.GetNextRunTimes()) != 0 || !s.GetNextRunTimesUnavailable() {
 		t.Fatalf("schedule = %v, want no next run times, flagged unavailable", s)
@@ -265,12 +265,11 @@ func TestGetScheduleNextTimesUnavailable(t *testing.T) {
 }
 
 func TestDeployResponseHasNextRuns(t *testing.T) {
-	mem := &memScheduler{schedules: map[string]schedules.Wanted{}, next: sevenTimes()}
-	h := newHarnessWith(t, mem)
+	h := newSchedHarness(t)
 	a := h.clients(h.token("team-a", auth.ScopeAdmin))
 	createCalendar(t, a, "br")
 	s := mustDeploy(t, a, "reports", scheduledSpec(t, businessDay("br", 1))).GetSchedule()
-	if s.GetDescription() == "" || len(s.GetNextRunTimes()) != 5 {
+	if s.GetDescription() == "" || len(s.GetNextRunTimes()) == 0 {
 		t.Fatalf("deploy response schedule = %v", s)
 	}
 	if want := "calendar br has no holidays entered; runs ignore holidays"; s.GetCoverageWarning() != want {
