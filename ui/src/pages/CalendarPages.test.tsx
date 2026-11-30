@@ -222,6 +222,29 @@ describe("calendar page", () => {
     await waitFor(() => expect(screen.queryByRole("region", { name: "Edit holidays" })).not.toBeInTheDocument());
   });
 
+  it("locks the year while the holiday editor is open, so a draft is never dropped", async () => {
+    today("2026-06-01");
+    const user = userEvent.setup();
+    renderApp(backend({ scopes: admin, calendars: [calendar("br")] }), "/calendars/br");
+    await user.click(await screen.findByRole("button", { name: "Edit holidays" }));
+    const editor = await screen.findByRole("region", { name: "Edit holidays" });
+    await user.type(within(editor).getByLabelText("Name of row 1"), " draft");
+    const reason = "Save or cancel your holiday edits first";
+    for (const control of [
+      screen.getByRole("button", { name: "Previous year" }),
+      screen.getByRole("button", { name: "Next year" }),
+      screen.getByLabelText("Year"),
+    ]) {
+      expect(control).toBeDisabled();
+      expect(control).toHaveAttribute("title", reason);
+    }
+    expect(screen.getByRole("region", { name: "Edit holidays" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit holidays" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Next year" })).toBeEnabled());
+    expect(screen.getByLabelText("Year")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Previous year" })).not.toHaveAttribute("title");
+  });
+
   it("changes the year with the selector and the arrows", async () => {
     today("2026-06-01");
     const user = userEvent.setup();

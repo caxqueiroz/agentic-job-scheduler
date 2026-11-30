@@ -126,13 +126,16 @@ export function CalendarPage() {
     setTab("holidays");
   };
 
+  // The editor holds one year's draft, so the year stays put while it is open.
+  const yearLocked = admin && editing;
+  const lock = yearLocked ? { disabled: true, title: "Save or cancel your holiday edits first" } : {};
   const yearSwitcher = (
     <Flex align="center" gap="1">
-      <IconButton size="xs" variant="outline" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
+      <IconButton size="xs" variant="outline" aria-label="Previous year" onClick={() => setYear((y) => y - 1)} {...lock}>
         <LuChevronLeft />
       </IconButton>
-      <NativeSelect.Root size="xs" w="20">
-        <NativeSelect.Field aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+      <NativeSelect.Root size="xs" w="20" disabled={yearLocked}>
+        <NativeSelect.Field aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))} {...lock}>
           {[...years]
             .sort((a, b) => a - b)
             .map((y) => (
@@ -143,7 +146,7 @@ export function CalendarPage() {
         </NativeSelect.Field>
         <NativeSelect.Indicator />
       </NativeSelect.Root>
-      <IconButton size="xs" variant="outline" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
+      <IconButton size="xs" variant="outline" aria-label="Next year" onClick={() => setYear((y) => y + 1)} {...lock}>
         <LuChevronRight />
       </IconButton>
     </Flex>
