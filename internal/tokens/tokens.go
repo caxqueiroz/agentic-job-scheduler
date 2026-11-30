@@ -110,7 +110,7 @@ func (s *Store) LookupToken(ctx context.Context, hash []byte) (auth.Principal, e
 		scopes = append(scopes, auth.Scope(s))
 	}
 	return auth.Principal{
-		TokenID: row.ID, NamespaceID: row.NamespaceID, NamespaceName: row.NamespaceName, Scopes: scopes,
+		TokenID: row.ID, TokenName: row.Name, NamespaceID: row.NamespaceID, NamespaceName: row.NamespaceName, Scopes: scopes,
 	}, nil
 }
 

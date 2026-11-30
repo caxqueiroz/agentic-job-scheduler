@@ -116,3 +116,12 @@ JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
 WHERE s.namespace_id = @namespace_id AND s.calendar_id = @calendar_id AND NOT s.deleted
   AND s.business_day_n IS NOT NULL
 ORDER BY abs(s.business_day_n) DESC, j.name;
+
+-- name: ListNamespaceSchedules :many
+-- Every live (not deleted) schedule of the namespace, paused ones included,
+-- with its job's name.
+SELECT sqlc.embed(s), j.name AS job_name
+FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = @namespace_id AND NOT s.deleted
+ORDER BY j.name;

@@ -64,7 +64,9 @@ type WhoAmIResponse struct {
 	// Scopes the token carries. ADMIN implies every other scope.
 	Scopes []Scope `protobuf:"varint,2,rep,packed,name=scopes,proto3,enum=ajs.v1.Scope" json:"scopes,omitempty"`
 	// ID of the token (never the secret).
-	TokenId       string `protobuf:"bytes,3,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
+	TokenId string `protobuf:"bytes,3,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
+	// Name of the token (never the secret).
+	TokenName     string `protobuf:"bytes,4,opt,name=token_name,json=tokenName,proto3" json:"token_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -120,16 +122,25 @@ func (x *WhoAmIResponse) GetTokenId() string {
 	return ""
 }
 
+func (x *WhoAmIResponse) GetTokenName() string {
+	if x != nil {
+		return x.TokenName
+	}
+	return ""
+}
+
 var File_ajs_v1_auth_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"\x11ajs/v1/auth.proto\x12\x06ajs.v1\x1a\x12ajs/v1/token.proto\"\x0f\n" +
-	"\rWhoAmIRequest\"p\n" +
+	"\rWhoAmIRequest\"\x8f\x01\n" +
 	"\x0eWhoAmIResponse\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12%\n" +
 	"\x06scopes\x18\x02 \x03(\x0e2\r.ajs.v1.ScopeR\x06scopes\x12\x19\n" +
-	"\btoken_id\x18\x03 \x01(\tR\atokenId2H\n" +
+	"\btoken_id\x18\x03 \x01(\tR\atokenId\x12\x1d\n" +
+	"\n" +
+	"token_name\x18\x04 \x01(\tR\ttokenName2H\n" +
 	"\vAuthService\x129\n" +
 	"\x06WhoAmI\x12\x15.ajs.v1.WhoAmIRequest\x1a\x16.ajs.v1.WhoAmIResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 

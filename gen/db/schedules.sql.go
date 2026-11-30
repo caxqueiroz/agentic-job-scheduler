@@ -240,6 +240,65 @@ func (q *Queries) ListJobNamesUsingCalendar(ctx context.Context, arg ListJobName
 	return items, nil
 }
 
+const listNamespaceSchedules = `-- name: ListNamespaceSchedules :many
+SELECT s.namespace_id, s.job_id, s.job_version_id, s.temporal_schedule_id, s.cron, s.timezone, s.overlap, s.paused, s.pause_note, s.deleted, s.generation, s.synced_generation, s.sync_error, s.sync_failed_at, s.synced_at, s.tombstone_checked_at, s.created_at, s.updated_at, s.calendar_id, s.business_day_n, s.business_day_at, s.horizon_until, j.name AS job_name
+FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = $1 AND NOT s.deleted
+ORDER BY j.name
+`
+
+type ListNamespaceSchedulesRow struct {
+	JobSchedule JobSchedule
+	JobName     string
+}
+
+// Every live (not deleted) schedule of the namespace, paused ones included,
+// with its job's name.
+func (q *Queries) ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listNamespaceSchedules, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamespaceSchedulesRow{}
+	for rows.Next() {
+		var i ListNamespaceSchedulesRow
+		if err := rows.Scan(
+			&i.JobSchedule.NamespaceID,
+			&i.JobSchedule.JobID,
+			&i.JobSchedule.JobVersionID,
+			&i.JobSchedule.TemporalScheduleID,
+			&i.JobSchedule.Cron,
+			&i.JobSchedule.Timezone,
+			&i.JobSchedule.Overlap,
+			&i.JobSchedule.Paused,
+			&i.JobSchedule.PauseNote,
+			&i.JobSchedule.Deleted,
+			&i.JobSchedule.Generation,
+			&i.JobSchedule.SyncedGeneration,
+			&i.JobSchedule.SyncError,
+			&i.JobSchedule.SyncFailedAt,
+			&i.JobSchedule.SyncedAt,
+			&i.JobSchedule.TombstoneCheckedAt,
+			&i.JobSchedule.CreatedAt,
+			&i.JobSchedule.UpdatedAt,
+			&i.JobSchedule.CalendarID,
+			&i.JobSchedule.BusinessDayN,
+			&i.JobSchedule.BusinessDayAt,
+			&i.JobSchedule.HorizonUntil,
+			&i.JobName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRecentScheduleTombstones = `-- name: ListRecentScheduleTombstones :many
 SELECT job_id FROM job_schedules
 WHERE namespace_id = $1 AND deleted AND generation = synced_generation

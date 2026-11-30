@@ -124,11 +124,16 @@ type Querier interface {
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
+	// Names of the jobs that have a pending, running or cancelling run.
+	ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error)
 	// The last @row_limit lines of one task attempt (a fan-out item when
 	// item_index is set), newest first.
 	ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Every live (not deleted) schedule of the namespace, paused ones included,
+	// with its job's name.
+	ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error)
 	// Namespaces with alerts due by @now. The sender then claims one namespace
 	// at a time.
 	ListNotificationNamespaces(ctx context.Context, now time.Time) ([]uuid.UUID, error)

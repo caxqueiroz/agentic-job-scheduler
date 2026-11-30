@@ -54,6 +54,11 @@ type Deps struct {
 	// NotifyMetrics counts alerts. Nil means instruments on the global
 	// meter provider.
 	NotifyMetrics *notify.Metrics
+	// Temporal answers the health page's Temporal and worker checks. Nil
+	// reports them unknown.
+	Temporal TemporalHealth
+	// OrchestratorTaskQueue is the queue the orchestrator polls.
+	OrchestratorTaskQueue string
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -89,11 +94,13 @@ func Register(mux *http.ServeMux, d Deps) error {
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
 		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
 		secretKey: d.SecretKey, slack: d.Slack, notifyMetrics: notifyMetrics,
+		temporal: d.Temporal, orchestratorQueue: d.OrchestratorTaskQueue,
 	}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewCalendarServiceHandler(&CalendarServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewInsightsServiceHandler(&InsightsServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
 		func() (string, http.Handler) {
 			return ajsv1connect.NewNotificationServiceHandler(&NotificationServer{h}, opts)
@@ -143,6 +150,9 @@ type handlers struct {
 	secretKey     *secretbox.Box
 	slack         notify.Slack
 	notifyMetrics *notify.Metrics
+	// temporal may be nil.
+	temporal          TemporalHealth
+	orchestratorQueue string
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

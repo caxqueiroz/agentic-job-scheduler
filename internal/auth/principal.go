@@ -34,6 +34,7 @@ func ParseScope(s string) (Scope, error) {
 // Principal is the authenticated caller.
 type Principal struct {
 	TokenID       uuid.UUID
+	TokenName     string
 	NamespaceID   uuid.UUID
 	NamespaceName string
 	Scopes        []Scope

@@ -60,3 +60,16 @@ func TestWhoAmI(t *testing.T) {
 		wantCode(t, err, connect.CodeUnauthenticated)
 	}
 }
+
+func TestWhoAmITokenName(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	// The harness names its tokens "test".
+	resp, err := h.clients(h.token("team-a", auth.ScopeRead)).auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+	if err != nil {
+		t.Fatalf("WhoAmI: %v", err)
+	}
+	if got := resp.Msg.GetTokenName(); got != "test" {
+		t.Errorf("token_name = %q, want %q", got, "test")
+	}
+}

@@ -250,6 +250,43 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 	return items, nil
 }
 
+const listJobsWithLiveRuns = `-- name: ListJobsWithLiveRuns :many
+SELECT j.id, j.name
+FROM jobs j
+WHERE j.namespace_id = $1
+  AND j.id IN (
+    SELECT r.job_id FROM runs r
+    WHERE r.namespace_id = $1 AND r.status IN ('pending', 'running', 'cancelling')
+  )
+ORDER BY j.name
+`
+
+type ListJobsWithLiveRunsRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Names of the jobs that have a pending, running or cancelling run.
+func (q *Queries) ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error) {
+	rows, err := q.db.Query(ctx, listJobsWithLiveRuns, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListJobsWithLiveRunsRow{}
+	for rows.Next() {
+		var i ListJobsWithLiveRunsRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockJob = `-- name: LockJob :one
 SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND name = $2 FOR UPDATE
 `

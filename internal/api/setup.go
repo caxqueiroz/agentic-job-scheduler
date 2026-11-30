@@ -192,6 +192,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{OnPass: beater.OnPass(heartbeat.ScheduleReconciler)})
 	if err := Register(mux, Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
+		Temporal: NewTemporalHealth(tc, time.Now), OrchestratorTaskQueue: cfg.TaskQueue,
 		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: slack, NotifyMetrics: notifyMetrics,
 		Summaries: SummaryConfig{
 			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,

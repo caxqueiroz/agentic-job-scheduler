@@ -228,6 +228,7 @@ type clients struct {
 	auth          ajsv1connect.AuthServiceClient
 	calendars     ajsv1connect.CalendarServiceClient
 	health        ajsv1connect.HealthServiceClient
+	insights      ajsv1connect.InsightsServiceClient
 	jobs          ajsv1connect.JobServiceClient
 	notifications ajsv1connect.NotificationServiceClient
 	runs          ajsv1connect.RunServiceClient
@@ -244,6 +245,7 @@ func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 		auth:          ajsv1connect.NewAuthServiceClient(c, u, opts...),
 		calendars:     ajsv1connect.NewCalendarServiceClient(c, u, opts...),
 		health:        ajsv1connect.NewHealthServiceClient(c, u, opts...),
+		insights:      ajsv1connect.NewInsightsServiceClient(c, u, opts...),
 		jobs:          ajsv1connect.NewJobServiceClient(c, u, opts...),
 		notifications: ajsv1connect.NewNotificationServiceClient(c, u, opts...),
 		runs:          ajsv1connect.NewRunServiceClient(c, u, opts...),

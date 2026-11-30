@@ -2,6 +2,7 @@ package schedules
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -245,6 +246,9 @@ func LoadCalendar(ctx context.Context, q *db.Queries, nsID, calID uuid.UUID, fro
 func BuildWanted(row db.JobSchedule, cal *CalendarData, now time.Time) (w Wanted, horizon pgtype.Timestamptz, err error) {
 	w = wantedFrom(row)
 	if cal == nil {
+		if row.CalendarID != nil {
+			return w, horizon, errors.New("schedule names a calendar but none was loaded")
+		}
 		return w, horizon, nil
 	}
 	loc, err := time.LoadLocation(row.Timezone)

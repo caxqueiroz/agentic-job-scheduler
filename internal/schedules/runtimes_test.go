@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 )
 
@@ -202,5 +205,22 @@ func TestRunDates(t *testing.T) {
 				t.Fatalf("got %v, want %v", strs, tt.want)
 			}
 		})
+	}
+}
+
+func TestBuildWantedRequiresLoadedCalendar(t *testing.T) {
+	calID := uuid.New()
+	now := utc("2026-01-05T10:00Z")
+	row := db.JobSchedule{Cron: "0 9 * * *", Timezone: "UTC", Overlap: "skip"}
+
+	if _, _, err := BuildWanted(row, nil, now); err != nil {
+		t.Errorf("no calendar named, none loaded: %v", err)
+	}
+	row.CalendarID = &calID
+	if _, _, err := BuildWanted(row, nil, now); err == nil {
+		t.Error("calendar named but not loaded: want an error, got nil")
+	}
+	if _, _, err := BuildWanted(row, &CalendarData{Name: "x"}, now); err != nil {
+		t.Errorf("calendar loaded: %v", err)
 	}
 }

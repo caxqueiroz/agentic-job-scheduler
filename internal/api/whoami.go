@@ -28,5 +28,6 @@ func (AuthServer) WhoAmI(ctx context.Context, _ *connect.Request[ajsv1.WhoAmIReq
 		Namespace: p.NamespaceName,
 		Scopes:    scopes,
 		TokenId:   p.TokenID.String(),
+		TokenName: p.TokenName,
 	}), nil
 }

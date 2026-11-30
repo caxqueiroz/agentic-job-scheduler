@@ -17,6 +17,7 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_auth_proto,
 	ajsv1.File_ajs_v1_calendar_proto,
 	ajsv1.File_ajs_v1_health_proto,
+	ajsv1.File_ajs_v1_insights_proto,
 	ajsv1.File_ajs_v1_job_proto,
 	ajsv1.File_ajs_v1_notification_proto,
 	ajsv1.File_ajs_v1_run_proto,
@@ -143,6 +144,10 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.RunService/CancelRun": func(ctx context.Context, c clients) error {
 		_, err := c.runs.CancelRun(ctx, connect.NewRequest(&ajsv1.CancelRunRequest{RunId: uuid.NewString()}))
+		return err
+	},
+	"/ajs.v1.InsightsService/GetSystemHealth": func(ctx context.Context, c clients) error {
+		_, err := c.insights.GetSystemHealth(ctx, connect.NewRequest(&ajsv1.GetSystemHealthRequest{}))
 		return err
 	},
 	"/ajs.v1.ScheduleService/GetSchedule": func(ctx context.Context, c clients) error {

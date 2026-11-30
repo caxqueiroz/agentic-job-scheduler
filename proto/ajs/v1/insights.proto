@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// InsightsService answers the web UI's overview pages. Every call works in
+// the namespace of the caller's token and requires scope read.
+service InsightsService {
+  // GetSystemHealth reports the state of the API's parts and of the workers.
+  // A part that cannot be checked is UNKNOWN or DOWN; the call still succeeds.
+  rpc GetSystemHealth(GetSystemHealthRequest) returns (GetSystemHealthResponse) {}
+}
+
+enum HealthState {
+  HEALTH_STATE_UNSPECIFIED = 0;
+  HEALTH_STATE_OK = 1;
+  HEALTH_STATE_DEGRADED = 2; // shown amber
+  HEALTH_STATE_DOWN = 3;     // shown red
+  HEALTH_STATE_UNKNOWN = 4;  // could not tell, e.g. Temporal unreachable or no pass yet
+  HEALTH_STATE_OFF = 5;      // turned off by configuration
+}
+
+message ComponentHealth {
+  // api, postgres, temporal, orchestrator, run_reconciler,
+  // schedule_reconciler or slack_sender.
+  string component = 1;
+  HealthState state = 2;
+  // Short text for people ("2 pollers", "last pass 4m ago"). Never a URL or secret.
+  string detail = 3;
+  google.protobuf.Timestamp last_ok_at = 4;
+  google.protobuf.Duration latency = 5;
+}
+
+message WorkerHealth {
+  HealthState state = 1;
+  // Jobs with a pending, running or cancelling run, or a scheduled run due within 1 h.
+  int32 active_jobs = 2;
+  int32 active_jobs_with_workers = 3;
+  // At most 20, by name.
+  repeated string jobs_without_workers = 4;
+}
+
+message GetSystemHealthRequest {}
+
+message GetSystemHealthResponse {
+  string api_version = 1;
+  // All seven components, in the order listed on ComponentHealth.component.
+  repeated ComponentHealth components = 2;
+  WorkerHealth workers = 3;
+  google.protobuf.Timestamp checked_at = 4;
+}
