@@ -1,0 +1,246 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/testdb"
+)
+
+// sqlTap remembers the SQL text and arguments of the last query a pool ran,
+// so the test explains exactly what the generated code sends.
+type sqlTap struct {
+	mu   sync.Mutex
+	sql  string
+	args []any
+}
+
+func (s *sqlTap) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sql, s.args = d.SQL, d.Args
+	return ctx
+}
+
+func (s *sqlTap) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (s *sqlTap) last() (string, []any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sql, s.args
+}
+
+// planNode is the part of an EXPLAIN (FORMAT JSON) node the test reads.
+type planNode struct {
+	NodeType string     `json:"Node Type"`
+	Relation string     `json:"Relation Name"`
+	Plans    []planNode `json:"Plans"`
+}
+
+func seqScans(n planNode, tables ...string) []string {
+	var out []string
+	if n.NodeType == "Seq Scan" {
+		for _, t := range tables {
+			if n.Relation == t {
+				out = append(out, t)
+			}
+		}
+	}
+	for _, c := range n.Plans {
+		out = append(out, seqScans(c, tables...)...)
+	}
+	return out
+}
+
+// explain runs the query the tap last saw under EXPLAIN (ANALYZE) and returns
+// the plan root, the pretty plan text and the elapsed time.
+func explain(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tap *sqlTap) (planNode, string, time.Duration) {
+	t.Helper()
+	q, args := tap.last()
+	start := time.Now()
+	var raw []byte
+	if err := pool.QueryRow(ctx, "EXPLAIN (FORMAT JSON) "+q, args...).Scan(&raw); err != nil {
+		t.Fatalf("explain: %v", err)
+	}
+	elapsed := time.Since(start)
+	var doc []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc) != 1 {
+		t.Fatalf("plan json: %v", err)
+	}
+	pretty, _ := json.MarshalIndent(doc[0].Plan, "", " ")
+	return doc[0].Plan, string(pretty), elapsed
+}
+
+const seedInsights = `
+WITH ns AS (
+    INSERT INTO namespaces (name) VALUES ('plan-a'), ('plan-b') RETURNING id, name
+), jb AS (
+    INSERT INTO jobs (namespace_id, name)
+    SELECT ns.id, 'job-' || g FROM ns, generate_series(1, 200) g
+    WHERE ns.name = 'plan-a' OR g <= 20
+    RETURNING id, namespace_id, name
+), ver AS (
+    INSERT INTO job_versions (namespace_id, job_id, version, spec, code_ref, spec_digest)
+    SELECT namespace_id, id, 1, '{}'::jsonb, 'ref', '\x0000000000000000000000000000000000000000000000000000000000000000'::bytea
+    FROM jb RETURNING id, namespace_id, job_id
+), jr AS (
+    SELECT jb.namespace_id, jb.id AS job_id, ver.id AS version_id,
+        row_number() OVER (PARTITION BY jb.namespace_id ORDER BY jb.name) AS rn,
+        ns.name AS ns_name
+    FROM jb JOIN ver ON ver.job_id = jb.id JOIN ns ON ns.id = jb.namespace_id
+), src AS (
+    SELECT 'plan-a' AS ns_name, g, 200 AS njobs, 50000 AS total FROM generate_series(1, 50000) g
+    UNION ALL
+    SELECT 'plan-b', g, 20, 5000 FROM generate_series(1, 5000) g
+)
+INSERT INTO runs (namespace_id, job_id, job_version_id, status, workflow_id, temporal_run_id, created_at, started_at, finished_at, late_at)
+SELECT jr.namespace_id, jr.job_id, jr.version_id,
+    CASE WHEN src.ns_name = 'plan-a' AND src.g > 49980 THEN (ARRAY['pending', 'running', 'cancelling'])[src.g % 3 + 1]
+         WHEN src.g % 10 IN (6, 7) THEN 'failed'
+         WHEN src.g % 10 = 8 THEN 'cancelled'
+         ELSE 'succeeded' END,
+    'wf-' || src.ns_name || '-' || src.g,
+    NULL,
+    now() - (src.total - src.g) * interval '90 days' / src.total,
+    now() - (src.total - src.g) * interval '90 days' / src.total + interval '1 second',
+    now() - (src.total - src.g) * interval '90 days' / src.total + interval '1 minute',
+    CASE WHEN src.g % 50 = 0 THEN now() END
+FROM src JOIN jr ON jr.ns_name = src.ns_name AND jr.rn = src.g % src.njobs + 1;
+
+UPDATE runs SET started_at = NULL, finished_at = NULL
+WHERE status IN ('pending', 'running', 'cancelling');
+
+INSERT INTO task_runs (namespace_id, run_id, task_id, status, created_at)
+SELECT r.namespace_id, r.id, 'task', 'succeeded', r.created_at
+FROM runs r JOIN namespaces n ON n.id = r.namespace_id
+WHERE n.name = 'plan-a' AND r.status = 'succeeded' AND right(r.workflow_id, 1) = '0';
+
+INSERT INTO approvals (namespace_id, run_id, task_id, status, requested_at)
+SELECT r.namespace_id, r.id, 'gate', CASE WHEN right(r.workflow_id, 4) = '5000' THEN 'waiting' ELSE 'approved' END, r.created_at
+FROM runs r JOIN namespaces n ON n.id = r.namespace_id
+WHERE n.name = 'plan-a' AND right(r.workflow_id, 2) = '25';
+`
+
+// TestInsightsQueryPlans explains the PR 2 queries on 50k seeded runs. The
+// selective ones must not scan runs or task_runs in full; the broad
+// aggregates may, and only have to finish in time.
+func TestInsightsQueryPlans(t *testing.T) {
+	ctx := context.Background()
+	cfg, err := pgxpool.ParseConfig(testdb.New(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tap := &sqlTap{}
+	cfg.ConnConfig.Tracer = tap
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if _, err := pool.Exec(ctx, seedInsights); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+
+	var nsA uuid.UUID
+	if err := pool.QueryRow(ctx, "SELECT id FROM namespaces WHERE name = 'plan-a'").Scan(&nsA); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, "SELECT id FROM jobs WHERE namespace_id = $1 ORDER BY name", nsA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allJobs []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		allJobs = append(allJobs, id)
+	}
+	rows.Close()
+	if len(allJobs) != 200 {
+		t.Fatalf("seeded %d jobs, want 200", len(allJobs))
+	}
+	var nRuns int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs").Scan(&nRuns); err != nil || nRuns != 55000 {
+		t.Fatalf("seeded %d runs (%v), want 55000", nRuns, err)
+	}
+
+	q := db.New(pool)
+	now := time.Now()
+	oneJob := allJobs[7]
+
+	tests := []struct {
+		name     string
+		selected bool // true: no Seq Scan on runs or task_runs
+		run      func() error
+	}{
+		{"ListRecentRunsForJobs", true, func() error {
+			_, err := q.ListRecentRunsForJobs(ctx, db.ListRecentRunsForJobsParams{NamespaceID: nsA, JobIds: allJobs[:10], PerJob: 25})
+			return err
+		}},
+		{"CountRunOutcomesForJobs 10 jobs 30d", true, func() error {
+			_, err := q.CountRunOutcomesForJobs(ctx, db.CountRunOutcomesForJobsParams{NamespaceID: nsA, JobIds: allJobs[:10], FromTime: now.AddDate(0, 0, -30)})
+			return err
+		}},
+		{"GetRunStats one job 90d day", true, func() error {
+			_, err := q.GetRunStats(ctx, db.GetRunStatsParams{Tz: "UTC", Bucket: "day", NamespaceID: nsA, FromTime: now.AddDate(0, 0, -90), ToTime: now.Add(time.Hour), JobID: &oneJob})
+			return err
+		}},
+		{"ListJobsWithLiveRuns", true, func() error {
+			_, err := q.ListJobsWithLiveRuns(ctx, nsA)
+			return err
+		}},
+		{"ListRuns waiting_for_approval", true, func() error {
+			_, err := q.ListRuns(ctx, db.ListRunsParams{
+				NamespaceID: nsA, Statuses: []string{}, Triggers: []string{}, WaitingForApproval: true,
+				CursorCreatedAt: now, CursorID: uuid.Nil, RowLimit: 50,
+			})
+			return err
+		}},
+		{"GetRunStats all jobs 30d (broad)", false, func() error {
+			_, err := q.GetRunStats(ctx, db.GetRunStatsParams{Tz: "UTC", Bucket: "day", NamespaceID: nsA, FromTime: now.AddDate(0, 0, -30), ToTime: now.Add(time.Hour)})
+			return err
+		}},
+		{"CountRunOutcomesForJobs 200 jobs (broad)", false, func() error {
+			_, err := q.CountRunOutcomesForJobs(ctx, db.CountRunOutcomesForJobsParams{NamespaceID: nsA, JobIds: allJobs, FromTime: now.AddDate(0, 0, -90)})
+			return err
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.run(); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			root, pretty, _ := explain(t, ctx, pool, tap)
+			if tc.selected {
+				if scans := seqScans(root, "runs", "task_runs"); len(scans) > 0 {
+					t.Errorf("Seq Scan on %v\n%s", scans, pretty)
+				}
+				return
+			}
+			t.Log(pretty)
+			start := time.Now()
+			if err := tc.run(); err != nil {
+				t.Fatalf("rerun: %v", err)
+			}
+			if d := time.Since(start); d > 2*time.Second {
+				t.Errorf("took %v, want under 2s", d)
+			}
+		})
+	}
+}
