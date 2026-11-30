@@ -17,11 +17,12 @@ Element.prototype.scrollIntoView ??= () => {};
 // and the breakpoints. The stub answers width queries from window.innerWidth
 // (jsdom: 1024, a desktop), so a test goes narrow by setting innerWidth.
 function mediaMatches(query: string): boolean {
-  const m = /\((min|max)-width:\s*([\d.]+)(px|em)\)/.exec(query);
+  // Chakra's breakpoints are in rem (48rem is md).
+  const m = /\((min|max)-width:\s*([\d.]+)(px|r?em)\)/.exec(query);
   if (!m) {
     return false;
   }
-  const px = Number(m[2]) * (m[3] === "em" ? 16 : 1);
+  const px = Number(m[2]) * (m[3] === "px" ? 1 : 16);
   return m[1] === "min" ? window.innerWidth >= px : window.innerWidth <= px;
 }
 if (!window.matchMedia) {
