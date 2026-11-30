@@ -11,6 +11,11 @@ const short: Record<Weekday, string> = {
   [Weekday.SUNDAY]: "Sun",
 };
 
+// weekdayShort is one weekday as "Sat".
+export function weekdayShort(d: Weekday): string {
+  return short[d];
+}
+
 // weekendText shows weekend days as "Sat, Sun".
 export function weekendText(days: readonly Weekday[]): string {
   return days.length === 0 ? "none" : days.map((d) => short[d]).join(", ");

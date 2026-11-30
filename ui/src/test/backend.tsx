@@ -26,7 +26,17 @@ import { vi } from "vitest";
 
 import { App } from "../App";
 import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
-import { CalendarSchema, CalendarService, HolidaySchema, Weekday, type Calendar } from "../gen/ajs/v1/calendar_pb";
+import {
+  CalendarSchema,
+  CalendarService,
+  HolidaySchema,
+  Weekday,
+  type Calendar,
+  type CreateCalendarRequest,
+  type DeleteCalendarRequest,
+  type SetHolidaysRequest,
+  type UpdateCalendarRequest,
+} from "../gen/ajs/v1/calendar_pb";
 import {
   GetRunStatsResponseSchema,
   GetSystemHealthResponseSchema,
@@ -291,8 +301,19 @@ export function calendar(name: string, over: Partial<Omit<Calendar, "$typeName" 
   });
 }
 
+// CalendarWrite records one change made through CalendarService.
+export type CalendarWrite =
+  | { op: "create"; req: CreateCalendarRequest }
+  | { op: "update"; req: UpdateCalendarRequest }
+  | { op: "setHolidays"; req: SetHolidaysRequest }
+  | { op: "delete"; req: DeleteCalendarRequest };
+
 export type Backend = {
   calendars: Calendar[];
+  // Changes made through CalendarService, in order (a test reads them); when
+  // calendarError is set, every change fails with it and is not applied.
+  calendarWrites?: CalendarWrite[];
+  calendarError?: ConnectError;
   // The current schedule of each job, by job name; a job without one has none.
   schedules: Record<string, JobSchedule>;
   namespace: string;
@@ -597,17 +618,41 @@ export function transportFor(b: Backend) {
             const holidays = req.year === 0 ? c.holidays : c.holidays.filter((h) => h.date.startsWith(`${req.year}-`));
             return { calendar: { ...c, holidays } };
           },
-          createCalendar() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          createCalendar(req, ctx) {
+            authed(ctx.requestHeader);
+            (b.calendarWrites ??= []).push({ op: "create", req });
+            if (b.calendarError) throw b.calendarError;
+            const c = calendar(req.name, { weekendDays: req.weekendDays, holidays: [], holidaysThrough: "" });
+            b.calendars.push(c);
+            return { calendar: c };
           },
-          updateCalendar() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          updateCalendar(req, ctx) {
+            authed(ctx.requestHeader);
+            (b.calendarWrites ??= []).push({ op: "update", req });
+            if (b.calendarError) throw b.calendarError;
+            const c = b.calendars.find((x) => x.name === req.name);
+            if (!c) throw notFound("calendar");
+            c.weekendDays = req.weekendDays;
+            return { calendar: c };
           },
-          setHolidays() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          setHolidays(req, ctx) {
+            authed(ctx.requestHeader);
+            (b.calendarWrites ??= []).push({ op: "setHolidays", req });
+            if (b.calendarError) throw b.calendarError;
+            const c = b.calendars.find((x) => x.name === req.name);
+            if (!c) throw notFound("calendar");
+            c.holidays = [...c.holidays.filter((h) => h.date < req.from || h.date > req.to), ...req.holidays].sort((x, y) =>
+              x.date.localeCompare(y.date),
+            );
+            c.holidaysThrough = req.holidaysThrough;
+            return { calendar: c };
           },
-          deleteCalendar() {
-            throw new ConnectError("not in tests", Code.Unimplemented);
+          deleteCalendar(req, ctx) {
+            authed(ctx.requestHeader);
+            (b.calendarWrites ??= []).push({ op: "delete", req });
+            if (b.calendarError) throw b.calendarError;
+            b.calendars = b.calendars.filter((x) => x.name !== req.name);
+            return {};
           },
         });
         router.service(ScheduleService, {

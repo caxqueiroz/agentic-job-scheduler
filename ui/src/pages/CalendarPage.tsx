@@ -1,26 +1,37 @@
+import { timestampDate } from "@bufbuild/protobuf/wkt";
+import { Alert, Box, Button, Flex, Grid, Heading, IconButton, NativeSelect, Tabs, Text } from "@chakra-ui/react";
 import { useState } from "react";
-import { Alert, Card, DataList, Field, NativeSelect, SimpleGrid, Text } from "@chakra-ui/react";
-import { useParams } from "react-router";
+import { LuChevronLeft, LuChevronRight } from "react-icons/lu";
+import { useNavigate, useParams } from "react-router";
 
-import { daysUntil, formatCivilDate, yearOf } from "../civilDate";
-import type { Holiday } from "../gen/ajs/v1/calendar_pb";
+import { hasScope } from "../api";
+import { daysUntil, formatCivilDate } from "../civilDate";
+import { formatTime, none } from "../format";
+import type { Calendar, Holiday } from "../gen/ajs/v1/calendar_pb";
+import type { ScheduledJob } from "../gen/ajs/v1/insights_pb";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { usePageChrome } from "../shell/pageChrome";
+import { relativeTime, utcTitle } from "../time";
 import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
-import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
-import { useClients } from "../useSession";
 import { useQuery } from "../useQuery";
-import { weekendText } from "./calendarText";
+import { useClients, useSession } from "../useSession";
+import { DeleteCalendarDialog, EditWeekendDialog } from "./calendar/CalendarDialogs";
+import { coverageOf, warnDays } from "./calendar/coverage";
+import { CoveragePill } from "./calendar/CoveragePill";
+import { weekdayOf } from "./calendar/dates";
+import { HolidayEditor } from "./calendar/HolidayEditor";
+import { jobsUsing, useScheduledJobs } from "./calendar/useCalendarJobs";
+import { YearView } from "./calendar/YearView";
 
 const holidayColumns: DataColumn<Holiday>[] = [
   { id: "date", header: "Date", cell: ({ row }) => formatCivilDate(row.original.date) },
+  { id: "weekday", header: "Weekday", cell: ({ row }) => weekdayOf(row.original.date) },
   { id: "name", header: "Name", cell: ({ row }) => row.original.name },
 ];
 
-// warnDays is how early the page warns that the holiday list runs out.
-const warnDays = 60;
-
-function coverageWarning(through: string, today: Date): string | null {
+function coverageBanner(through: string, today: Date): string | null {
   if (!through) {
     return "No holidays have been entered. Runs on this calendar skip weekends only.";
   }
@@ -30,86 +41,233 @@ function coverageWarning(through: string, today: Date): string | null {
   return null;
 }
 
+function jobColumns(now: Date): DataColumn<ScheduledJob>[] {
+  return [
+    {
+      id: "job",
+      header: "Job",
+      cell: ({ row: { original: s } }) => (
+        <AppLink to={`/jobs/${encodeURIComponent(s.schedule?.jobName ?? "")}`}>{s.schedule?.jobName}</AppLink>
+      ),
+    },
+    { id: "schedule", header: "Schedule", cell: ({ row: { original: s } }) => s.schedule?.description || none },
+    {
+      id: "next",
+      header: "Next run",
+      cell: ({ row: { original: s } }) => {
+        if (s.schedule?.paused) return "paused";
+        const next = s.schedule?.nextRunTimes[0] ?? s.runTimes[0];
+        if (!next) return none;
+        const at = timestampDate(next);
+        return <span title={utcTitle(at)}>{relativeTime(at, now)}</span>;
+      },
+    },
+  ];
+}
+
+function When({ label, t }: { label: string; t: Calendar["createdAt"] }) {
+  if (!t) return null;
+  return <span title={utcTitle(timestampDate(t))}>{`${label} ${formatTime(t)}`}</span>;
+}
+
+const sectionTitle = { fontSize: "15px", fontWeight: "semibold" } as const;
+
 export function CalendarPage() {
   const name = useParams().name ?? "";
   const { calendars } = useClients();
+  const { session } = useSession();
+  const admin = hasScope(session?.scopes ?? [], Scope.ADMIN);
+  const navigate = useNavigate();
+  const now = new Date();
   const [year, setYear] = useState(() => new Date().getFullYear());
-  const cal = useQuery(`calendar:${name}`, () => calendars.getCalendar({ name, year: 0 }));
-  const c = cal.data?.calendar;
+  const [editing, setEditing] = useState(false);
+  const [dialog, setDialog] = useState<"weekend" | "delete" | null>(null);
+  const cal = useQuery(`calendar:${name}:${year}`, () => calendars.getCalendar({ name, year }));
+  const scheduled = useScheduledJobs();
 
-  const years = new Set<number>([new Date().getFullYear()]);
-  for (const h of c?.holidays ?? []) years.add(yearOf(h.date));
-  const holidays = (c?.holidays ?? []).filter((h) => yearOf(h.date) === year);
-  const warning = c ? coverageWarning(c.holidaysThrough, new Date()) : null;
+  // The page keeps the calendar while another year loads.
+  const [kept, setKept] = useState<Calendar>();
+  if (cal.data?.calendar && cal.data.calendar !== kept) setKept(cal.data.calendar);
+  const c = cal.data?.calendar ?? (kept?.name === name ? kept : undefined);
+
+  usePageChrome({ crumbs: [{ value: "Calendars", to: "/calendars" }, { label: "Calendar", value: name }] });
+
+  const holidays = (c?.holidays ?? []).filter((h) => h.date.startsWith(`${year}-`));
+  const banner = c ? coverageBanner(c.holidaysThrough, now) : null;
+  const jobs = jobsUsing(scheduled.data, name);
+  const years = new Set<number>([year]);
+  for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 5; y++) years.add(y);
 
   return (
     <>
-      <Text color="fg.muted" mb="1">
-        <AppLink to="/calendars">Calendars</AppLink> /
-      </Text>
-      <PageHeader title={name} />
-      {cal.error && <ErrorState message={cal.error} onRetry={cal.reload} />}
+      {cal.error && !c && <ErrorState message={cal.error} onRetry={cal.reload} />}
       {cal.loading && !c && <Loading />}
-      {warning && (
-        <Alert.Root status="warning" role="alert" mb="4">
+      {banner && (
+        <Alert.Root status="warning" role="alert" mb="3">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Description>{warning}</Alert.Description>
+            <Alert.Description>{banner}</Alert.Description>
           </Alert.Content>
         </Alert.Root>
       )}
       {c && (
-        <SimpleGrid columns={{ base: 1, lg: 2 }} gap="4" alignItems="start">
-          <Card.Root>
-            <Card.Header>
-              <Card.Title as="h2">Calendar</Card.Title>
-            </Card.Header>
-            <Card.Body>
-              <DataList.Root>
-                <DataList.Item>
-                  <DataList.ItemLabel>Weekend</DataList.ItemLabel>
-                  <DataList.ItemValue>{weekendText(c.weekendDays)}</DataList.ItemValue>
-                </DataList.Item>
-                <DataList.Item>
-                  <DataList.ItemLabel>Holidays entered through</DataList.ItemLabel>
-                  <DataList.ItemValue>
-                    {c.holidaysThrough ? formatCivilDate(c.holidaysThrough) : "not entered"}
-                  </DataList.ItemValue>
-                </DataList.Item>
-              </DataList.Root>
-            </Card.Body>
-          </Card.Root>
-          <Card.Root>
-            <Card.Header>
-              <Card.Title as="h2">Holidays</Card.Title>
-            </Card.Header>
-            <Card.Body gap="3">
-              <Field.Root w="40">
-                <Field.Label>Year</Field.Label>
-                <NativeSelect.Root>
-                  <NativeSelect.Field value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                    {[...years]
-                      .sort((a, b) => a - b)
-                      .map((y) => (
-                        <option key={y} value={y}>
-                          {y}
-                        </option>
-                      ))}
-                  </NativeSelect.Field>
-                  <NativeSelect.Indicator />
-                </NativeSelect.Root>
-              </Field.Root>
-              <DataTable
-                columns={holidayColumns}
-                data={holidays}
-                caption={`Holidays in ${year}`}
-                empty={`No holidays in ${year}.`}
-                getRowId={(h) => h.date}
-              />
-            </Card.Body>
-          </Card.Root>
-        </SimpleGrid>
+        <>
+          <Box as="section" role="region" aria-label={`Calendar ${name}`} bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" mb="4">
+            <Flex align="center" justify="space-between" gap="3" wrap="wrap">
+              <Flex align="center" gap="3" minW="0" wrap="wrap">
+                <Heading as="h1" fontSize="18px" fontWeight="semibold" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" title={name} maxW="full">
+                  {name}
+                </Heading>
+                <CoveragePill coverage={coverageOf(c.holidaysThrough, now)} />
+              </Flex>
+              {admin && (
+                <Flex gap="2" wrap="wrap">
+                  <Button size="sm" variant="outline" onClick={() => setDialog("weekend")}>
+                    Edit weekend
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setEditing((e) => !e)}>
+                    Edit holidays
+                  </Button>
+                  <Button size="sm" variant="outline" colorPalette="red" onClick={() => setDialog("delete")}>
+                    Delete
+                  </Button>
+                </Flex>
+              )}
+            </Flex>
+            <Flex gap="4" wrap="wrap" mt="2" fontSize="13px" color="fg.muted">
+              <When label="Created" t={c.createdAt} />
+              <When label="Updated" t={c.updatedAt} />
+            </Flex>
+            {!admin && (
+              <Text fontSize="13px" color="fg.muted" mt="2">
+                Only admin tokens can change calendars.
+              </Text>
+            )}
+          </Box>
+
+          {admin && editing && cal.data?.calendar && (
+            <HolidayEditor
+              key={year}
+              name={name}
+              year={year}
+              initial={holidays}
+              through={c.holidaysThrough}
+              onClose={() => setEditing(false)}
+              onSaved={() => {
+                setEditing(false);
+                cal.reload();
+              }}
+            />
+          )}
+
+          <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 3fr) minmax(0, 2fr)" }} gap="4" alignItems="start">
+            <Box as="section" aria-label="Year view" bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" minW="0">
+              <Flex align="center" justify="space-between" mb="3" gap="2">
+                <Heading as="h2" {...sectionTitle}>
+                  Year
+                </Heading>
+                <Flex align="center" gap="1">
+                  <IconButton size="xs" variant="outline" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
+                    <LuChevronLeft />
+                  </IconButton>
+                  <NativeSelect.Root size="sm" w="24">
+                    <NativeSelect.Field aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+                      {[...years]
+                        .sort((a, b) => a - b)
+                        .map((y) => (
+                          <option key={y} value={y}>
+                            {y}
+                          </option>
+                        ))}
+                    </NativeSelect.Field>
+                    <NativeSelect.Indicator />
+                  </NativeSelect.Root>
+                  <IconButton size="xs" variant="outline" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
+                    <LuChevronRight />
+                  </IconButton>
+                </Flex>
+              </Flex>
+              <YearView year={year} weekend={c.weekendDays} holidays={holidays} today={now} />
+            </Box>
+
+            <Box bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" minW="0">
+              <Tabs.Root defaultValue="holidays" lazyMount size="sm">
+                <Tabs.List mb="3">
+                  <Tabs.Trigger value="holidays">Holidays</Tabs.Trigger>
+                  <Tabs.Trigger value="jobs">Jobs</Tabs.Trigger>
+                  <Tabs.Trigger value="coverage">Coverage</Tabs.Trigger>
+                </Tabs.List>
+                <Tabs.Content value="holidays" p="0">
+                  {cal.loading && !cal.data ? (
+                    <Loading />
+                  ) : (
+                    <DataTable columns={holidayColumns} data={holidays} caption={`Holidays in ${year}`} empty={`No holidays in ${year}.`} getRowId={(h) => h.date} />
+                  )}
+                </Tabs.Content>
+                <Tabs.Content value="jobs" p="0">
+                  {scheduled.error && <ErrorState message={scheduled.error} onRetry={scheduled.reload} />}
+                  {scheduled.loading && !scheduled.data && <Loading />}
+                  {scheduled.data && (
+                    <DataTable
+                      columns={jobColumns(now)}
+                      data={jobs}
+                      caption={`Jobs using ${name}`}
+                      empty="No job uses this calendar."
+                      getRowId={(s) => s.schedule?.jobName ?? ""}
+                    />
+                  )}
+                </Tabs.Content>
+                <Tabs.Content value="coverage" p="0">
+                  <CoverageTab c={c} now={now} jobs={jobs} />
+                </Tabs.Content>
+              </Tabs.Root>
+            </Box>
+          </Grid>
+          {dialog === "weekend" && (
+            <EditWeekendDialog
+              name={name}
+              current={c.weekendDays}
+              onClose={() => setDialog(null)}
+              onDone={() => {
+                setDialog(null);
+                cal.reload();
+              }}
+            />
+          )}
+          {dialog === "delete" && (
+            <DeleteCalendarDialog name={name} onClose={() => setDialog(null)} onDone={() => navigate("/calendars")} />
+          )}
+        </>
       )}
     </>
+  );
+}
+
+function CoverageTab({ c, now, jobs }: { c: Calendar; now: Date; jobs: ScheduledJob[] }) {
+  const coverage = coverageOf(c.holidaysThrough, now);
+  const warnings = [...new Set(jobs.map((j) => j.schedule?.coverageWarning ?? "").filter((w) => w !== ""))];
+  return (
+    <Box fontSize="13px">
+      <Flex align="center" gap="2" mb="2">
+        <CoveragePill coverage={coverage} />
+      </Flex>
+      <Text mb="3">
+        {c.holidaysThrough
+          ? `The holiday list ends on ${c.holidaysThrough} (${coverage.days === null || coverage.days < 0 ? "already past" : `${coverage.days} days from today`}). Runs after that date ignore holidays.`
+          : "No holidays have been entered. Runs on this calendar skip weekends only."}
+      </Text>
+      <Heading as="h3" fontSize="12px" fontWeight="semibold" color="fg.muted" mb="1">
+        Warnings from the scheduler
+      </Heading>
+      {warnings.length === 0 ? (
+        <Text color="fg.muted">None.</Text>
+      ) : (
+        warnings.map((w) => (
+          <Text key={w} color="state.retrying.solid" mb="1">
+            {w}
+          </Text>
+        ))
+      )}
+    </Box>
   );
 }
