@@ -6,6 +6,7 @@ import { useSearchParams } from "react-router";
 import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { useClients } from "../useSession";
 import { filterableRunStatuses, filterableRunTriggers, isTerminal, runStatus, runTrigger } from "../status";
+import { usePageChrome } from "../shell/pageChrome";
 import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
@@ -54,6 +55,7 @@ function localTimestamp(v: string) {
 }
 
 export function RunsPage() {
+  usePageChrome({ crumbs: [{ label: "Page", value: "Runs" }] });
   return (
     <>
       <PageHeader title="Runs" />

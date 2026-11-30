@@ -64,7 +64,9 @@ describe("run page shell", () => {
     renderApp(backend(), `/runs/${runID}/grid`);
     expect(await screen.findByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
     const crumbs = screen.getByRole("navigation", { name: "breadcrumb" });
-    expect(within(crumbs).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/runs");
+    expect(within(crumbs).getByText("Job")).toBeInTheDocument();
+    expect(within(crumbs).getByText("Run")).toBeInTheDocument();
+    expect(within(crumbs).getByRole("link", { name: runID.slice(0, 8) })).toHaveAttribute("href", `/runs/${runID}`);
   });
 
   it("shows page not found for an unknown view", async () => {

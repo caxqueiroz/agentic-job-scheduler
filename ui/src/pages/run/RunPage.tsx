@@ -2,7 +2,7 @@ import { Box, Flex, Link } from "@chakra-ui/react";
 import { Suspense } from "react";
 import { NavLink, Outlet, useLocation, useParams } from "react-router";
 
-import { Crumbs } from "../../ui/Crumbs";
+import { usePageChrome } from "../../shell/pageChrome";
 import { PageHeader } from "../../ui/PageHeader";
 import { ErrorState, Loading } from "../../ui/States";
 import { RunHeader } from "./RunHeader";
@@ -20,11 +20,18 @@ export function RunPage() {
   const { search } = useLocation();
   const data = useRun(id);
   const { run } = data;
+  usePageChrome({
+    crumbs: run
+      ? [
+          { label: "Job", value: run.jobName, to: `/jobs/${encodeURIComponent(run.jobName)}` },
+          { label: "Run", value: id.slice(0, 8), to: `/runs/${encodeURIComponent(id)}` },
+        ]
+      : [{ label: "Run", value: id.slice(0, 8) }],
+  });
 
   if (!run) {
     return (
       <>
-        <Crumbs items={[{ label: "Runs", to: "/runs" }]} />
         <PageHeader title="Run" />
         {data.error && <ErrorState message={data.error} />}
         {data.loading && <Loading />}
@@ -36,12 +43,6 @@ export function RunPage() {
   const base = `/runs/${encodeURIComponent(id)}`;
   return (
     <>
-      <Crumbs
-        items={[
-          { label: "Runs", to: "/runs" },
-          { label: run.jobName, to: `/jobs/${encodeURIComponent(run.jobName)}` },
-        ]}
-      />
       <RunHeader run={run} approvals={data.approvals} eventWaits={data.eventWaits} reload={data.reload} />
       {data.error && <ErrorState message={data.error} />}
       <Box as="nav" aria-label="Run pages" overflowX="auto" borderBottomWidth="1px" mb="4">

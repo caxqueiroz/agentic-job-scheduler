@@ -1,12 +1,15 @@
-import { Box, Link, Stack, Text } from "@chakra-ui/react";
+import { Box, Flex, Link, Text } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
-import { LuCalendarClock, LuCalendarDays, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
+import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
 import { NavLink } from "react-router";
 
-type Item = { to: string; label: string; icon: IconType; end?: boolean };
+import { pair, railColors as c } from "./railColors";
+import { UserMenu } from "./UserMenu";
 
-// Pages that do not exist yet get no item.
-const items: Item[] = [
+type RailItem = { to: string; label: string; icon: IconType; end?: boolean };
+
+// Pages that do not exist yet get no item. Admin and Insights come later.
+const railItems: RailItem[] = [
   { to: "/", label: "Home", icon: LuHouse, end: true },
   { to: "/jobs", label: "Jobs", icon: LuListChecks },
   { to: "/runs", label: "Runs", icon: LuPlay },
@@ -14,43 +17,70 @@ const items: Item[] = [
   { to: "/calendars", label: "Calendars", icon: LuCalendarDays },
 ];
 
+// The Docs item links to the repo's docs folder; with no URL it is hidden.
+const docsURL: string | undefined = import.meta.env.VITE_DOCS_URL || undefined;
+
 type Props = {
   // Called when a link is chosen; the narrow-screen drawer closes on it.
   onNavigate?: () => void;
 };
 
+// Sidebar is the 64 px icon rail: logo, the page items, and Docs and the user
+// menu pinned to the bottom. The narrow-screen drawer shows it too.
 export function Sidebar({ onNavigate }: Props) {
   return (
-    <Stack gap="6" p="4" minW="56">
-      <Text fontWeight="semibold" fontSize="md">
-        Agentic Job Scheduler
-      </Text>
+    <Flex direction="column" w="16" minH="100vh" h="full" bg={pair(c.railBg)} color={pair(c.railFg)} align="stretch">
+      <Flex h="14" align="center" justify="center" aria-hidden title="Agentic Job Scheduler" fontWeight="bold" fontSize="sm" color={pair(c.railActive)}>
+        AJS
+      </Flex>
       <Box as="nav" aria-label="Main">
-        <Stack as="ul" gap="1" listStyleType="none" m="0" p="0">
-          {items.map(({ to, label, icon: Icon, end }) => (
+        <Flex as="ul" direction="column" listStyleType="none" m="0" p="0">
+          {railItems.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
               <Link
                 asChild
                 display="flex"
+                flexDirection="column"
                 alignItems="center"
-                gap="2"
-                px="3"
-                py="2"
-                rounded="md"
-                color="fg"
+                justifyContent="center"
+                gap="1"
+                h="16"
+                color="inherit"
                 textDecoration="none"
-                _hover={{ bg: "bg.muted", textDecoration: "none" }}
-                _currentPage={{ bg: "bg.emphasized", fontWeight: "semibold" }}
+                fontSize="12px"
+                _hover={{ bg: pair(c.railHover), textDecoration: "none" }}
+                css={{
+                  "&[aria-current=page]": {
+                    background: c.railActive.light,
+                    color: "white",
+                  },
+                  ".dark &[aria-current=page]": { background: c.railActive.dark },
+                }}
               >
                 <NavLink to={to} end={end} onClick={onNavigate}>
-                  <Icon aria-hidden />
-                  {label}
+                  <Icon size={20} aria-hidden />
+                  <Text as="span">{label}</Text>
                 </NavLink>
               </Link>
             </li>
           ))}
-        </Stack>
+        </Flex>
       </Box>
-    </Stack>
+      <Flex direction="column" mt="auto" align="stretch">
+        {docsURL && (
+          <RailLink href={docsURL} label="Docs" />
+        )}
+        <UserMenu />
+      </Flex>
+    </Flex>
+  );
+}
+
+function RailLink({ href, label }: { href: string; label: string }) {
+  return (
+    <Link href={href} target="_blank" rel="noreferrer" display="flex" flexDirection="column" alignItems="center" justifyContent="center" gap="1" h="16" fontSize="12px" color="inherit" textDecoration="none" _hover={{ bg: pair(c.railHover), textDecoration: "none" }}>
+      <LuBookOpen size={20} aria-hidden />
+      {label}
+    </Link>
   );
 }

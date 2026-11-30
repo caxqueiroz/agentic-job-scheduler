@@ -9,7 +9,7 @@ import { AppShell } from "./shell/AppShell";
 import { SessionProvider } from "./session";
 import { PageBoundary } from "./ui/PageBoundary";
 import { Loading } from "./ui/States";
-import { useSession, type Session } from "./useSession";
+import { useSession } from "./useSession";
 
 // One chunk per page keeps the first load small.
 const CalendarPage = lazyPage(() => import("./pages/CalendarPage").then((m) => m.CalendarPage));
@@ -45,16 +45,16 @@ export function App({ makeTransport = webTransport }: Props) {
         if (!ready) {
           return <Text color="fg.muted" textAlign="center" p="8">Loading…</Text>;
         }
-        return session ? <Shell session={session} /> : <SignIn />;
+        return session ? <Shell /> : <SignIn />;
       }}
     </SessionProvider>
   );
 }
 
-function Shell({ session }: { session: Session }) {
+function Shell() {
   const { pathname } = useLocation();
   return (
-    <AppShell session={session}>
+    <AppShell>
       <PageBoundary resetKey={pathname}>
         <Suspense fallback={<Loading />}>
           <Routes>

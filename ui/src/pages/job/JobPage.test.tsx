@@ -29,7 +29,11 @@ describe("job page shell", () => {
     expect(await screen.findByRole("heading", { name: "digest" })).toBeInTheDocument();
     expect(await screen.findByText("Fetch, summarise and publish a digest.")).toBeInTheDocument();
     const crumbs = screen.getByRole("navigation", { name: "breadcrumb" });
-    expect(within(crumbs).getByRole("link", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
+    // Label over value: "Job" above the job's name.
+    const link = within(crumbs).getByRole("link", { name: "digest" });
+    expect(link).toHaveAttribute("href", "/jobs/digest");
+    expect(within(crumbs).getByText("Job")).toBeInTheDocument();
+    expect(link.closest("li")).toHaveTextContent("Jobdigest");
   });
 
   it("keeps ?version=2 across the redirect and in the tab links", async () => {
