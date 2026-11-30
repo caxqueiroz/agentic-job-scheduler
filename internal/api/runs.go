@@ -92,7 +92,6 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 	params := db.ListRunsParams{
 		NamespaceID: p.NamespaceID, Statuses: []string{}, Triggers: []string{}, RowLimit: size + 1,
 		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID, LateOnly: m.GetLate(),
-		WaitingForApproval: m.GetWaitingForApproval(), WaitingForEvent: m.GetWaitingForEvent(),
 	}
 	if m.GetJobName() != "" {
 		j, err := s.job(ctx, p.NamespaceID, m.GetJobName())
@@ -121,7 +120,24 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 	if params.CreatedBefore, err = optTime(m.GetCreatedBefore()); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListRuns(ctx, params)
+	var rows []db.ListRunsRow
+	if m.GetWaitingForApproval() || m.GetWaitingForEvent() {
+		// A separate query: it starts from the runs that wait, not from the newest runs.
+		wp := db.ListWaitingRunsParams{
+			NamespaceID: params.NamespaceID, WaitingForApproval: m.GetWaitingForApproval(), WaitingForEvent: m.GetWaitingForEvent(),
+			JobID: params.JobID, Statuses: params.Statuses, Triggers: params.Triggers, LateOnly: params.LateOnly,
+			CreatedAfter: params.CreatedAfter, CreatedBefore: params.CreatedBefore, HasCursor: params.HasCursor,
+			CursorCreatedAt: params.CursorCreatedAt, CursorID: params.CursorID, RowLimit: params.RowLimit,
+		}
+		var wrows []db.ListWaitingRunsRow
+		if wrows, err = s.q.ListWaitingRuns(ctx, wp); err == nil {
+			for _, r := range wrows {
+				rows = append(rows, db.ListRunsRow(r))
+			}
+		}
+	} else {
+		rows, err = s.q.ListRuns(ctx, params)
+	}
 	if err != nil {
 		return nil, s.internalError(ctx, "list runs failed", err)
 	}

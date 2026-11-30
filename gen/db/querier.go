@@ -172,6 +172,11 @@ type Querier interface {
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
+	// ListRuns for the waiting filters. It starts from the runs that wait (the
+	// small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
+	// and not from the newest runs. With both flags set, a run waiting for either
+	// matches. Only live runs can wait.
+	ListWaitingRuns(ctx context.Context, arg ListWaitingRunsParams) ([]ListWaitingRunsRow, error)
 	// Locks a calendar row for the rest of the transaction, so changes to its
 	// holidays never interleave and a concurrent delete is seen. NO KEY UPDATE
 	// is enough (the key never changes) and, unlike UPDATE, doesn't block the

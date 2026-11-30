@@ -58,14 +58,33 @@ WHERE r.namespace_id = @namespace_id
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
-  -- Waiting filters: with both set, a run waiting for either matches.
-  AND ((NOT @waiting_for_approval::boolean AND NOT @waiting_for_event::boolean)
-       OR (@waiting_for_approval::boolean AND EXISTS (
-              SELECT 1 FROM approvals a
-              WHERE a.namespace_id = r.namespace_id AND a.run_id = r.id AND a.status = 'waiting'))
-       OR (@waiting_for_event::boolean AND EXISTS (
-              SELECT 1 FROM event_waits w
-              WHERE w.namespace_id = r.namespace_id AND w.run_id = r.id AND w.status = 'waiting')))
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT @row_limit;
+
+-- name: ListWaitingRuns :many
+-- ListRuns for the waiting filters. It starts from the runs that wait (the
+-- small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
+-- and not from the newest runs. With both flags set, a run waiting for either
+-- matches. Only live runs can wait.
+SELECT r.*, j.name AS job_name, v.version AS job_version
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
+WHERE r.namespace_id = @namespace_id
+  AND r.status IN ('pending', 'running', 'cancelling')
+  AND r.id IN (
+      SELECT a.run_id FROM approvals a
+      WHERE @waiting_for_approval::boolean AND a.namespace_id = @namespace_id AND a.status = 'waiting'
+      UNION
+      SELECT w.run_id FROM event_waits w
+      WHERE @waiting_for_event::boolean AND w.namespace_id = @namespace_id AND w.status = 'waiting')
+  AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
+  AND (cardinality(@statuses::text[]) = 0 OR r.status = ANY(@statuses::text[]))
+  AND (cardinality(@triggers::text[]) = 0 OR r.triggered_by = ANY(@triggers::text[]))
+  AND (NOT @late_only::boolean OR r.late_at IS NOT NULL)
+  AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
+  AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
+  AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
 

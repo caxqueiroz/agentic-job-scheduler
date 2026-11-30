@@ -551,32 +551,22 @@ WHERE r.namespace_id = $1
   AND ($6::timestamptz IS NULL OR r.created_at >= $6::timestamptz)
   AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
   AND (NOT $8::boolean OR (r.created_at, r.id) < ($9::timestamptz, $10::uuid))
-  -- Waiting filters: with both set, a run waiting for either matches.
-  AND ((NOT $11::boolean AND NOT $12::boolean)
-       OR ($11::boolean AND EXISTS (
-              SELECT 1 FROM approvals a
-              WHERE a.namespace_id = r.namespace_id AND a.run_id = r.id AND a.status = 'waiting'))
-       OR ($12::boolean AND EXISTS (
-              SELECT 1 FROM event_waits w
-              WHERE w.namespace_id = r.namespace_id AND w.run_id = r.id AND w.status = 'waiting')))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $13
+LIMIT $11
 `
 
 type ListRunsParams struct {
-	NamespaceID        uuid.UUID
-	JobID              *uuid.UUID
-	Statuses           []string
-	Triggers           []string
-	LateOnly           bool
-	CreatedAfter       pgtype.Timestamptz
-	CreatedBefore      pgtype.Timestamptz
-	HasCursor          bool
-	CursorCreatedAt    time.Time
-	CursorID           uuid.UUID
-	WaitingForApproval bool
-	WaitingForEvent    bool
-	RowLimit           int32
+	NamespaceID     uuid.UUID
+	JobID           *uuid.UUID
+	Statuses        []string
+	Triggers        []string
+	LateOnly        bool
+	CreatedAfter    pgtype.Timestamptz
+	CreatedBefore   pgtype.Timestamptz
+	HasCursor       bool
+	CursorCreatedAt time.Time
+	CursorID        uuid.UUID
+	RowLimit        int32
 }
 
 type ListRunsRow struct {
@@ -617,8 +607,6 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.HasCursor,
 		arg.CursorCreatedAt,
 		arg.CursorID,
-		arg.WaitingForApproval,
-		arg.WaitingForEvent,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -705,6 +693,134 @@ func (q *Queries) ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]T
 			&i.ErrorType,
 			&i.Inputs,
 			&i.ReusedFromRunID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listWaitingRuns = `-- name: ListWaitingRuns :many
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
+WHERE r.namespace_id = $1
+  AND r.status IN ('pending', 'running', 'cancelling')
+  AND r.id IN (
+      SELECT a.run_id FROM approvals a
+      WHERE $2::boolean AND a.namespace_id = $1 AND a.status = 'waiting'
+      UNION
+      SELECT w.run_id FROM event_waits w
+      WHERE $3::boolean AND w.namespace_id = $1 AND w.status = 'waiting')
+  AND ($4::uuid IS NULL OR r.job_id = $4::uuid)
+  AND (cardinality($5::text[]) = 0 OR r.status = ANY($5::text[]))
+  AND (cardinality($6::text[]) = 0 OR r.triggered_by = ANY($6::text[]))
+  AND (NOT $7::boolean OR r.late_at IS NOT NULL)
+  AND ($8::timestamptz IS NULL OR r.created_at >= $8::timestamptz)
+  AND ($9::timestamptz IS NULL OR r.created_at < $9::timestamptz)
+  AND (NOT $10::boolean OR (r.created_at, r.id) < ($11::timestamptz, $12::uuid))
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $13
+`
+
+type ListWaitingRunsParams struct {
+	NamespaceID        uuid.UUID
+	WaitingForApproval bool
+	WaitingForEvent    bool
+	JobID              *uuid.UUID
+	Statuses           []string
+	Triggers           []string
+	LateOnly           bool
+	CreatedAfter       pgtype.Timestamptz
+	CreatedBefore      pgtype.Timestamptz
+	HasCursor          bool
+	CursorCreatedAt    time.Time
+	CursorID           uuid.UUID
+	RowLimit           int32
+}
+
+type ListWaitingRunsRow struct {
+	ID                 uuid.UUID
+	NamespaceID        uuid.UUID
+	JobID              uuid.UUID
+	JobVersionID       uuid.UUID
+	Status             string
+	Inputs             []byte
+	WorkflowID         string
+	TemporalRunID      pgtype.Text
+	StartAttempts      int32
+	LastStartAttemptAt pgtype.Timestamptz
+	CancelRequestedAt  pgtype.Timestamptz
+	LastCheckedAt      pgtype.Timestamptz
+	CreatedAt          time.Time
+	StartedAt          pgtype.Timestamptz
+	FinishedAt         pgtype.Timestamptz
+	Error              pgtype.Text
+	TriggeredBy        string
+	RetryOfRunID       *uuid.UUID
+	RetryFromTaskID    pgtype.Text
+	Reuse              []byte
+	LateAt             pgtype.Timestamptz
+	JobName            string
+	JobVersion         int32
+}
+
+// ListRuns for the waiting filters. It starts from the runs that wait (the
+// small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
+// and not from the newest runs. With both flags set, a run waiting for either
+// matches. Only live runs can wait.
+func (q *Queries) ListWaitingRuns(ctx context.Context, arg ListWaitingRunsParams) ([]ListWaitingRunsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingRuns,
+		arg.NamespaceID,
+		arg.WaitingForApproval,
+		arg.WaitingForEvent,
+		arg.JobID,
+		arg.Statuses,
+		arg.Triggers,
+		arg.LateOnly,
+		arg.CreatedAfter,
+		arg.CreatedBefore,
+		arg.HasCursor,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWaitingRunsRow{}
+	for rows.Next() {
+		var i ListWaitingRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.JobVersionID,
+			&i.Status,
+			&i.Inputs,
+			&i.WorkflowID,
+			&i.TemporalRunID,
+			&i.StartAttempts,
+			&i.LastStartAttemptAt,
+			&i.CancelRequestedAt,
+			&i.LastCheckedAt,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Error,
+			&i.TriggeredBy,
+			&i.RetryOfRunID,
+			&i.RetryFromTaskID,
+			&i.Reuse,
+			&i.LateAt,
+			&i.JobName,
+			&i.JobVersion,
 		); err != nil {
 			return nil, err
 		}

@@ -43,6 +43,43 @@ type planNode struct {
 	NodeType string     `json:"Node Type"`
 	Relation string     `json:"Relation Name"`
 	Plans    []planNode `json:"Plans"`
+
+	// Set by EXPLAIN (ANALYZE).
+	ActualRows  float64 `json:"Actual Rows"`
+	ActualLoops float64 `json:"Actual Loops"`
+	RowsRemoved float64 `json:"Rows Removed by Filter"`
+}
+
+// rowsExamined sums the rows the nodes on one table produced or filtered out,
+// across all loops: how much of the table the plan really read.
+func rowsExamined(n planNode, table string) float64 {
+	var total float64
+	if n.Relation == table {
+		total += (n.ActualRows + n.RowsRemoved) * n.ActualLoops
+	}
+	for _, c := range n.Plans {
+		total += rowsExamined(c, table)
+	}
+	return total
+}
+
+// explainAnalyze executes the query the tap last saw under EXPLAIN (ANALYZE,
+// BUFFERS) and returns the plan root and its pretty text.
+func explainAnalyze(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tap *sqlTap) (planNode, string) {
+	t.Helper()
+	q, args := tap.last()
+	var raw []byte
+	if err := pool.QueryRow(ctx, "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+q, args...).Scan(&raw); err != nil {
+		t.Fatalf("explain analyze: %v", err)
+	}
+	var doc []struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil || len(doc) != 1 {
+		t.Fatalf("plan json: %v", err)
+	}
+	pretty, _ := json.MarshalIndent(doc[0].Plan, "", " ")
+	return doc[0].Plan, string(pretty)
 }
 
 func seqScans(n planNode, tables ...string) []string {
@@ -206,7 +243,7 @@ func TestInsightsQueryPlans(t *testing.T) {
 			return err
 		}},
 		{"ListRuns waiting_for_approval", true, func() error {
-			_, err := q.ListRuns(ctx, db.ListRunsParams{
+			_, err := q.ListWaitingRuns(ctx, db.ListWaitingRunsParams{
 				NamespaceID: nsA, Statuses: []string{}, Triggers: []string{}, WaitingForApproval: true,
 				CursorCreatedAt: now, CursorID: uuid.Nil, RowLimit: 50,
 			})
@@ -220,6 +257,25 @@ func TestInsightsQueryPlans(t *testing.T) {
 			_, err := q.CountRunOutcomesForJobs(ctx, db.CountRunOutcomesForJobsParams{NamespaceID: nsA, JobIds: allJobs, FromTime: now.AddDate(0, 0, -90)})
 			return err
 		}},
+	}
+	// Nothing in the seed waits for an event and no approval waits, the normal
+	// state. The query must start from the small waiting side and not walk the
+	// newest runs one by one looking for a match.
+	for _, flags := range []struct {
+		name            string
+		approval, event bool
+	}{
+		{"approval", true, false}, {"event", false, true}, {"both", true, true},
+	} {
+		t.Run("ListRuns zero waiting "+flags.name, func(t *testing.T) {
+			if err := listWaiting(ctx, q, nsA, now, flags.approval, flags.event); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			root, pretty := explainAnalyze(t, ctx, pool, tap)
+			if n := rowsExamined(root, "runs"); n >= 100 {
+				t.Errorf("plan examined %v rows of runs, want under 100\n%s", n, pretty)
+			}
+		})
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -243,4 +299,12 @@ func TestInsightsQueryPlans(t *testing.T) {
 			}
 		})
 	}
+}
+
+func listWaiting(ctx context.Context, q *db.Queries, ns uuid.UUID, now time.Time, approval, event bool) error {
+	_, err := q.ListWaitingRuns(ctx, db.ListWaitingRunsParams{
+		NamespaceID: ns, Statuses: []string{}, Triggers: []string{}, WaitingForApproval: approval, WaitingForEvent: event,
+		CursorCreatedAt: now, CursorID: uuid.Nil, RowLimit: 11,
+	})
+	return err
 }
