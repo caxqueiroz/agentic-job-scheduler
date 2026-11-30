@@ -772,3 +772,18 @@ describe("task logs", () => {
     ]);
   });
 });
+
+describe("session expiry", () => {
+  it("unauthenticatedSignsOut: a revoked token mid-session returns to sign-in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderApp(backend(), `/runs/${runID}`);
+    await screen.findByRole("heading", { level: 1 });
+    // The token is revoked; the next poll fails with unauthenticated.
+    sessionStorage.setItem("ajs.token", "ajs_revoked");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(await screen.findByLabelText("API token")).toBeInTheDocument();
+    expect(sessionStorage.getItem("ajs.token")).toBeNull();
+  });
+});

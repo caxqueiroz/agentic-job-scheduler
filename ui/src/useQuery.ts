@@ -1,3 +1,4 @@
+import { useQuery as useTanstackQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { errorMessage } from "./api";
@@ -15,8 +16,6 @@ export type QueryOptions<T> = {
   pollMs?: (data: T | undefined) => number | null;
 };
 
-type State<T> = { key: string; data?: T; error: string | null; loading: boolean };
-
 // useVisible reports whether the tab is visible; polling pauses while hidden.
 export function useVisible(): boolean {
   const [visible, setVisible] = useState(() => document.visibilityState !== "hidden");
@@ -29,48 +28,34 @@ export function useVisible(): boolean {
 }
 
 // useQuery runs fetcher when key changes, and again on reload() or on the
-// poll interval. Responses for an older key are dropped.
+// poll interval. Responses for an older key are dropped. It is built on
+// TanStack Query: the key is the cache key, and the cache is not kept after
+// the page unmounts, so a page always opens on a loading state.
 export function useQuery<T>(key: string, fetcher: () => Promise<T>, opts: QueryOptions<T> = {}): Query<T> {
-  const [state, setState] = useState<State<T>>({ key, error: null, loading: true });
-  const [tick, setTick] = useState(0);
-  const visible = useVisible();
   const fetcherRef = useRef(fetcher);
+  const pollRef = useRef(opts.pollMs);
   useEffect(() => {
     fetcherRef.current = fetcher;
+    pollRef.current = opts.pollMs;
   });
 
-  useEffect(() => {
-    let live = true;
-    setState((s) => (s.key === key ? { ...s, loading: true } : { key, error: null, loading: true }));
-    fetcherRef.current().then(
-      (data) => {
-        if (live) setState({ key, data, error: null, loading: false });
-      },
-      (err: unknown) => {
-        if (live) setState((s) => ({ ...s, key, error: errorMessage(err), loading: false }));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [key, tick]);
+  const q = useTanstackQuery<T, Error>({
+    queryKey: [key],
+    queryFn: () => fetcherRef.current(),
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    refetchIntervalInBackground: false,
+    refetchInterval: (query) => pollRef.current?.(query.state.data) ?? false,
+  });
 
-  const current = state.key === key;
-  const data = current ? state.data : undefined;
-  const interval = state.loading || !current ? null : (opts.pollMs?.(data) ?? null);
-  useEffect(() => {
-    if (interval === null || !visible) {
-      return;
-    }
-    const id = window.setTimeout(() => setTick((t) => t + 1), interval);
-    return () => window.clearTimeout(id);
-  }, [interval, visible, state]);
-
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const { refetch } = q;
+  const reload = useCallback(() => void refetch(), [refetch]);
   return {
-    data,
-    error: current ? state.error : null,
-    loading: state.loading || !current,
+    data: q.data,
+    error: q.error ? errorMessage(q.error) : null,
+    loading: q.isPending || (q.isFetching && q.data === undefined),
     reload,
   };
 }
