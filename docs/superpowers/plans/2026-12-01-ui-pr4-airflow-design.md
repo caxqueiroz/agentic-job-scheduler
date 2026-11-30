@@ -485,3 +485,128 @@ Keep each block's independent loading and error behaviour.
 - [ ] **Step 2:** Implement, following the design reference: cards, crumbs, state badges, compact tables.
 - [ ] **Step 3:** Run the UI checks.
 - [ ] **Step 4:** Commit: `feat(ui): business calendar pages in Airflow's style`.
+
+## Polish wave (added 2026-12-01, after the user reviewed the live demo: "better, but not great. Business calendar still poor. Home also not great. Runs and schedules either.")
+
+These five tasks run in parallel. Each builder must check its pages in a real browser against live data:
+
+- **Start the dev server** from your worktree: `cd ui && AJS_API_URL=http://127.0.0.1:57682 npx vite --port <your port> --strictPort`.
+- **Sign in** with the demo token in `scratchpad/demo-token.txt`. Never print it and never commit it.
+- **Screenshot** with Playwright (`@playwright/test` chromium, 1440×900) in both light and dark. Open the PNGs and look at them. Fix whatever looks unpolished, then save the final screenshots to `scratchpad/pr4/shots/<task>-*.png`.
+- **Ports:** Task 11 uses 5181, Task 12 uses 5182, Task 13 uses 5183, Task 14 uses 5184, Task 15 uses 5185.
+
+### Task 11: Global polish
+
+Files: `ui/src/theme.ts` (`linkStyle`), `ui/src/ui/DataTable.tsx`, `ui/src/ui/PageHeader.tsx`, `ui/src/ui/Chart.tsx`, and `ui/src/pages/job/GridTab.tsx` (axis only).
+
+- **Links:** no underline at rest. The underline appears on hover and on focus-visible. Use the brand link colour. Apply this everywhere: table cells, cards, crumbs.
+- **Tables:**
+  - Header row: 12 px semibold muted text on a `bg.subtle` background, sticky while the table scrolls.
+  - Body rows: 40 px tall, 13 px text, with a hover tint.
+  - Every column left-aligned except number columns, which align right.
+  - No zebra striping.
+- **Page titles:** 18 px semibold with less vertical space. A list page that has a tab bar drops its H1 entirely; the tab bar is the title, as in Airflow. Tests may look for headings, so keep an `aria-label` or a visually hidden heading where they rely on one.
+- **Charts:**
+  - Series colours come from the state solids. There are no dark variants, so "Failed" is `state.failed.solid` rather than maroon.
+  - Legend: 12 px, with friendly names ("Succeeded", "Failed", "Run time", "Queued time"), no units in the legend text, and units on the axis.
+  - Axis labels must not overlap: reduce the ticks, and shorten dates to `Nov 3` style.
+- **Job grid:** the duration axis labels (for example "1s" and "3s") overlap the bars. Give the axis its own column, with labels right-aligned and never clipped.
+- **Done when:** the job page, Home, and Jobs look clean in both themes.
+
+### Task 12: Home v2
+
+File: `ui/src/pages/HomePage.tsx` (and `pages/home/*`).
+
+1. **KPI cards row.** Four cards, each clickable through to the filtered list behind it. Numbers are 28 px semibold, with a label and a small icon:
+   - "Failed jobs", in red;
+   - "Running now", in teal;
+   - "Active schedules", in blue;
+   - "Success rate (24 h)", in green, as a percentage with an hourly sparkline.
+2. **"Runs over time".** A full-width card with a stacked bar chart by state. Bucket per hour for 1 h, 12 h and 24 h, and per day for 7 d and 30 d. It reads `getRunStats` buckets, and the range select sits in the card header. **Load the chart lazily** (`React.lazy` plus `Suspense`) so recharts stays out of the first load. `npm run size` must still pass, and the chunk list must not show recharts in first load.
+3. **Two columns:**
+   - Left, "Run states": the state rows with their bars.
+   - Right, "Health": a vertical list with one row per component. Each row has a status dot, the name, its detail ("last pass 27 s ago") in muted text, and the state word. The Workers bar sits at the bottom.
+4. **Two columns:**
+   - Left, "Needs attention": one list that merges jobs whose latest run failed, late runs, and runs waiting for approval or an event. Each row has a `StateIcon`, the job, a reason badge ("Failed", "Late", "Waiting for approval" or "Waiting for event"), and the relative time. Show at most 8 rows, then "View all".
+   - Right, "Upcoming": the next 8 runs, grouped under "Today" and "Tomorrow" with the time, the job, and the schedule in words (muted).
+5. **Coverage warnings** become one compact banner at the top.
+
+Keep the panel isolation and the existing tests' behaviour. Update the tests to the new layout.
+
+### Task 13: Runs list, Airflow-style
+
+File: `ui/src/pages/RunsPage.tsx` (and `RunsBrowser`, `RunsTable`). Keep the URL params (`job`, `status`, `trigger`, `after`, `before`, `late`) so old links keep working. The job page's Runs tab reuses this component through `RunsBrowser`.
+
+- **Toolbar.** Filters apply immediately; there is no Apply button.
+  - "Filter by job" search, debounced.
+  - "State" menu button: a multi-select with state icons. It shows "State · 2" when two are selected.
+  - "Trigger" menu: a multi-select with icons for manual, schedule, webhook, agent and api.
+  - Time range: Last hour, 24 h, 7 d, 30 d, All, or Custom…. Custom opens two datetime inputs.
+  - A "Late" toggle pill.
+  - A "Clear filters" link, shown only when at least one filter is set.
+- **Summary line:** "N runs", plus a pulsing "Live" dot while the list is polling.
+- **Table columns:**
+  - State, as a badge.
+  - Run, as a monospace short ID link.
+  - Job, as a link, followed by a muted `vN`.
+  - Trigger, as an icon plus the word.
+  - Started, as local `YYYY-MM-DD HH:mm:ss` with UTC in the title.
+  - Duration, as the number plus a thin inline bar scaled to the longest run on the page and coloured by state.
+  - Late, as a "late 3m" badge when the run was late.
+
+  A click anywhere on a row opens the run.
+- **Pagination footer:** "‹ Newer" and "Older ›" buttons, a page size select (25, 50 or 100), and a "Page N" indicator.
+
+### Task 14: Schedules v2
+
+File: `ui/src/pages/SchedulesPage.tsx` (and `ScheduleCalendarView.tsx`, `scheduleCalendar.ts`). Keep the 32-day request windows. The timeline view can request two windows if it needs to.
+
+- **Header:** a view switch between Timeline (the default), Week and Month, the date navigation, and the range title.
+- **Timeline:**
+  - One row per scheduled job. Each row shows the job name, the schedule in words beneath it (muted), and a calendar chip.
+  - Columns are the next 14 days.
+  - Cells:
+    - A cell shows small dots, one per run, up to 4, and "×N" beyond that.
+    - A truncated (dense) schedule shows an "every N min" pill instead.
+    - Hovering a cell lists its times.
+  - Column and row styling:
+    - Weekend columns have a light grey background.
+    - Holiday cells (from that job's calendar) are hatched purple, with the holiday name in a tooltip.
+    - Today's column is highlighted.
+    - Paused rows are dimmed and carry a "Paused" badge.
+- **Month:**
+  - Day cells hold coloured chips. Each job gets a stable colour, hashed from its name into a palette of 8 hues.
+  - Chip text reads like "16:00 catalogue", with no underlines. Show at most 3 chips, then "+N more".
+  - Holidays appear as a thin stripe at the top of the day, with the holiday name.
+- **Week:**
+  - A time grid: 24 hour rows by 7 day columns.
+  - Chips are positioned at their time.
+  - A dense schedule is a tinted full-height band labelled "every 1 min".
+- **Below the views:** schedule cards, one per schedule, showing:
+  - the job and its schedule in words;
+  - the next 3 runs;
+  - a calendar chip;
+  - the state;
+  - a coverage warning icon with its text, when there is one.
+
+### Task 15: Calendars v2
+
+Files: `ui/src/pages/CalendarsPage.tsx` and `CalendarPage.tsx` (and `pages/calendar/*`).
+
+- **List page.** A grid of cards, 2–3 per row. Each card has:
+  - the name and the coverage pill;
+  - a micro year heatmap of 53×7 squares, 6 px each: holidays purple, weekends grey, today ringed;
+  - a stats line, for example "252 business days in 2026 · 0 holidays · Next: Christmas, in 24 days";
+  - "Used by" job chips.
+
+  The whole card links to the calendar. The empty state has an icon, one sentence explaining business calendars, and "+ New calendar" (admin only).
+- **Detail page:**
+  - **Header card:** the name and the pill, a KPI row (Business days in <year>, Holidays in <year>, Weekend, Holidays entered through), and the admin actions.
+  - **Left column:**
+    - A GitHub-style year heatmap: 53 week columns by 7 rows of 14 px squares, with month labels across the top and Mon/Wed/Fri labels down the left.
+    - Square colours: business days are white or `bg` with a border, weekends grey, holidays purple, and today has a brand ring. Each square's title gives the date and the holiday name.
+    - A legend.
+    - The year switcher.
+    - An "Upcoming holidays" timeline below the heatmap. Each entry is a date badge (month above day), the name, the weekday, and "in N days".
+  - **Right column:** the tabs Holidays (the editable table), Jobs (each with its next run) and Coverage.
+- **Keep:** every admin flow and its tests, including the paste, `setHolidays` range, delete confirmation, and read-only note.
