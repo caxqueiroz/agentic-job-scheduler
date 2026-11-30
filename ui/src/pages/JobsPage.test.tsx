@@ -228,6 +228,26 @@ describe("JobsPage filters, sort and view", () => {
     expect(screen.getByText("1 job")).toBeInTheDocument();
   });
 
+  it("Paused loads later pages by itself and finds a paused job on page 2", async () => {
+    const jobs = [summary("a", { schedule: sched() }), summary("b", { schedule: sched() }), summary("c", { schedule: sched({ paused: true }) })];
+    const b = backend({ jobSummaries: jobs, summaryPageSize: 2 });
+    open(b);
+    await screen.findByRole("link", { name: "a" });
+    await userEvent.click(screen.getByRole("button", { name: "Paused" }));
+    expect(await screen.findByRole("link", { name: "c" })).toBeInTheDocument();
+    expect(screen.queryByText("No job matches.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "a" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 job")).toBeInTheDocument();
+  });
+
+  it("Trigger is disabled without the run scope, with the reason", async () => {
+    open(backend({ jobSummaries: threeJobs(), scopes: [Scope.READ] }));
+    await screen.findByRole("link", { name: "nightly" });
+    const t = within(card("nightly")).getByRole("button", { name: "Trigger" });
+    expect(t).toBeDisabled();
+    expect(t).toHaveAttribute("title", "Needs a token with the run scope");
+  });
+
   it("opening /jobs?status=failed&scheduled=1 restores the filters", async () => {
     const b = backend({ jobSummaries: threeJobs() });
     open(b, "/jobs?status=failed&scheduled=1");

@@ -30,6 +30,7 @@ const pollMs = () => 30_000;
 const pageSize = 500;
 const day = 24 * 3_600_000;
 const defaults = { q: "", status: "", scheduled: "", paused: "", view: "cards", sort: "name", desc: "" };
+const maxAutoPages = 10;
 const noRunScope = "Needs a token with the run scope";
 
 // statusByName maps a status name of the URL to its RunStatus; an unknown name
@@ -129,8 +130,9 @@ export function JobsPage() {
   const first = useQuery(`jobs:${filterKey}`, () => request(""), { pollMs });
 
   // Later pages are kept with the filter they were fetched for.
-  const [more, setMore] = useState<{ key: string; rows: JobSummary[]; next: string | null; busy: boolean; error: string | null }>({
+  const [more, setMore] = useState<{ key: string; rows: JobSummary[]; next: string | null; busy: boolean; error: string | null; pages: number }>({
     key: "",
+    pages: 0,
     rows: [],
     next: null,
     busy: false,
@@ -138,15 +140,27 @@ export function JobsPage() {
   });
   const extra = more.key === filterKey ? more : null;
   const loadMore = async (token: string) => {
-    setMore({ key: filterKey, rows: extra?.rows ?? [], next: token, busy: true, error: null });
+    setMore({ key: filterKey, rows: extra?.rows ?? [], next: token, busy: true, error: null, pages: extra?.pages ?? 0 });
     try {
       const res = await request(token);
-      setMore((m) => ({ key: filterKey, rows: [...(m.key === filterKey ? m.rows : []), ...res.jobs], next: res.nextPageToken, busy: false, error: null }));
+      setMore((m) => ({ key: filterKey, rows: [...(m.key === filterKey ? m.rows : []), ...res.jobs], next: res.nextPageToken, busy: false, error: null, pages: (m.key === filterKey ? m.pages : 0) + 1 }));
     } catch (err) {
       setMore((m) => ({ ...m, busy: false, error: errorMessage(err) }));
     }
   };
   const nextToken = extra ? extra.next : (first.data?.nextPageToken ?? "");
+
+  // Paused is filtered over loaded rows, so while it is set the remaining
+  // pages load by themselves, up to maxAutoPages in all.
+  const loadedPages = 1 + (extra?.pages ?? 0);
+  const capped = paused && !!nextToken && loadedPages >= maxAutoPages;
+  const autoLoading = paused && !!nextToken && !capped && !extra?.error;
+  const busy = extra?.busy ?? false;
+  useEffect(() => {
+    if (autoLoading && first.data && !busy && nextToken) {
+      void loadMore(nextToken);
+    }
+  });
 
   const rows = useMemo(() => {
     const all = [...(first.data?.jobs ?? []), ...(extra?.rows ?? [])];
@@ -250,12 +264,12 @@ export function JobsPage() {
             columns={columns}
             data={rows}
             caption="Jobs"
-            empty={filtered ? "No job matches." : "No jobs deployed yet."}
+            empty={autoLoading ? "Loading more…" : filtered ? "No job matches." : "No jobs deployed yet."}
             getRowId={(j) => j.name}
             sorting={sorting}
             onSortingChange={(s) => set({ sort: s[0]?.id ?? "name", desc: s[0]?.desc ? "1" : "" })}
           />
-        ) : cards.length === 0 ? (
+        ) : cards.length === 0 && autoLoading ? null : cards.length === 0 ? (
           <EmptyState>{filtered ? "No job matches." : "No jobs deployed yet."}</EmptyState>
         ) : (
           <Flex direction="column" gap="3" role="list" aria-label="Jobs">
@@ -266,8 +280,14 @@ export function JobsPage() {
         ))
       )}
       {extra?.error && <ErrorState message={extra.error} />}
-      {extra?.busy && <Loading />}
-      {nextToken && !extra?.busy && (
+      {(extra?.busy || autoLoading) && <Loading />}
+      {autoLoading && <Text fontSize="sm" color="fg.muted">Loading more…</Text>}
+      {capped && (
+        <Text fontSize="sm" color="fg.muted" role="status">
+          Showing the first {rows.length} scheduled jobs; refine the search.
+        </Text>
+      )}
+      {nextToken && !extra?.busy && !autoLoading && !capped && (
         <Button mt="3" variant="outline" onClick={() => void loadMore(nextToken)}>
           Load more
         </Button>
@@ -332,11 +352,17 @@ function JobCard({ j, canRun, toggle }: { j: JobSummary; canRun: boolean; toggle
           </RouterLink>
         </Link>
         <PauseSwitch j={j} canRun={canRun} toggle={toggle} />
-        <Button asChild size="xs" variant="outline" flexShrink={0}>
-          <RouterLink to={to}>
+        {canRun ? (
+          <Button asChild size="xs" variant="outline" flexShrink={0}>
+            <RouterLink to={to}>
+              <LuPlay aria-hidden="true" /> Trigger
+            </RouterLink>
+          </Button>
+        ) : (
+          <Button size="xs" variant="outline" flexShrink={0} disabled title={noRunScope}>
             <LuPlay aria-hidden="true" /> Trigger
-          </RouterLink>
-        </Button>
+          </Button>
+        )}
       </Flex>
       <Grid templateColumns={{ base: "repeat(2, minmax(0, 1fr))", md: "minmax(0,2fr) minmax(0,1.5fr) minmax(0,1.5fr) auto" }} gap="3" p="3" alignItems="center">
         <CardField label="Schedule">
