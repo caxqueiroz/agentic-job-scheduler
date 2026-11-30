@@ -424,3 +424,64 @@ Keep each block's independent loading and error behaviour.
   - Save them to the scratchpad `shots/` folder as `pr4-*.png`.
 - [ ] **Step 4: Update the docs.** Rewrite `docs/running-locally.md`'s UI tour for the new layout.
 - [ ] **Step 5: Run** `make test` and `cd ui && npm test`, then commit: `test(e2e): Airflow-style pages; docs`.
+
+### Task 10: Business calendar pages in Airflow's style (added 2026-12-01 at the user's request)
+
+**Files:** `ui/src/pages/CalendarsPage.tsx`, `ui/src/pages/CalendarPage.tsx`, any helper under `ui/src/pages/calendar/` (new), and tests.
+
+**No server change.** Every action uses `CalendarService`:
+- read needs `read`;
+- create, update weekend, set holidays and delete need `admin`.
+
+"Jobs using this calendar" comes from `insights.listSchedules`: filter by `schedule.calendar`, using a 31-day window from today.
+
+**List (`/calendars`)**
+- Crumbs: "Calendars".
+- Primary action: "+ New calendar", shown to admins only. It opens a dialog with the name (lower-case letters, digits and hyphens) and weekend-day checkboxes, defaulting to Saturday and Sunday.
+- One card per calendar, styled like the jobs cards:
+  - **Header strip:** the name as a link, and on the right a coverage pill:
+    - green "Holidays through 2027-12-31";
+    - amber "Ends in N days" when 60 days or less remain;
+    - red "No holidays entered" when the list is empty.
+  - **Body columns:**
+    - Weekend: day chips, for example "Sat" and "Sun".
+    - Holidays this year: a count.
+    - Next holiday: the date and its name, for example "Dec 25 · Christmas".
+    - Used by: N jobs, shown as links.
+- An empty state with a short explanation and the create button.
+
+**Detail (`/calendars/:name`)**
+- Crumbs: "Calendar / <name>".
+- **Header card:**
+  - name, the coverage pill, created and updated dates;
+  - admin actions: "Edit weekend" (a dialog), "Edit holidays" (below), and "Delete". Delete opens a confirm dialog and is refused with the server's message when jobs still use the calendar.
+- **Left, "Year" view:**
+  - A year selector, with ‹ and › buttons around the year.
+  - 12 mini month grids, Monday first.
+  - Weekend days are shaded in grey, and holidays are filled in the state colour for "waiting", or a calendar accent of your choice, with the holiday name in a title or tooltip. Today is outlined.
+  - A legend explains the colours: "Business day", "Weekend", "Holiday".
+- **Right, three tabs:**
+  - **Holidays:** a table of date, weekday and name for the selected year.
+  - **Jobs:** the jobs whose schedule uses this calendar. Each row shows the schedule in plain words and the next run.
+  - **Coverage:** where the list ends, plus the warning text the server gives (`coverage_warning`).
+- **Edit holidays (admin):**
+  - An editable table for the selected year, with rows of date and name: add a row, delete a row, inline editing, and validation that every date falls within the year.
+  - A "Paste" button takes lines like `2027-01-01, New Year's Day`.
+  - Saving calls `setHolidays({ name, from: <year>-01-01, to: <year>-12-31, holidays, holidaysThrough })`. `holidaysThrough` defaults to `<year>-12-31`, or the calendar's existing date if it is later.
+  - A server error shows inline.
+- Without admin, every edit control is hidden and a short note reads "Only admin tokens can change calendars."
+
+- [ ] **Step 1: Write the tests first.**
+  - The coverage pill shows green, amber and red at the right thresholds.
+  - Cards show the weekend chips, the holiday count, the next holiday, and the used-by count.
+  - The year view shades weekends and holidays and shows titles.
+  - The year selector changes the `getCalendar` year.
+  - Edit holidays: adding a row and saving calls `setHolidays` with the right range and `holidaysThrough`.
+  - Paste parses lines and rejects a bad date with an inline error.
+  - Delete confirms, and a refusal shows the server's message.
+  - Read-only users see no edit controls.
+
+  Watch these tests fail.
+- [ ] **Step 2:** Implement, following the design reference: cards, crumbs, state badges, compact tables.
+- [ ] **Step 3:** Run the UI checks.
+- [ ] **Step 4:** Commit: `feat(ui): business calendar pages in Airflow's style`.
