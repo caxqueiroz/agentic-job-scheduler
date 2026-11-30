@@ -142,7 +142,9 @@ due time: the scheduled time of a scheduled run (the search attribute
 `late_after`. When it fires with the run still going, or when the run is
 about to end after that time, the local activity `ajs.IndexRunLate` sets
 `runs.late_at` to the due time and counts the run once in `ajs_runs_late_total`.
-A failed write is logged and the run goes on. A run without `late_after`
+A failed write is logged and the run goes on. The same write queues a
+Slack alert when the namespace has a webhook, as does the write that ends a
+failed run (see [Slack alerts](deploying.md#slack-alerts)). A run without `late_after`
 has no timer and no activity, so its history is unchanged.
 
 ## Retry from a task
@@ -250,6 +252,11 @@ nothing. Not counted:
 
 A scheduled run whose creation failed before its row was written ends with
 a duration of 0.
+
+The orchestrator only queues Slack alerts, in the same statements that write
+the index; the API sends them and exports `ajs_notifications_total` (see
+[api.md](api.md#observability)). The orchestrator needs no key for this, but
+upgrade it before the API ([deploying.md](deploying.md#rollout-order)).
 
 ## Configuration
 

@@ -1,0 +1,3 @@
+Slack: set (hooks.slack.com)
+Events: run_failed
+Jobs: nightly-digest, weekly-report

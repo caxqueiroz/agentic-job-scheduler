@@ -32,6 +32,7 @@ commands:
   event send JOB NAME  send an event to runs waiting for it (--body, --body-file)
   explain RUN      explain why a run failed
   calendar         manage business calendars (see: ajs calendar help)
+  notifications    manage Slack alerts (see: ajs notifications help)
   token create     mint an API token (see: ajs token create -h)
   version          print the ajs version
   help             show this help
@@ -111,20 +112,21 @@ func RunEnv(args []string, stdout, stderr io.Writer, logger *slog.Logger, env En
 type command func(ctx context.Context, c *cmdEnv, args []string) int
 
 var commands = map[string]command{
-	"login":    loginCmd,
-	"logout":   logoutCmd,
-	"deploy":   deployCmd,
-	"run":      runCmd,
-	"runs":     runsCmd,
-	"status":   statusCmd,
-	"logs":     logsCmd,
-	"cancel":   cancelCmd,
-	"retry":    retryCmd,
-	"approve":  approveCmd,
-	"reject":   rejectCmd,
-	"event":    eventCmd,
-	"explain":  explainCmd,
-	"calendar": calendarCmd,
+	"login":         loginCmd,
+	"logout":        logoutCmd,
+	"deploy":        deployCmd,
+	"run":           runCmd,
+	"runs":          runsCmd,
+	"status":        statusCmd,
+	"logs":          logsCmd,
+	"cancel":        cancelCmd,
+	"retry":         retryCmd,
+	"approve":       approveCmd,
+	"reject":        rejectCmd,
+	"event":         eventCmd,
+	"explain":       explainCmd,
+	"calendar":      calendarCmd,
+	"notifications": notificationsCmd,
 }
 
 // RunContext is RunEnv with a context; cancelling it stops waits and

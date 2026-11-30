@@ -40,7 +40,8 @@ tokens in your secret store; nothing in this repository holds real ones.
 **API** ([api.md](api.md#configuration)): `DATABASE_URL` (required),
 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` (default
 `ajs-orchestrator`, must match the orchestrator), `PORT`, `METRICS_PORT`,
-`AJS_RECONCILE_INTERVAL`, `AJS_EXPLAIN_LLM_SUMMARY` (default `false`).
+`AJS_RECONCILE_INTERVAL`, `AJS_EXPLAIN_LLM_SUMMARY` (default `false`),
+and for [Slack alerts](#slack-alerts) `AJS_SECRET_KEY` and `AJS_UI_URL`.
 
 **Orchestrator** ([orchestrator.md](orchestrator.md#configuration)):
 `DATABASE_URL`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
@@ -117,9 +118,49 @@ Rolling out new code:
 - Alternatively, give the new code a new job name, so it gets its own task
   queue, and retire the old job once its runs are done.
 
-Upgrade every orchestrator before the API, or at least before deploying a
-job with `late_after`: an orchestrator without late runs fails such a run at
-load (`load run: decode job spec: unknown field`).
+When a release adds a migration, upgrade in the order given under
+[Slack alerts](#rollout-order).
+
+## Slack alerts
+
+A namespace can send run late, run failed and calendar coverage alerts to a
+Slack incoming webhook (`ajs notifications`, see [cli.md](cli.md#slack-alerts)).
+The webhook URL is stored encrypted, so the API needs a key:
+
+| Variable | Meaning |
+|----------|---------|
+| `AJS_SECRET_KEY` | Base64 of exactly 32 bytes. Make one with `openssl rand -base64 32`. Without it alerts are off: the API starts, logs `slack alerts off`, sends nothing, and setting or testing a webhook answers `failed_precondition`. Every API replica needs the same key |
+| `AJS_UI_URL` | The UI's base URL, for the link to the run in each alert (`AJS_UI_URL/runs/<id>`). Unset, alerts have no link |
+| `AJS_SLACK_URL_OVERRIDE` | Local stacks only: post alerts to this URL instead of the stored webhook, so tests never reach Slack |
+
+Keep the key in your secret store. The webhook URL can't be recovered from
+the database without it: if the key is lost or changed, the stored webhooks
+can't be opened and each namespace has to set its webhook again
+(`ajs notifications slack set`).
+
+### Rollout order
+
+Do it in this order, one step at a time:
+
+1. Apply migration 00090 (`make migrate-up`, or start the API once with
+   `AJS_MIGRATE=up`).
+2. Upgrade the orchestrators. Their index statements read the new tables;
+   before the migration they fail, and a late flag can be lost.
+3. Upgrade the API (with `AJS_SECRET_KEY` and `AJS_UI_URL`).
+
+An orchestrator without late runs also fails a job with `late_after` at
+load (`load run: decode job spec: unknown field`), so deploy such a job only
+after step 2.
+
+### Alerts in operation
+
+The API sends the alerts, from a queue in Postgres; several replicas share
+it. A failed post is retried with a growing delay and given up 24 hours
+after the alert was queued. The counter `ajs_notifications_total` on the
+API's `/metrics` has labels `event` and `outcome` (`sent`, `retry`,
+`failed`, `dropped`); `ajs notifications test` counts as event `test`. Alert
+text has the job name, run ID and the event in words, never inputs, outputs,
+logs or errors, and the webhook URL is never logged.
 
 ## Bring it up
 

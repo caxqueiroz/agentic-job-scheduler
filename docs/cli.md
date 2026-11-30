@@ -140,6 +140,44 @@ number before anything is sent. A file with no holidays is refused, so a
 wrong file can't wipe a year; to remove a range's holidays on purpose, pass
 `--clear` instead of `--file`.
 
+### Slack alerts
+
+`ajs notifications` manages the namespace's Slack alerts (scope `admin`; the
+API needs `AJS_SECRET_KEY`, see [deploying.md](deploying.md#slack-alerts)).
+
+```bash
+ajs notifications slack set --url-file hook.txt     # all three alerts, every job
+ajs notifications slack set --events run_failed --jobs nightly,weekly < hook.txt
+ajs notifications show
+ajs notifications test
+ajs notifications slack delete
+```
+
+The webhook URL (`https://hooks.slack.com/services/...`) is the first line of
+`--url-file` or of stdin, never an argument, so it stays out of shell history
+and process lists; a positional argument is a usage error. On a terminal,
+`ajs` asks `Paste the Slack webhook URL, then press Enter:` and does not echo
+what you type. The URL is never printed back.
+
+`--events` takes `run_late`, `run_failed` and `calendar_coverage_ending`,
+comma-separated (default: all three); `--jobs` limits the run alerts to
+those jobs (default: every job; calendar alerts ignore it). `slack set`
+replaces the earlier settings and prints them like `show`:
+
+```
+Slack: set (hooks.slack.com)
+Events: run_failed
+Jobs: nightly, weekly
+```
+
+`Events:` and `Jobs:` list the choices, or say `all`. Without a webhook,
+`show` prints `Slack: not set`. `test` posts a test alert and prints `Sent a
+test alert (Slack answered 200).`; it fails if no webhook is set or Slack
+refuses (`slack answered HTTP 404`). `slack delete` also drops alerts not yet
+sent; with nothing set it prints `Slack: not set` and exits 0, since the
+webhook is already gone. With `--json`, `show` and `slack set` print
+`slack_set`, `slack_host`, `events`, `jobs` and `updated_at`.
+
 ## Output and exit codes
 
 Output is for people by default. `--json` prints stable snake_case JSON for

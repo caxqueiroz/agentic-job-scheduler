@@ -87,7 +87,8 @@ type testAPI struct {
 	launcher *fakeLauncher
 }
 
-func newTestAPI(t *testing.T) *testAPI {
+// newTestAPI starts the API; opts adjust its dependencies.
+func newTestAPI(t *testing.T, opts ...func(*api.Deps)) *testAPI {
 	t.Helper()
 	pool, err := pgxpool.New(context.Background(), testdb.New(t))
 	if err != nil {
@@ -98,7 +99,11 @@ func newTestAPI(t *testing.T) *testAPI {
 	launcher := &fakeLauncher{workflows: map[string]bool{}}
 	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	mux := http.NewServeMux()
-	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	deps := api.Deps{Pool: pool, Runs: svc, Logger: logger}
+	for _, o := range opts {
+		o(&deps)
+	}
+	if err := api.Register(mux, deps); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)

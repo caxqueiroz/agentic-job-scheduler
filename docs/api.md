@@ -226,6 +226,30 @@ only (see [Schedules](#schedules)).
 - `GetCalendar` returns the holidays, all of them or (`year`) one year's.
   `ListCalendars` pages by name and leaves the holidays out.
 
+## Notifications
+
+**NotificationService** (admin) manages a namespace's Slack alerts: `run_late`,
+`run_failed` (any trigger; a run waiting for an event that never came is a
+failure, a cancelled run is not) and `calendar_coverage_ending`.
+
+- `SetSlackWebhook` takes `url`, `events` (empty: all three) and `jobs`
+  (empty: every job; the filter applies to run alerts only; an unknown job
+  is `invalid_argument`), replacing earlier settings. The URL must be
+  `https://hooks.slack.com/services/...` (no port, no userinfo), else
+  `invalid_argument`. It is stored encrypted; `GetNotificationSettings`
+  returns only `slack_set`, `slack_host`, `events`, `jobs` and
+  `updated_at`, and the URL never appears in a response, log or error.
+- `DeleteSlackWebhook` removes the settings and drops alerts not yet sent;
+  with nothing set it answers `not_found`.
+- `SendTestNotification` posts a test alert now and returns `slack_status`.
+  With no webhook it is `failed_precondition` ("no Slack webhook is set");
+  when Slack refuses it is `unavailable` ("slack answered HTTP 404").
+- Without `AJS_SECRET_KEY` on the API, set and test answer
+  `failed_precondition`.
+
+Alerts are queued once per event (retries and replays do not repeat them)
+and sent by the API with retries for 24 hours.
+
 ## Schedules
 
 A job spec may have a `schedule`: a five-field cron expression, an IANA time
@@ -380,6 +404,9 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
+| `AJS_SECRET_KEY` | unset | Base64 of 32 bytes (`openssl rand -base64 32`) that seals Slack webhook URLs. Unset: Slack alerts are off |
+| `AJS_UI_URL` | unset | UI base URL for the run link in alerts |
+| `AJS_SLACK_URL_OVERRIDE` | unset | Post alerts here instead of to Slack (local stacks only) |
 | `AJS_EXPLAIN_LLM_SUMMARY` | `false` | `true` lets `ExplainFailure` ask the explainer for a language model summary |
 | `AJS_EXPLAIN_TASK_QUEUE` | `ajs-explain` | The explainer's task queue |
 | `AJS_EXPLAIN_TIMEOUT` | `30s` | How long `ExplainFailure` waits for a summary |
@@ -395,7 +422,11 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
   context propagation.
 - Metrics: RPC metrics from `otelconnect`, plus `ajs_run_starts_total` (by
   outcome: accepted, rejected, ambiguous) and
-  `ajs_run_reconcile_actions_total`, and Go runtime metrics.
+  `ajs_run_reconcile_actions_total`, `ajs_notifications_total` and Go runtime
+  metrics. `ajs_notifications_total{event, outcome}` counts Slack alerts:
+  `event` is `run_late`, `run_failed`, `calendar_coverage_ending` or `test`
+  (from `SendTestNotification`); `outcome` is `sent`, `retry`, `failed` or
+  `dropped`. It has no namespace, job or run label.
 
 ## Tests
 

@@ -80,6 +80,14 @@ var (
 		Name: "gulf", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_FRIDAY, ajsv1.Weekday_WEEKDAY_SATURDAY},
 		CreatedAt: at(0), UpdatedAt: at(0),
 	}
+	goldenNotifications = &ajsv1.NotificationSettings{
+		SlackSet: true, SlackHost: "hooks.slack.com",
+		Events: []string{"run_late", "run_failed", "calendar_coverage_ending"}, UpdatedAt: at(0),
+	}
+	goldenNotificationsFiltered = &ajsv1.NotificationSettings{
+		SlackSet: true, SlackHost: "hooks.slack.com",
+		Events: []string{"run_failed"}, Jobs: []string{"nightly-digest", "weekly-report"}, UpdatedAt: at(0),
+	}
 	goldenSchedule = &ajsv1.JobSchedule{
 		JobName: "digest", JobVersion: 3, Timezone: "America/Sao_Paulo", Calendar: "br",
 		BusinessDay: &ajsv1.BusinessDay{N: 1, At: "10:00"},
@@ -190,6 +198,14 @@ func TestGoldenOutput(t *testing.T) {
 		{"calendar_list", func(b *bytes.Buffer) {
 			writeCalendars(b, calendarsView{Calendars: []calendarView{calendarFromProto(goldenCalendar), calendarFromProto(goldenCalendarNew)}})
 		}, nil},
+		{"notifications_show", func(b *bytes.Buffer) { writeNotifications(b, notificationsFromProto(goldenNotifications)) }, notificationsFromProto(goldenNotifications)},
+		{"notifications_show_filtered", func(b *bytes.Buffer) {
+			writeNotifications(b, notificationsFromProto(goldenNotificationsFiltered))
+		}, notificationsFromProto(goldenNotificationsFiltered)},
+		{"notifications_show_not_set", func(b *bytes.Buffer) {
+			writeNotifications(b, notificationsFromProto(&ajsv1.NotificationSettings{}))
+		}, notificationsFromProto(&ajsv1.NotificationSettings{})},
+		{"notifications_test", func(b *bytes.Buffer) { writeTestNotification(b, testNotificationView{SlackStatus: 200}) }, testNotificationView{SlackStatus: 200}},
 		{"approve", func(b *bytes.Buffer) { writeDecision(b, approved) }, approved},
 		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
 		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},

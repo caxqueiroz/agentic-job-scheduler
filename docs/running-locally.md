@@ -81,6 +81,21 @@ example `ajs token create --name my-agent --scopes read,run,approve`). The
 walk-through in [mcp.md](mcp.md#a-walk-through-with-the-examples) starts the
 examples, approves a step and explains a failure.
 
+## Slack alerts
+
+Alerts are off in the stack: the API has no `AJS_SECRET_KEY`. To try them,
+add `AJS_SECRET_KEY` (from `openssl rand -base64 32`) and `AJS_UI_URL:
+http://127.0.0.1:3000` to the `api` service's environment in a compose
+override, and set `AJS_SLACK_URL_OVERRIDE` to a local server that accepts
+POSTs, so nothing reaches Slack. Then:
+
+```bash
+echo https://hooks.slack.com/services/T0000/B0000/XXXXXXXX | ajs notifications slack set
+ajs notifications test
+```
+
+The URL here is synthetic. See [deploying.md](deploying.md#slack-alerts).
+
 ## Tests on the stack
 
 ```bash
