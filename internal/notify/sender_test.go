@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -693,6 +694,46 @@ func TestTwoSendersPostOnce(t *testing.T) {
 	}
 	if got := e.count("run_late", OutcomeSent); got != 20 {
 		t.Errorf("sent count = %d", got)
+	}
+}
+
+// Review focus 2: a replica stopping while Slack takes a post still records
+// it, so no sender posts it again when the lease ends; and it stops working
+// the rest of its batch.
+func TestSenderFinishesPostAfterShutdown(t *testing.T) {
+	e := newEnv(t)
+	e.settings(hookA)
+	e.lateRun()
+	e.lateRun()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	e.slack.onPost = cancel
+
+	n, err := e.sender(SenderConfig{}).SendOnce(ctx)
+	if err != nil && !errors.Is(err, context.Canceled) {
+		t.Fatalf("SendOnce: %v", err)
+	}
+	if n != 1 || len(e.slack.Posts()) != 1 {
+		t.Fatalf("sent %d, posts %d; want the one post in flight", n, len(e.slack.Posts()))
+	}
+	statuses := map[string]int{}
+	for _, r := range e.rows() {
+		statuses[r.Status]++
+	}
+	if statuses["sent"] != 1 || statuses["pending"] != 1 {
+		t.Fatalf("statuses = %v, want one sent and one left pending", statuses)
+	}
+
+	// Another sender after the lease: only the row never posted goes out.
+	e.slack.onPost = nil
+	e.clock.Advance(3 * time.Minute)
+	if n := e.sendOnce(e.sender(SenderConfig{})); n != 1 || len(e.slack.Posts()) != 2 {
+		t.Fatalf("second sender sent %d, posts %d", n, len(e.slack.Posts()))
+	}
+	for _, r := range e.rows() {
+		if r.Status != "sent" {
+			t.Errorf("row = %+v", r)
+		}
 	}
 }
 

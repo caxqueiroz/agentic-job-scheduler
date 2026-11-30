@@ -28,6 +28,8 @@ const (
 const (
 	firstBackoff = 30 * time.Second
 	maxBackoff   = 30 * time.Minute
+	// writeTimeout bounds recording a post's outcome after shutdown began.
+	writeTimeout = 5 * time.Second
 )
 
 // WebhookAAD is the additional data a namespace's webhook URL is sealed
@@ -139,6 +141,9 @@ func (s *Sender) SendOnce(ctx context.Context) (sent int, err error) {
 		return 0, fmt.Errorf("list notification namespaces: %w", err)
 	}
 	for _, nsID := range nsIDs {
+		if err := ctx.Err(); err != nil {
+			return sent, err
+		}
 		now := s.cfg.Now()
 		claimedAt := time.Now()
 		rows, err := s.q.ClaimDueNotifications(ctx, db.ClaimDueNotificationsParams{
@@ -148,6 +153,11 @@ func (s *Sender) SendOnce(ctx context.Context) (sent int, err error) {
 			return sent, fmt.Errorf("claim notifications: %w", err)
 		}
 		for _, n := range rows {
+			// Once ctx ends no new post starts; the rest are claimed again
+			// when their lease ends.
+			if err := ctx.Err(); err != nil {
+				return sent, err
+			}
 			// Leave the rest to be claimed again rather than post one
 			// another sender may claim when the lease ends mid-post.
 			if time.Since(claimedAt) > s.cfg.Lease-postTimeout {
@@ -195,7 +205,14 @@ func (s *Sender) send(ctx context.Context, n db.Notification) (sent bool, err er
 		return false, s.finish(ctx, n, statusDropped, 0, "notification dropped: subject not found")
 	}
 
-	status, perr := s.slack.Post(ctx, string(url), text)
+	// Once the post starts, it and the write of its outcome run to the end
+	// even if ctx ends (bounded), so a post Slack took is never left
+	// pending to be posted again when the lease ends.
+	postCtx, cancelPost := context.WithTimeout(context.WithoutCancel(ctx), postTimeout)
+	status, perr := s.slack.Post(postCtx, string(url), text)
+	cancelPost()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
 	switch {
 	case perr == nil && status >= 200 && status <= 299:
 		return true, s.finish(ctx, n, statusSent, status, "notification sent")
