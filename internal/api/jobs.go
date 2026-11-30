@@ -57,6 +57,12 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 	if m.GetSpec() == nil {
 		return nil, invalidArgument("spec is required")
 	}
+	if len(m.GetPauseNote()) > maxPauseNoteBytes {
+		return nil, invalidArgument("pause_note is longer than %d bytes", maxPauseNoteBytes)
+	}
+	if m.GetPauseNote() != "" && !m.GetPauseSchedule() {
+		return nil, invalidArgument("pause_note needs pause_schedule")
+	}
 	specJSON, err := inputschema.Canonical(m.GetSpec().AsMap())
 	if err != nil {
 		return nil, invalidArgument("spec: %v", err)
@@ -109,12 +115,15 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		}); err != nil {
 			return fmt.Errorf("set latest version: %w", err)
 		}
-		// The job's schedule follows its latest version.
+		// The job's schedule follows its latest version. A paused deploy
+		// writes the pause in the same row write, so the first apply to
+		// Temporal already carries it.
 		if hasSched {
 			if _, err := q.PutScheduleWanted(ctx, db.PutScheduleWantedParams{
 				NamespaceID: p.NamespaceID, JobID: job.ID, JobVersionID: v.ID,
 				TemporalScheduleID: schedules.ScheduleID(p.NamespaceID, job.ID),
 				Cron:               sched.Cron, Timezone: sched.Timezone, Overlap: sched.Overlap,
+				Paused: m.GetPauseSchedule(), PauseNote: m.GetPauseNote(),
 			}); err != nil {
 				return fmt.Errorf("put schedule: %w", err)
 			}
@@ -138,7 +147,8 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		}
 	}
 	s.logger.InfoContext(ctx, "job version deployed",
-		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version, "scheduled", hasSched)
+		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version, "scheduled", hasSched,
+		"pause_schedule", m.GetPauseSchedule())
 	return connect.NewResponse(resp), nil
 }
 

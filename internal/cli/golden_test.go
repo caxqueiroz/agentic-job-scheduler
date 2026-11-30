@@ -79,7 +79,11 @@ func TestGoldenOutput(t *testing.T) {
 	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
 	status := statusFromProto(goldenRun, goldenTaskRuns, goldenUsage)
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
-	deploy := deployFromProto(goldenVersion)
+	deploy := deployFromProto(goldenVersion, nil)
+	deployPaused := deployFromProto(goldenVersion, &ajsv1.JobSchedule{
+		JobName: "digest", JobVersion: 3, Cron: "0 6 * * MON-FRI", Timezone: "Europe/Lisbon",
+		Paused: true, PauseNote: "waiting for sign-off",
+	})
 	var logs []logView
 	for _, l := range goldenLogs {
 		logs = append(logs, logFromProto(l))
@@ -119,6 +123,7 @@ func TestGoldenOutput(t *testing.T) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"deploy_paused", func(b *bytes.Buffer) { writeDeploy(b, deployPaused) }, deployPaused},
 		{"approve", func(b *bytes.Buffer) { writeDecision(b, approved) }, approved},
 		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
 		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},

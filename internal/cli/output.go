@@ -84,6 +84,15 @@ type deployView struct {
 	CodeRef    string `json:"code_ref"`
 	SpecDigest string `json:"spec_digest"`
 	CreatedAt  string `json:"created_at,omitempty"`
+	// Schedule is the job's schedule after the deploy; nil without one.
+	Schedule *deployScheduleView `json:"schedule,omitempty"`
+}
+
+type deployScheduleView struct {
+	Cron      string `json:"cron"`
+	Timezone  string `json:"timezone"`
+	Paused    bool   `json:"paused"`
+	PauseNote string `json:"pause_note,omitempty"`
 }
 
 func runFromProto(r *ajsv1.Run) runView {
@@ -149,11 +158,17 @@ func logFromProto(l *ajsv1.TaskLog) logView {
 	return out
 }
 
-func deployFromProto(v *ajsv1.JobVersion) deployView {
-	return deployView{
+func deployFromProto(v *ajsv1.JobVersion, s *ajsv1.JobSchedule) deployView {
+	out := deployView{
 		JobName: v.GetJobName(), Version: v.GetVersion(), CodeRef: v.GetCodeRef(),
 		SpecDigest: v.GetSpecDigest(), CreatedAt: explain.Timestamp(v.GetCreatedAt()),
 	}
+	if s != nil {
+		out.Schedule = &deployScheduleView{
+			Cron: s.GetCron(), Timezone: s.GetTimezone(), Paused: s.GetPaused(), PauseNote: s.GetPauseNote(),
+		}
+	}
+	return out
 }
 
 // ---- human output -----------------------------------------------------------
@@ -295,4 +310,11 @@ func writeDeploy(w io.Writer, d deployView) {
 	_, _ = fmt.Fprintf(w, "Deployed %s version %d.\n", d.JobName, d.Version)
 	_, _ = fmt.Fprintf(w, "Code:   %s\n", d.CodeRef)
 	_, _ = fmt.Fprintf(w, "Digest: %s\n", d.SpecDigest)
+	if s := d.Schedule; s != nil {
+		state := "active"
+		if s.Paused {
+			state = "paused"
+		}
+		_, _ = fmt.Fprintf(w, "Schedule: %s (%s), %s\n", s.Cron, s.Timezone, state)
+	}
 }

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,10 @@ type memScheduler struct {
 	mu        sync.Mutex
 	schedules map[string]schedules.Wanted
 	err       error
+	// applied lists every successful Apply, in order.
+	applied []schedules.Wanted
+	// deleted lists every successful Delete, in order.
+	deleted []string
 }
 
 func (m *memScheduler) Apply(_ context.Context, w schedules.Wanted) error {
@@ -37,6 +42,7 @@ func (m *memScheduler) Apply(_ context.Context, w schedules.Wanted) error {
 		return m.err
 	}
 	m.schedules[w.ScheduleID] = w
+	m.applied = append(m.applied, w)
 	return nil
 }
 
@@ -47,7 +53,28 @@ func (m *memScheduler) Delete(_ context.Context, id string) error {
 		return m.err
 	}
 	delete(m.schedules, id)
+	m.deleted = append(m.deleted, id)
 	return nil
+}
+
+// appliedTo returns the successful applies of one schedule, in order.
+func (m *memScheduler) appliedTo(id string) []schedules.Wanted {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []schedules.Wanted
+	for _, w := range m.applied {
+		if w.ScheduleID == id {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+func (m *memScheduler) get(id string) (schedules.Wanted, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w, ok := m.schedules[id]
+	return w, ok
 }
 
 func (m *memScheduler) Exists(_ context.Context, id string) (bool, error) {
@@ -209,6 +236,121 @@ func TestScheduleFollowsDeploys(t *testing.T) {
 	mustDeploy(t, admin, "nightly", scheduledSpec(t, map[string]any{"cron": "0 5 * * *"}))
 	_, err = other.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "nightly"}))
 	wantCode(t, err, connect.CodeNotFound)
+}
+
+func deployPaused(t *testing.T, c clients, job string, s *structpb.Struct, note string) (*ajsv1.DeployJobVersionResponse, error) {
+	t.Helper()
+	resp, err := c.jobs.DeployJobVersion(context.Background(), connect.NewRequest(&ajsv1.DeployJobVersionRequest{
+		JobName: job, Spec: s, CodeRef: "registry.example/jobs:1", PauseSchedule: true, PauseNote: note,
+	}))
+	if err != nil {
+		return nil, err
+	}
+	return resp.Msg, nil
+}
+
+// A paused deploy creates the schedule paused: the first state Temporal
+// ever gets is paused, with the note.
+func TestPausedDeployCreatesPausedSchedule(t *testing.T) {
+	ctx := context.Background()
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}}
+	h := newHarnessWith(t, mem)
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+
+	resp, err := deployPaused(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "0 2 * * *"}), "waiting for sign-off")
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+	s := resp.GetSchedule()
+	if !s.GetPaused() || s.GetPauseNote() != "waiting for sign-off" || s.GetSyncPending() {
+		t.Fatalf("schedule after paused deploy = %v", s)
+	}
+	applied := mem.appliedTo(s.GetTemporalScheduleId())
+	if len(applied) != 1 || !applied[0].Paused || applied[0].Note != "waiting for sign-off" {
+		t.Fatalf("applies to temporal = %+v, want one, paused with the note", applied)
+	}
+	got, err := c.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "nightly"}))
+	if err != nil || !got.Msg.GetSchedule().GetPaused() || got.Msg.GetSchedule().GetPauseNote() != "waiting for sign-off" {
+		t.Fatalf("GetSchedule = %v, %v", got, err)
+	}
+
+	// It stays paused across a plain deploy until it is resumed.
+	resp = mustDeploy(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "0 3 * * *"}))
+	if !resp.GetSchedule().GetPaused() || resp.GetSchedule().GetPauseNote() != "waiting for sign-off" {
+		t.Fatalf("after a plain deploy: %v", resp.GetSchedule())
+	}
+	r, err := c.schedules.ResumeSchedule(ctx, connect.NewRequest(&ajsv1.ResumeScheduleRequest{JobName: "nightly"}))
+	if err != nil || r.Msg.GetSchedule().GetPaused() {
+		t.Fatalf("resume: %v, %v", r, err)
+	}
+	if w, _ := mem.get(s.GetTemporalScheduleId()); w.Paused {
+		t.Fatal("temporal still paused after resume")
+	}
+}
+
+// A paused deploy pauses a running schedule as its new spec goes in, brings
+// a removed schedule back paused, and leaves a job without a schedule alone.
+func TestPausedDeployOfExistingSchedules(t *testing.T) {
+	mem := &memScheduler{schedules: map[string]schedules.Wanted{}}
+	h := newHarnessWith(t, mem)
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+
+	// Running schedule.
+	first := mustDeploy(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "0 2 * * *"}))
+	id := first.GetSchedule().GetTemporalScheduleId()
+	if first.GetSchedule().GetPaused() {
+		t.Fatal("a plain deploy created a paused schedule")
+	}
+	resp, err := deployPaused(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "30 4 * * *"}), "")
+	if err != nil {
+		t.Fatalf("paused deploy: %v", err)
+	}
+	if s := resp.GetSchedule(); !s.GetPaused() || s.GetCron() != "30 4 * * *" || s.GetJobVersion() != 2 {
+		t.Fatalf("after a paused deploy of a running schedule: %v", s)
+	}
+	if w, _ := mem.get(id); !w.Paused || w.Cron != "30 4 * * *" {
+		t.Fatalf("temporal = %+v, want paused with the new cron", w)
+	}
+
+	// A removed schedule (tombstone) comes back paused.
+	if r := mustDeploy(t, c, "nightly", scheduledSpec(t, nil)); r.GetSchedule() != nil {
+		t.Fatalf("schedule after unscheduled deploy: %v", r.GetSchedule())
+	}
+	if _, err := c.schedules.ResumeSchedule(context.Background(), connect.NewRequest(&ajsv1.ResumeScheduleRequest{JobName: "nightly"})); connect.CodeOf(err) != connect.CodeNotFound {
+		t.Fatalf("resume of a removed schedule: %v", err)
+	}
+	resp, err = deployPaused(t, c, "nightly", scheduledSpec(t, map[string]any{"cron": "0 6 * * *"}), "back later")
+	if err != nil {
+		t.Fatalf("paused deploy after removal: %v", err)
+	}
+	if s := resp.GetSchedule(); !s.GetPaused() || s.GetPauseNote() != "back later" {
+		t.Fatalf("revived schedule = %v", s)
+	}
+	applied := mem.appliedTo(id)
+	if last := applied[len(applied)-1]; !last.Paused || last.Cron != "0 6 * * *" || last.Note != "back later" {
+		t.Fatalf("revived apply = %+v", last)
+	}
+
+	// No schedule in the version: the flag is ignored.
+	resp, err = deployPaused(t, c, "adhoc", scheduledSpec(t, nil), "")
+	if err != nil || resp.GetSchedule() != nil {
+		t.Fatalf("paused deploy without a schedule: %v, %v", resp, err)
+	}
+}
+
+func TestPausedDeployValidation(t *testing.T) {
+	h := newHarnessWith(t, &memScheduler{schedules: map[string]schedules.Wanted{}})
+	c := h.clients(h.token("team-a", auth.ScopeAdmin))
+	sched := scheduledSpec(t, map[string]any{"cron": "0 2 * * *"})
+	_, err := deployPaused(t, c, "nightly", sched, strings.Repeat("x", 1001))
+	wantCode(t, err, connect.CodeInvalidArgument)
+	_, err = c.jobs.DeployJobVersion(context.Background(), connect.NewRequest(&ajsv1.DeployJobVersionRequest{
+		JobName: "nightly", Spec: sched, CodeRef: "registry.example/jobs:1", PauseNote: "a note without the flag",
+	}))
+	wantCode(t, err, connect.CodeInvalidArgument)
+	if _, err := deployPaused(t, c, "nightly", sched, strings.Repeat("x", 1000)); err != nil {
+		t.Fatalf("a 1000-byte note: %v", err)
+	}
 }
 
 func TestDeploySucceedsWhenTemporalFails(t *testing.T) {

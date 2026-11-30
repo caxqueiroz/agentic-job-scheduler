@@ -53,6 +53,15 @@ message DeployJobVersionRequest {
   string job_name = 1;
   google.protobuf.Struct spec = 2;
   string code_ref = 3;
+  // When true and the version has a schedule, this deploy leaves the
+  // schedule paused: a new schedule is created paused, and an existing one
+  // is paused before its new spec is applied. It starts no run until
+  // ScheduleService.ResumeSchedule. Ignored when the version has no
+  // schedule. When false, the schedule keeps its pause state.
+  bool pause_schedule = 4;
+  // Why the schedule is paused, shown with it. Only with pause_schedule.
+  // At most 1000 bytes.
+  string pause_note = 5;
 }
 
 message DeployJobVersionResponse {

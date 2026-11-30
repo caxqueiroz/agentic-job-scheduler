@@ -108,8 +108,9 @@ type Querier interface {
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
-	// Deploy of a version with a schedule: the new wanted state. Pause state
-	// is kept; a tombstone comes back to life.
+	// Deploy of a version with a schedule: the new wanted state; a tombstone
+	// comes back to life. With @paused the schedule is paused with @pause_note,
+	// also when it is created; without, the pause state is kept.
 	PutScheduleWanted(ctx context.Context, arg PutScheduleWantedParams) (JobSchedule, error)
 	RecordScheduleSyncError(ctx context.Context, arg RecordScheduleSyncErrorParams) error
 	// Scheduled runs are started by Temporal, never by the API.

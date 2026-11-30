@@ -183,10 +183,19 @@ func (x *JobVersion) GetCreatedAt() *timestamppb.Timestamp {
 }
 
 type DeployJobVersionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobName       string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
-	Spec          *structpb.Struct       `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
-	CodeRef       string                 `protobuf:"bytes,3,opt,name=code_ref,json=codeRef,proto3" json:"code_ref,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	JobName string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	Spec    *structpb.Struct       `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
+	CodeRef string                 `protobuf:"bytes,3,opt,name=code_ref,json=codeRef,proto3" json:"code_ref,omitempty"`
+	// When true and the version has a schedule, this deploy leaves the
+	// schedule paused: a new schedule is created paused, and an existing one
+	// is paused before its new spec is applied. It starts no run until
+	// ScheduleService.ResumeSchedule. Ignored when the version has no
+	// schedule. When false, the schedule keeps its pause state.
+	PauseSchedule bool `protobuf:"varint,4,opt,name=pause_schedule,json=pauseSchedule,proto3" json:"pause_schedule,omitempty"`
+	// Why the schedule is paused, shown with it. Only with pause_schedule.
+	// At most 1000 bytes.
+	PauseNote     string `protobuf:"bytes,5,opt,name=pause_note,json=pauseNote,proto3" json:"pause_note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -238,6 +247,20 @@ func (x *DeployJobVersionRequest) GetSpec() *structpb.Struct {
 func (x *DeployJobVersionRequest) GetCodeRef() string {
 	if x != nil {
 		return x.CodeRef
+	}
+	return ""
+}
+
+func (x *DeployJobVersionRequest) GetPauseSchedule() bool {
+	if x != nil {
+		return x.PauseSchedule
+	}
+	return false
+}
+
+func (x *DeployJobVersionRequest) GetPauseNote() string {
+	if x != nil {
+		return x.PauseNote
 	}
 	return ""
 }
@@ -719,11 +742,14 @@ const file_ajs_v1_job_proto_rawDesc = "" +
 	"\vspec_digest\x18\x05 \x01(\tR\n" +
 	"specDigest\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"|\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc2\x01\n" +
 	"\x17DeployJobVersionRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12+\n" +
 	"\x04spec\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x04spec\x12\x19\n" +
-	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\"y\n" +
+	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\x12%\n" +
+	"\x0epause_schedule\x18\x04 \x01(\bR\rpauseSchedule\x12\x1d\n" +
+	"\n" +
+	"pause_note\x18\x05 \x01(\tR\tpauseNote\"y\n" +
 	"\x18DeployJobVersionResponse\x12,\n" +
 	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion\x12/\n" +
 	"\bschedule\x18\x02 \x01(\v2\x13.ajs.v1.JobScheduleR\bschedule\"M\n" +

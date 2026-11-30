@@ -196,6 +196,13 @@ includes the schedule.
   cron expression, time zone or overlap policy.
 - `PauseSchedule` (with an optional note) and `ResumeSchedule` need scope
   `run`. A paused schedule stays paused across deploys until it is resumed.
+- **Deploy paused.** `DeployJobVersion` with `pause_schedule` (and an
+  optional `pause_note`, at most 1000 bytes) leaves the schedule paused, so
+  it never starts a run before someone resumes it. A new schedule is created
+  paused: the first state Temporal gets is paused. A schedule that already
+  exists is paused before its new cron goes in. Without `pause_schedule` a
+  deploy keeps the pause state; `pause_note` without it is
+  `invalid_argument`. A version without a schedule ignores the flag.
 - A scheduled run is recorded by its own workflow when it starts, already
   `running`, with trigger `schedule` and the workflow ID Temporal gave it
   (`<schedule id>-<time>`). The API's reconciler never starts it.

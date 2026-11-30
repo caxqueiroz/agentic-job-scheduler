@@ -81,6 +81,13 @@ func (t *TemporalScheduler) Apply(ctx context.Context, w Wanted) error {
 		return fmt.Errorf("create schedule: %w", err)
 	}
 	h := t.client.GetHandle(ctx, w.ScheduleID)
+	if w.Paused {
+		// Pause before the new spec goes in, so it can never fire in between.
+		// Pausing a paused schedule only updates its note.
+		if err := h.Pause(ctx, client.SchedulePauseOptions{Note: w.Note}); err != nil {
+			return fmt.Errorf("pause schedule: %w", err)
+		}
+	}
 	err = h.Update(ctx, client.ScheduleUpdateOptions{
 		DoUpdate: func(in client.ScheduleUpdateInput) (*client.ScheduleUpdate, error) {
 			s := in.Description.Schedule

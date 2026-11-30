@@ -146,6 +146,12 @@ happens when a run is due while the last one still runs: `skip`,
 `ScheduleService/PauseSchedule` and `ResumeSchedule`. See
 [`scheduled.py`](../examples/scheduled.py).
 
+To deploy a schedule that must not fire yet, deploy it paused:
+`ajs deploy my_jobs.digest --code-ref ... --paused --pause-note "waiting for
+sign-off"`. A new schedule is created paused, an existing one is paused
+before its new cron applies, and nothing runs until someone calls
+`ResumeSchedule`.
+
 ## Logs and context
 
 Inside a task, `ajs.current_task()` has the run id, task id, fan-out item,

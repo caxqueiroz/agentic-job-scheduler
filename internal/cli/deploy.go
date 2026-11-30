@@ -16,16 +16,19 @@ import (
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
 
-const deployUsage = `usage: ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD] [--api URL] [--json]
+const deployUsage = `usage: ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD] [--paused [--pause-note TEXT]] [--api URL] [--json]
   Build the spec of the job in MODULE with the Python SDK
   (CMD -m ajs.cli spec MODULE) and upload it as a new job version.
   The ajs command line never imports job code itself.
 
-  --code-ref  container image or package version holding the job code
-              (default $AJS_CODE_REF; required)
-  --job       the job to deploy, when MODULE defines several
-  --python    the Python command, split on spaces (default $AJS_PYTHON or
-              python3), for example "uv run python"
+  --code-ref    container image or package version holding the job code
+                (default $AJS_CODE_REF; required)
+  --job         the job to deploy, when MODULE defines several
+  --python      the Python command, split on spaces (default $AJS_PYTHON or
+                python3), for example "uv run python"
+  --paused      leave the job's schedule paused: it starts no run until
+                it is resumed (ignored when the job has no schedule)
+  --pause-note  why it is paused, shown with the schedule (needs --paused)
 `
 
 // maxSpecBytes bounds the spec read from the SDK.
@@ -36,6 +39,8 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	codeRef := fs.String("code-ref", "", "code reference")
 	job := fs.String("job", "", "job name")
 	python := fs.String("python", "", "Python command")
+	paused := fs.Bool("paused", false, "leave the schedule paused")
+	pauseNote := fs.String("pause-note", "", "why the schedule is paused")
 	pos, ok := c.parse(fs, args, 1)
 	if !ok {
 		return c.parseExit
@@ -43,6 +48,9 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 	module := pos[0]
 	if strings.HasPrefix(module, "-") {
 		return c.usageError("invalid module %q", module)
+	}
+	if *pauseNote != "" && !*paused {
+		return c.usageError("--pause-note needs --paused")
 	}
 	if *codeRef == "" {
 		*codeRef = c.env.Getenv("AJS_CODE_REF")
@@ -70,12 +78,12 @@ func deployCmd(ctx context.Context, c *cmdEnv, args []string) int {
 		return c.fail(err)
 	}
 	resp, err := cl.jobs.DeployJobVersion(ctx, connect.NewRequest(&ajsv1.DeployJobVersionRequest{
-		JobName: name, Spec: spec, CodeRef: *codeRef,
+		JobName: name, Spec: spec, CodeRef: *codeRef, PauseSchedule: *paused, PauseNote: *pauseNote,
 	}))
 	if err != nil {
 		return c.fail(err)
 	}
-	view := deployFromProto(resp.Msg.GetVersion())
+	view := deployFromProto(resp.Msg.GetVersion(), resp.Msg.GetSchedule())
 	if c.json {
 		c.printJSON(view)
 	} else {

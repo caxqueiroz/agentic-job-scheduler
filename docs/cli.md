@@ -27,7 +27,7 @@ not used in this version.
 
 | Command | What it does | Scope |
 |---------|--------------|-------|
-| `ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD]` | Builds the spec with the Python SDK (`CMD -m ajs.cli spec MODULE`) and uploads it with its code reference | admin |
+| `ajs deploy MODULE --code-ref REF [--job NAME] [--python CMD] [--paused [--pause-note TEXT]]` | Builds the spec with the Python SDK (`CMD -m ajs.cli spec MODULE`) and uploads it with its code reference; `--paused` leaves the job's schedule paused | admin |
 | `ajs run JOB [--version N] [--input FILE\|JSON\|-] [--wait] [--poll D] [--timeout D]` | Starts a run; `--wait` follows it until it ends | run (and read for `--wait`) |
 | `ajs runs [--job NAME] [--status S,...] [--limit N] [--page-token T]` | Lists runs, newest first | read |
 | `ajs status RUN` | Shows a run, every task attempt, and the run's token use and cost | read |
@@ -41,7 +41,11 @@ not used in this version.
 `ajs deploy` runs the Python SDK as a subprocess; `ajs` never imports job
 code. The subprocess does not get `$AJS_TOKEN`. `--code-ref` defaults to
 `$AJS_CODE_REF` and `--python` to `$AJS_PYTHON` or `python3`; it is split
-on spaces, for example `--python "uv run python"`.
+on spaces, for example `--python "uv run python"`. With `--paused`, the
+job's schedule is created paused, or paused if it exists, so it starts no
+run until `ScheduleService/ResumeSchedule`; `--pause-note` says why. A job
+without a schedule ignores it. The output shows the schedule after the
+deploy, when there is one.
 
 `--input` takes an inline JSON object (`--input '{"topic":"x"}'`), a file
 holding one, or `-` for stdin.

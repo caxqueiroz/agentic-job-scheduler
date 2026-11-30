@@ -1,13 +1,18 @@
 -- name: PutScheduleWanted :one
--- Deploy of a version with a schedule: the new wanted state. Pause state
--- is kept; a tombstone comes back to life.
-INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap)
-VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap)
+-- Deploy of a version with a schedule: the new wanted state; a tombstone
+-- comes back to life. With @paused the schedule is paused with @pause_note,
+-- also when it is created; without, the pause state is kept.
+INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
+                           paused, pause_note)
+VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap,
+        @paused::boolean, @pause_note::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
     timezone = EXCLUDED.timezone,
     overlap = EXCLUDED.overlap,
+    paused = job_schedules.paused OR EXCLUDED.paused,
+    pause_note = CASE WHEN EXCLUDED.paused THEN EXCLUDED.pause_note ELSE job_schedules.pause_note END,
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()

@@ -417,6 +417,7 @@ func TestUsageErrors(t *testing.T) {
 		{"deploy without module", []string{"deploy"}, "want 1 argument(s)"},
 		{"deploy without code ref", []string{"deploy", "jobs.daily"}, "--code-ref or AJS_CODE_REF is required"},
 		{"deploy blank python", []string{"deploy", "jobs.daily", "--code-ref", "img:1", "--python", " "}, "--python must name a command"},
+		{"deploy note without paused", []string{"deploy", "jobs.daily", "--code-ref", "img:1", "--pause-note", "later"}, "--pause-note needs --paused"},
 		{"login with argument", []string{"login", "ajs_secret"}, "want 0 argument(s), got 1"},
 		{"login token flag", []string{"login", "--token", "ajs_secret"}, "flag provided but not defined: -token"},
 	}

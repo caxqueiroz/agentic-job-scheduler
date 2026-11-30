@@ -193,13 +193,17 @@ func (q *Queries) MarkScheduleTombstoneChecked(ctx context.Context, arg MarkSche
 }
 
 const putScheduleWanted = `-- name: PutScheduleWanted :one
-INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
+                           paused, pause_note)
+VALUES ($1, $2, $3, $4, $5, $6, $7,
+        $8::boolean, $9::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
     timezone = EXCLUDED.timezone,
     overlap = EXCLUDED.overlap,
+    paused = job_schedules.paused OR EXCLUDED.paused,
+    pause_note = CASE WHEN EXCLUDED.paused THEN EXCLUDED.pause_note ELSE job_schedules.pause_note END,
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()
@@ -214,10 +218,13 @@ type PutScheduleWantedParams struct {
 	Cron               string
 	Timezone           string
 	Overlap            string
+	Paused             bool
+	PauseNote          string
 }
 
-// Deploy of a version with a schedule: the new wanted state. Pause state
-// is kept; a tombstone comes back to life.
+// Deploy of a version with a schedule: the new wanted state; a tombstone
+// comes back to life. With @paused the schedule is paused with @pause_note,
+// also when it is created; without, the pause state is kept.
 func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedParams) (JobSchedule, error) {
 	row := q.db.QueryRow(ctx, putScheduleWanted,
 		arg.NamespaceID,
@@ -227,6 +234,8 @@ func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedPa
 		arg.Cron,
 		arg.Timezone,
 		arg.Overlap,
+		arg.Paused,
+		arg.PauseNote,
 	)
 	var i JobSchedule
 	err := row.Scan(
