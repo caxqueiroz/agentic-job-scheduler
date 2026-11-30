@@ -3,9 +3,9 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { RunStatus, RunTrigger } from "../../gen/ajs/v1/run_pb";
+import { RunStatus, RunTrigger, TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
-import { approval, backend, eventWait, failedRunBackend, renderApp, run, t0 } from "../../test/backend";
+import { approval, backend, eventWait, failedRunBackend, renderApp, run, t0, taskRun } from "../../test/backend";
 import { pollRun, runRefreshMs } from "./useRun";
 
 afterEach(() => {
@@ -423,5 +423,57 @@ describe("polling", () => {
     const settled = b.getRun.mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(20_000));
     expect(b.getRun.mock.calls.length).toBe(settled);
+  });
+});
+
+describe("task states that are not an attempt's own", () => {
+  // Both read the page as it is now, so they go inside waitFor.
+  const graphLine = (name: string) => within(screen.getByRole("list", { name: "Tasks" })).getByRole("link", { name }).closest("li");
+  const gridBadge = (task: string) => {
+    const row = within(screen.getByRole("table", { name: "Task grid" })).getByRole("link", { name: task }).closest("tr")!;
+    return within(row).getAllByText(/./, { selector: ".badge" })[0];
+  };
+  const finished = timestampFromMs(t0 + 60_000);
+
+  it("says upstream failed for the tasks below a failed task on a failed run", async () => {
+    const b = backend({ runs: [run({ status: RunStatus.FAILED, finishedAt: finished })], taskRuns: [taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom")] });
+    const view = renderApp(b, base);
+    await waitFor(() => expect(graphLine("summarize")).toHaveTextContent("upstream failed"));
+    expect(graphLine("publish")).toHaveTextContent("upstream failed");
+    view.unmount();
+    renderApp(b, `${base}?pane=grid`);
+    await waitFor(() => expect(gridBadge("summarize")).toHaveTextContent("upstream failed"));
+  });
+
+  it("says did not run for a task that never ran on a cancelled run", async () => {
+    const b = backend({
+      runs: [run({ status: RunStatus.CANCELLED, finishedAt: finished })],
+      taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize", 1, TaskRunStatus.CANCELLED, 5, 6)],
+    });
+    renderApp(b, base);
+    await waitFor(() => expect(graphLine("publish")).toHaveTextContent("did not run"));
+  });
+
+  it("says retrying while a failed attempt waits for its retry, and keeps each attempt's own outcome", async () => {
+    // fetch allows 3 attempts (specJSON); the run goes on.
+    const b = backend({ taskRuns: [taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom")] });
+    const view = renderApp(b, base);
+    await waitFor(() => expect(graphLine("fetch")).toHaveTextContent("retrying"));
+    const table = await within(await runPane()).findByRole("table", { name: "Task runs" });
+    expect(within(table).getByText("retrying", { selector: ".badge" })).toBeInTheDocument();
+    view.unmount();
+
+    const grid = renderApp(b, `${base}?pane=grid`);
+    await waitFor(() => expect(gridBadge("fetch")).toHaveTextContent("retrying"));
+    expect(screen.getByRole("link", { name: "fetch attempt 1: failed" })).toBeInTheDocument();
+    grid.unmount();
+
+    const gantt = renderApp(b, `${base}?pane=gantt`);
+    expect(within(await screen.findByRole("table", { name: "Timeline of attempts" })).getByLabelText(/^fetch attempt 1: failed/)).toBeInTheDocument();
+    gantt.unmount();
+
+    renderApp(b, `${base}/tasks/fetch`);
+    const pane = await screen.findByRole("region", { name: "Task details" });
+    await waitFor(() => expect(within(pane).getByText("retrying", { selector: "h1 .badge" })).toBeInTheDocument());
   });
 });

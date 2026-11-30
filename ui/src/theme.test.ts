@@ -9,7 +9,7 @@ import {
   RunStatus,
   TaskRunStatus,
 } from "./gen/ajs/v1/run_pb";
-import { attemptLabel, approvalStatus, eventWaitStatus, runStatus, summaryLabel, taskStatus, type Completion } from "./status";
+import { approvalStatus, eventWaitStatus, runStatus, summaryLabel, taskStatus, type Completion } from "./status";
 import { stateNames, stateSolid, statusPalettes, statusStyle, statusTokens, system } from "./theme";
 import { renderApp } from "./test/render";
 import { rootToken } from "./test/style";
@@ -19,8 +19,9 @@ const numeric = (e: Record<string, string | number>) =>
 
 // The dynamic labels summaryLabel produces for tasks and fan-outs.
 const T = TaskRunStatus;
-const open: Completion = { runFinished: false, runSucceeded: false, downstreamStarted: false };
-const done: Completion = { runFinished: true, runSucceeded: true, downstreamStarted: true };
+const open: Completion = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
+const done: Completion = { runFinished: true, runSucceeded: true, downstreamStarted: true, upstreamFailed: false };
+const stopped: Completion = { runFinished: true, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
 const summaryLabels = [
   summaryLabel(undefined, false),
   summaryLabel(undefined, true, open),
@@ -30,6 +31,9 @@ const summaryLabels = [
   summaryLabel({ instances: [T.SUCCEEDED, T.SUCCEEDED] }, true, done),
   summaryLabel({ instances: [T.SUCCEEDED, T.FAILED] }, true, done),
   summaryLabel({ instances: [T.CANCELLED, T.SUCCEEDED] }, true, done),
+  summaryLabel({ task: T.FAILED, instances: [], retrying: 1 }, false, open),
+  summaryLabel(undefined, false, { ...stopped, upstreamFailed: true }),
+  summaryLabel(undefined, false, stopped),
 ].map(([label]) => label);
 
 const labels = new Set<string>([
@@ -248,11 +252,13 @@ describe("Airflow state colours", () => {
   });
 });
 
-describe("attemptLabel", () => {
-  it("calls a failed attempt followed by another retrying, never otherwise", () => {
-    expect(attemptLabel(TaskRunStatus.FAILED, true)[0]).toBe("retrying");
-    expect(attemptLabel(TaskRunStatus.FAILED, false)[0]).toBe("failed");
-    expect(attemptLabel(TaskRunStatus.SUCCEEDED, true)[0]).toBe("succeeded");
-    expect(statusStyle(attemptLabel(TaskRunStatus.FAILED, true)[0]).state).toBe("retrying");
+describe("task states beyond an attempt's own", () => {
+  it.each([
+    ["retrying", "retrying"],
+    ["upstream failed", "upstream_failed"],
+    ["did not run", "unknown"],
+  ])("draws %s in the %s state", (label, state) => {
+    expect(summaryLabels).toContain(label);
+    expect(statusStyle(label).state).toBe(state);
   });
 });

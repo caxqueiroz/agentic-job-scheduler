@@ -9,7 +9,7 @@ import { durationBetween, none } from "../../format";
 import { RunStatus } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { redactText } from "../../redact";
-import { baseTaskId, latestAttempts, taskStatus, waitKind } from "../../status";
+import { latestAttempts } from "../../status";
 import { AppLink } from "../../ui/AppLink";
 import { EmptyState, ErrorState } from "../../ui/States";
 import { StatusBadge } from "../../ui/StatusBadge";
@@ -17,7 +17,7 @@ import { useSession } from "../../useSession";
 import { DetailsView } from "./DetailsView";
 import { When } from "./facts";
 import { RunHeader } from "./RunHeader";
-import { useRunContext, type RunContext } from "./runContext";
+import { useRowState, useRunContext, type RunContext } from "./runContext";
 
 // The tabs of the run's pane; the first is the default. ?tab picks one.
 const tabs = [
@@ -86,6 +86,7 @@ export function RunOverview() {
 // click opens the task.
 function TaskRunsTable({ ctx }: { ctx: RunContext }) {
   const navigate = useNavigate();
+  const stateOf = useRowState(ctx);
   const nowMs = Date.now();
   const rows = [...latestAttempts(ctx.taskRuns).values()].sort(
     (a, b) => Number(a.startedAt?.seconds ?? 0n) - Number(b.startedAt?.seconds ?? 0n) || a.taskId.localeCompare(b.taskId),
@@ -108,7 +109,7 @@ function TaskRunsTable({ ctx }: { ctx: RunContext }) {
         <Table.Body>
           {rows.map((tr) => {
             const href = ctx.taskHref(tr.taskId);
-            const [label] = waitKind(taskStatus(tr.status), baseTaskId(tr.taskId), ctx.approvals, ctx.eventWaits);
+            const [label] = stateOf(tr);
             return (
               <Table.Row
                 key={tr.taskId}

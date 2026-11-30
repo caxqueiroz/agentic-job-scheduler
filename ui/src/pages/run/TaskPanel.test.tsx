@@ -52,8 +52,9 @@ describe("task view", () => {
       ],
     });
     renderApp(b, taskPath("fetch"));
-    const h = await heading(/^fetch 2026-01-02 06:00:10 failed/);
-    expect(within(h).getByText("failed", { selector: ".badge" })).toBeInTheDocument();
+    // fetch allows 3 attempts and the run goes on, so a third will follow.
+    const h = await heading(/^fetch 2026-01-02 06:00:10 retrying/);
+    expect(within(h).getByText("retrying", { selector: ".badge" })).toBeInTheDocument();
     const p = await pane();
     await waitFor(() => expect(fact(p, "Kind")).toHaveTextContent("python"));
     expect(fact(p, "Start")).toHaveTextContent("2026-01-02 06:00:00");

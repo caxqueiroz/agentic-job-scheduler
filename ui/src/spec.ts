@@ -1,11 +1,14 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 
-import { JobSpecSchema, TaskKind, type JobSpec } from "./gen/ajs/v1/jobspec_pb";
+import { IdempotencyMode, JobSpecSchema, TaskKind, type JobSpec, type TaskSpec } from "./gen/ajs/v1/jobspec_pb";
+import type { RetryRule } from "./status";
 
 export type GraphTask = {
   id: string;
   kind: TaskKind;
   fanOut: boolean;
+  // Unset where a graph is built by hand (tests): no retry is then assumed.
+  retry?: RetryRule;
 };
 
 export type GraphEdge = {
@@ -37,7 +40,7 @@ export function parseSpec(spec: JsonObject | undefined): JobSpec | null {
 export function graphOf(spec: JobSpec): JobGraph {
   const tasks = spec.tasks
     .filter((t) => t.id !== "")
-    .map((t) => ({ id: t.id, kind: t.kind, fanOut: t.fanOut !== undefined }));
+    .map((t) => ({ id: t.id, kind: t.kind, fanOut: t.fanOut !== undefined, retry: retryRuleOf(t) }));
   const ids = new Set(tasks.map((t) => t.id));
   const seen = new Set<string>();
   const edges: GraphEdge[] = [];
@@ -50,6 +53,14 @@ export function graphOf(spec: JobSpec): JobGraph {
     edges.push({ from: e.from, to: e.to, conditional: e.condition !== undefined });
   }
   return { tasks, edges };
+}
+
+// retryRuleOf reads a task's retry policy as the orchestrator does
+// (policyFor in internal/orchestrator/retry.go): a task that is not
+// idempotent runs once, and approvals and event waits are never retried.
+function retryRuleOf(t: TaskSpec): RetryRule {
+  const once = t.idempotency?.mode === IdempotencyMode.NOT_IDEMPOTENT || t.kind === TaskKind.APPROVAL || t.kind === TaskKind.EVENT;
+  return { maxAttempts: once ? 1 : (t.retry?.maximumAttempts ?? 0), nonRetryable: t.retry?.nonRetryableErrors ?? [] };
 }
 
 // scheduleOf describes a spec's schedule, or returns null when the job only

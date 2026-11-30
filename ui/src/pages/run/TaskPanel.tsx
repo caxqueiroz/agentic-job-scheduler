@@ -36,7 +36,7 @@ import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
 import { FactsRow, When } from "./facts";
 import { needsRun } from "./RunHeader";
-import { useRunContext, type RunContext } from "./runContext";
+import { retryPendingIn, useRunContext, type RunContext } from "./runContext";
 
 const needsApprove = "Needs a token with the approve scope";
 
@@ -77,8 +77,9 @@ export function TaskPanel() {
     .sort((a, b) => (instanceIndex(a.taskId) ?? -1) - (instanceIndex(b.taskId) ?? -1) || a.attempt - b.attempt);
   const shown = picked > 0 ? attempts.filter((a) => a.attempt === picked) : attempts;
   const fanOut = task?.fanOut !== undefined || attempts.some((a) => instanceIndex(a.taskId) !== null);
-  const summary = summarizeTasks(attempts).get(taskId);
-  const completion = completionOf(taskId, edges, summarizeTasks(ctx.taskRuns), run.status);
+  const pending = retryPendingIn(ctx);
+  const summary = summarizeTasks(attempts, pending).get(taskId);
+  const completion = completionOf(taskId, edges, summarizeTasks(ctx.taskRuns, pending), run.status);
   // A fan-out's total is known only once it has finished (see fanOutFinished).
   const wholeFanOut = fanOut && only === null;
   const finished = wholeFanOut ? fanOutFinished(summary, completion) : true;

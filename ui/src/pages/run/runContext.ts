@@ -1,10 +1,20 @@
 import { useCallback, useMemo } from "react";
 import { useOutletContext } from "react-router";
 
-import type { Run } from "../../gen/ajs/v1/run_pb";
+import type { Run, TaskRun } from "../../gen/ajs/v1/run_pb";
 import type { JobSpec } from "../../gen/ajs/v1/jobspec_pb";
 import type { JobGraph } from "../../spec";
-import { completionOf, summarizeTasks, summaryLabel, waitKind, type Tone } from "../../status";
+import {
+  baseTaskId,
+  completionOf,
+  instanceIndex,
+  retryPending,
+  summarizeTasks,
+  summaryLabel,
+  taskStatus,
+  waitKind,
+  type Tone,
+} from "../../status";
 import type { RunData } from "./useRun";
 
 // What the run page gives its right pane through the Outlet, and its left
@@ -26,11 +36,20 @@ export function useRunContext(): RunContext {
   return useOutletContext<RunContext>();
 }
 
+// retryPendingIn says whether a failed attempt of the run will be retried,
+// by its task's retry policy in the run's graph.
+export function retryPendingIn(ctx: Pick<RunContext, "run" | "graph">): (tr: TaskRun) => boolean {
+  const rules = new Map((ctx.graph?.tasks ?? []).map((t) => [t.id, t.retry]));
+  return (tr) => retryPending(tr, rules.get(baseTaskId(tr.taskId)), ctx.run.status);
+}
+
 // useTaskState is the state label of a spec task in the run: fan-out
-// instances roll up to their task, and a waiting task says what it waits for.
+// instances roll up to their task, a waiting task says what it waits for, a
+// failed attempt with a retry to follow is "retrying", and a task that never
+// ran below a failed one is "upstream failed".
 export function useTaskState(ctx: Pick<RunContext, "run" | "taskRuns" | "graph" | "approvals" | "eventWaits">) {
   const { run, taskRuns, graph, approvals, eventWaits } = ctx;
-  const summaries = useMemo(() => summarizeTasks(taskRuns), [taskRuns]);
+  const summaries = useMemo(() => summarizeTasks(taskRuns, retryPendingIn({ run, graph })), [taskRuns, run, graph]);
   return useCallback(
     (taskId: string): [string, Tone] =>
       waitKind(
@@ -45,4 +64,17 @@ export function useTaskState(ctx: Pick<RunContext, "run" | "taskRuns" | "graph" 
       ),
     [summaries, graph, run.status, approvals, eventWaits],
   );
+}
+
+// useRowState is the state label of one task-run row (its latest attempt):
+// a plain task's row says what its task does (useTaskState); a fan-out
+// instance's row is its attempt's status, or "retrying".
+export function useRowState(ctx: Pick<RunContext, "run" | "taskRuns" | "graph" | "approvals" | "eventWaits">) {
+  const stateOf = useTaskState(ctx);
+  const pending = retryPendingIn(ctx);
+  return (tr: TaskRun): [string, Tone] => {
+    if (instanceIndex(tr.taskId) === null) return stateOf(tr.taskId);
+    if (pending(tr)) return ["retrying", "warn"];
+    return waitKind(taskStatus(tr.status), baseTaskId(tr.taskId), ctx.approvals, ctx.eventWaits);
+  };
 }

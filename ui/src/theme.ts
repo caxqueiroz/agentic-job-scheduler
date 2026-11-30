@@ -5,6 +5,7 @@ import {
   LuBan,
   LuCheck,
   LuCircleAlert,
+  LuCircleDashed,
   LuCircleHelp,
   LuClock,
   LuHourglass,
@@ -142,6 +143,8 @@ const statusStyles: Record<string, Entry> = {
   retrying: { palette: "orange", icon: LuRotateCw, state: "retrying" },
   "upstream failed": { palette: "orange", icon: LuCircleAlert, state: "upstream_failed" },
   "not started": { palette: "gray", icon: LuListStart, state: "queued" },
+  // A task that never ran on a finished run: the outline "unknown" state.
+  "did not run": { palette: "gray", icon: LuCircleDashed, state: "unknown" },
   failing: { palette: "red", icon: LuX, state: "failed" },
   "timed out": { palette: "orange", icon: LuTimerOff, state: "failed" },
   waiting: { palette: "purple", icon: LuHourglass, state: "waiting" },

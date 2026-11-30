@@ -12,9 +12,11 @@ import {
   completionOf,
   instanceIndex,
   latestAttempts,
+  retryPending,
   summarizeTasks,
   summaryLabel,
   type Completion,
+  type RetryRule,
   type TaskSummary,
 } from "./status";
 import { run, specJSON, t0, taskRun, usage } from "./test/backend";
@@ -201,7 +203,7 @@ describe("fan-out rows", () => {
 });
 
 describe("fan-out completion", () => {
-  const none = { runFinished: false, runSucceeded: false, downstreamStarted: false };
+  const none = { runFinished: false, runSucceeded: false, downstreamStarted: false, upstreamFailed: false };
   const one = (...instances: TaskRunStatus[]): TaskSummary => ({ instances });
 
   it.each<[string, TaskSummary | undefined, Completion, string]>([
@@ -213,8 +215,8 @@ describe("fan-out completion", () => {
     ["the run finished", one(TaskRunStatus.SUCCEEDED, TaskRunStatus.FAILED), { ...none, runFinished: true }, "failed (2/2)"],
     // Empty fan-outs record no rows at all.
     ["empty, run still going", undefined, none, "not started"],
-    ["empty, run failed (maybe never reached)", undefined, { ...none, runFinished: true }, "not started"],
-    ["empty, run succeeded", undefined, { runFinished: true, runSucceeded: true, downstreamStarted: false }, "succeeded (no items)"],
+    ["empty, run failed (maybe never reached)", undefined, { ...none, runFinished: true }, "did not run"],
+    ["empty, run succeeded", undefined, { runFinished: true, runSucceeded: true, downstreamStarted: false, upstreamFailed: false }, "succeeded (no items)"],
     ["empty, successor started", undefined, { ...none, downstreamStarted: true }, "succeeded (no items)"],
     // A row under the task's own id is task-level evidence.
     ["the whole task was skipped", { task: TaskRunStatus.SKIPPED, instances: [] }, none, "skipped"],
@@ -235,6 +237,7 @@ describe("fan-out completion", () => {
       runFinished: true,
       runSucceeded: true,
       downstreamStarted: false,
+      upstreamFailed: false,
     });
   });
 });
@@ -313,5 +316,93 @@ describe("lateText", () => {
   it("counts to the finish time once the run has finished", () => {
     const r = run({ lateAt: timestampFromMs(due), finishedAt: timestampFromMs(due + 5 * min) });
     expect(lateText(r, due + 900 * min)).toBe("late by 5 min");
+  });
+});
+
+describe("tasks that never ran and retries", () => {
+  const T = TaskRunStatus;
+  const edges = [
+    { from: "a", to: "b" },
+    { from: "b", to: "c" },
+  ];
+  const stateIn = (taskRuns: ReturnType<typeof taskRun>[], status: RunStatus, id: string, rules = new Map<string, RetryRule>()) => {
+    const pending = (tr: ReturnType<typeof taskRun>) => retryPending(tr, rules.get(tr.taskId.replace(/\[\d+\]$/, "")), status);
+    const summaries = summarizeTasks(taskRuns, pending);
+    return summaryLabel(summaries.get(id), false, completionOf(id, edges, summaries, status))[0];
+  };
+
+  it("says upstream failed for a task downstream of a failed one on a failed run", () => {
+    const runs = [taskRun("a", 1, T.FAILED, 0, 1, "boom")];
+    expect(stateIn(runs, RunStatus.FAILED, "b")).toBe("upstream failed");
+    // Upstream failure carries down the graph.
+    expect(stateIn(runs, RunStatus.FAILED, "c")).toBe("upstream failed");
+  });
+
+  it("says upstream failed for a skipped task (no attempt started) below a failed one", () => {
+    const runs = [taskRun("a", 1, T.FAILED, 0, 1, "boom"), { ...taskRun("b", 1, T.SKIPPED, 1), startedAt: undefined }];
+    expect(stateIn(runs, RunStatus.FAILED, "b")).toBe("upstream failed");
+    expect(stateIn(runs, RunStatus.FAILED, "c")).toBe("upstream failed");
+  });
+
+  it("counts a fan-out with a failed instance as a failed upstream", () => {
+    const runs = [taskRun("a[0]", 1, T.SUCCEEDED, 0, 1), taskRun("a[1]", 1, T.FAILED, 0, 1, "boom")];
+    expect(stateIn(runs, RunStatus.FAILED, "b")).toBe("upstream failed");
+  });
+
+  it("says did not run for a task that never ran on a cancelled run", () => {
+    const runs = [taskRun("a", 1, T.CANCELLED, 0, 1)];
+    expect(stateIn(runs, RunStatus.CANCELLED, "b")).toBe("did not run");
+  });
+
+  it("keeps not started while the run goes on", () => {
+    expect(stateIn([taskRun("a", 1, T.RUNNING, 0)], RunStatus.RUNNING, "b")).toBe("not started");
+  });
+
+  it("says retrying while a failed attempt has attempts left on a running run", () => {
+    const rules = new Map<string, RetryRule>([["a", { maxAttempts: 3, nonRetryable: [] }]]);
+    const runs = [taskRun("a", 1, T.FAILED, 0, 1, "boom")];
+    expect(stateIn(runs, RunStatus.RUNNING, "a", rules)).toBe("retrying");
+    // Once the run has failed, the attempt's failure is the task's.
+    expect(stateIn(runs, RunStatus.FAILED, "a", rules)).toBe("failed");
+  });
+
+  it("says running, not failing, for a fan-out whose failed instance will retry", () => {
+    const rules = new Map<string, RetryRule>([["a", { maxAttempts: 0, nonRetryable: [] }]]);
+    const runs = [taskRun("a[0]", 1, T.SUCCEEDED, 0, 1), taskRun("a[1]", 1, T.FAILED, 0, 1, "boom")];
+    const pending = (tr: ReturnType<typeof taskRun>) => retryPending(tr, rules.get("a"), RunStatus.RUNNING);
+    const summaries = summarizeTasks(runs, pending);
+    expect(summaryLabel(summaries.get("a"), true, completionOf("a", edges, summaries, RunStatus.RUNNING))[0]).toBe("running (1 done so far)");
+  });
+
+  it.each<[string, RetryRule | undefined, Partial<{ attempt: number; errorType: string }>, RunStatus, boolean]>([
+    ["attempts left", { maxAttempts: 3, nonRetryable: [] }, {}, RunStatus.RUNNING, true],
+    ["unlimited attempts", { maxAttempts: 0, nonRetryable: [] }, { attempt: 9 }, RunStatus.RUNNING, true],
+    ["out of attempts", { maxAttempts: 3, nonRetryable: [] }, { attempt: 3 }, RunStatus.RUNNING, false],
+    ["a non-retryable error type", { maxAttempts: 3, nonRetryable: ["ValueError"] }, { errorType: "ValueError" }, RunStatus.RUNNING, false],
+    ["an error the orchestrator never retries", { maxAttempts: 3, nonRetryable: [] }, { errorType: "InputBindingError" }, RunStatus.RUNNING, false],
+    ["a run being cancelled", { maxAttempts: 3, nonRetryable: [] }, {}, RunStatus.CANCELLING, false],
+    ["a finished run", { maxAttempts: 3, nonRetryable: [] }, {}, RunStatus.FAILED, false],
+    ["an unknown policy", undefined, {}, RunStatus.RUNNING, false],
+  ])("retryPending with %s", (_name, rule, over, status, want) => {
+    const tr = { ...taskRun("a", over.attempt ?? 1, T.FAILED, 0, 1, "boom"), errorType: over.errorType ?? "" };
+    expect(retryPending(tr, rule, status)).toBe(want);
+  });
+
+  it("reads each task's retry rule from the spec, as the orchestrator does", () => {
+    const spec = parseSpec({
+      tasks: [
+        { id: "a", kind: "TASK_KIND_PYTHON", retry: { maximumAttempts: 4, nonRetryableErrors: ["ValueError"] } },
+        { id: "b", kind: "TASK_KIND_PYTHON" },
+        { id: "c", kind: "TASK_KIND_PYTHON", retry: { maximumAttempts: 4 }, idempotency: { mode: "IDEMPOTENCY_MODE_NOT_IDEMPOTENT" } },
+        { id: "d", kind: "TASK_KIND_APPROVAL" },
+      ],
+    });
+    const rules = Object.fromEntries(graphOf(spec!).tasks.map((t) => [t.id, t.retry]));
+    expect(rules).toEqual({
+      a: { maxAttempts: 4, nonRetryable: ["ValueError"] },
+      b: { maxAttempts: 0, nonRetryable: [] },
+      c: { maxAttempts: 1, nonRetryable: [] },
+      d: { maxAttempts: 1, nonRetryable: [] },
+    });
   });
 });
