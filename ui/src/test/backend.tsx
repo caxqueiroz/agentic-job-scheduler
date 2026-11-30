@@ -188,6 +188,9 @@ export type Backend = {
   // The largest log page the fake serves, to exercise paging.
   logPageSize: number;
   listRuns: ReturnType<typeof vi.fn<(req: ListRunsRequest) => void>>;
+  // When set, ListRuns waits for the promise it returns before answering, so
+  // a test can hold a response in flight.
+  holdListRuns?: (req: ListRunsRequest) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<() => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
@@ -395,9 +398,10 @@ export function transportFor(b: Backend) {
           },
         });
         router.service(RunService, {
-          listRuns(req, ctx) {
+          async listRuns(req, ctx) {
             authed(ctx.requestHeader);
             b.listRuns(req);
+            await b.holdListRuns?.(req);
             const runs = b.runs.filter(
               (r) =>
                 (!req.jobName || r.jobName === req.jobName) &&

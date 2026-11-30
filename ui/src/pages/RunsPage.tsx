@@ -69,8 +69,10 @@ function RunsList({ filters }: { filters: Filters }) {
   const { runs } = useClients();
   const [pages, setPages] = useState<string[]>([""]);
   const pageToken = pages[pages.length - 1];
+  // The key holds every input of the fetcher: a new filter or page never
+  // shares a cached (or in-flight) list with the old one.
   const list = useQuery(
-    `runs:${pageToken}`,
+    `runs:${toParams(filters).toString()}:${pageToken}`,
     () =>
       runs.listRuns({
         jobName: filters.job,

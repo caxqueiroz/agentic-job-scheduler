@@ -122,6 +122,46 @@ describe("runs page", () => {
     expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
   });
 
+  // Two runs: aaaaaaaa failed, bbbbbbbb succeeded.
+  const twoRuns = () => [
+    run({ id: "aaaaaaaa-0000-0000-0000-000000000001", status: RunStatus.FAILED }),
+    run({ id: "bbbbbbbb-0000-0000-0000-000000000002", status: RunStatus.SUCCEEDED }),
+  ];
+
+  it("shows the filtered runs when a filter is applied while the unfiltered list is loading", async () => {
+    let release = () => {};
+    const unfiltered = new Promise<void>((r) => (release = r));
+    const b = backend({ runs: twoRuns(), holdListRuns: (req) => (req.statuses.length === 0 ? unfiltered : undefined) });
+    renderApp(b, "/runs");
+    await screen.findByRole("button", { name: "Apply" });
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    act(() => release());
+    expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
+    expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] }));
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+  });
+
+  it("shows Loading, not the old filter's runs, while the filtered list loads", async () => {
+    let release = () => {};
+    const filtered = new Promise<void>((r) => (release = r));
+    const b = backend({ runs: twoRuns(), holdListRuns: (req) => (req.statuses.length > 0 ? filtered : undefined) });
+    renderApp(b, "/runs");
+    expect(await screen.findByRole("link", { name: "bbbbbbbb" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] })));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+
+    act(() => release());
+    expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+  });
+
   it("shows each run's trigger and filters by it, keeping the filter in the URL", async () => {
     const b = backend({
       runs: [
