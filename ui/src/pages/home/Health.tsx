@@ -73,15 +73,17 @@ function WorkersBar({ workers: w }: { workers: WorkerHealth | undefined }) {
   const empty = !w || w.activeJobs === 0 || state === HealthState.UNKNOWN;
   return (
     <Box mt="3" title="Workers">
-      <Box position="relative" rounded="md" overflow="hidden" borderWidth="1px" borderColor="card.border" h="28px" bg="card.bg">
+      {/* The words sit above the bar, in the text colour: white words on a
+          partial fill would run onto the empty track. */}
+      <Flex align="center" gap="1.5" mb="1" fontSize="12px" fontWeight="semibold" color="fg">
+        <Icon as={look.icon} aria-hidden="true" boxSize="3.5" color={look.fill ?? "fg.muted"} />
+        <span>Workers</span>
+        <Box as="span" ml="auto">
+          {text}
+        </Box>
+      </Flex>
+      <Box position="relative" rounded="md" overflow="hidden" borderWidth="1px" borderColor="card.border" h="10px" bg="card.bg">
         <Box position="absolute" inset="0" w={empty ? "0%" : `${share}%`} bg={look.fill ?? "state.queued.solid"} />
-        <Flex position="relative" align="center" gap="1.5" h="full" px="2.5" fontSize="12px" fontWeight="semibold" color={empty ? "fg" : "white"}>
-          <Icon as={look.icon} aria-hidden="true" boxSize="3.5" />
-          <span>Workers</span>
-          <Box as="span" ml="auto">
-            {text}
-          </Box>
-        </Flex>
       </Box>
       {w && w.jobsWithoutWorkers.length > 0 && (
         <Text fontSize="12px" mt="1.5" color="fg.muted">
