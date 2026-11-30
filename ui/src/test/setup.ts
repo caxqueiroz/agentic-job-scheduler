@@ -10,6 +10,9 @@ class ResizeObserverStub {
 }
 globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
 
+// cmdk scrolls the active item into view; jsdom has no layout to do it.
+Element.prototype.scrollIntoView ??= () => {};
+
 // jsdom has no matchMedia; next-themes and Chakra read the system colour scheme
 // and the breakpoints. The stub answers width queries from window.innerWidth
 // (jsdom: 1024, a desktop), so a test goes narrow by setting innerWidth.

@@ -12,7 +12,7 @@ describe("app shell", () => {
     expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Jobs" })).not.toHaveAttribute("aria-current");
     expect(screen.getByText("Namespace:").textContent).toBe("Namespace: team-blue");
-    expect(screen.getByRole("button", { name: "Search (Ctrl K)" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Search (Ctrl K)" })).toBeEnabled();
   });
 
   it("switches the theme from the Theme menu", async () => {

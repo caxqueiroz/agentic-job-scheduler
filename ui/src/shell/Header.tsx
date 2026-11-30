@@ -2,6 +2,7 @@ import { Button, Flex, IconButton, Menu, Portal, Spacer, Text } from "@chakra-ui
 import { LuLogOut, LuMenu, LuMonitor, LuMoon, LuSearch, LuSun } from "react-icons/lu";
 
 import { useColorMode, type ColorMode } from "../colorMode";
+import { isMac } from "./shortcut";
 
 const modes: { value: ColorMode; label: string }[] = [
   { value: "light", label: "Light" },
@@ -14,9 +15,10 @@ type Props = {
   onSignOut: () => void;
   // Set on narrow screens, where the sidebar is a drawer.
   onOpenMenu?: () => void;
+  onSearch: () => void;
 };
 
-export function Header({ namespace, onSignOut, onOpenMenu }: Props) {
+export function Header({ namespace, onSignOut, onOpenMenu, onSearch }: Props) {
   const { mode, resolved, setMode } = useColorMode();
   return (
     <Flex as="header" align="center" gap="3" px="4" py="2" borderBottomWidth="1px" bg="bg.panel">
@@ -29,8 +31,7 @@ export function Header({ namespace, onSignOut, onOpenMenu }: Props) {
         Namespace: <strong>{namespace}</strong>
       </Text>
       <Spacer />
-      {/* Task 4 enables this and opens the command palette. */}
-      <Button variant="outline" size="sm" disabled aria-label="Search (Ctrl K)">
+      <Button variant="outline" size="sm" onClick={onSearch} aria-label={`Search (${isMac() ? "⌘K" : "Ctrl K"})`}>
         <LuSearch /> Search
       </Button>
       <Menu.Root onSelect={(d) => setMode(d.value as ColorMode)}>
