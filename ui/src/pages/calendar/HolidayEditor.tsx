@@ -132,7 +132,7 @@ export function HolidayEditor({ name, year, initial, through, onClose, onSaved }
             <Table.Body>
               {rows.map((r, i) => (
                 <Table.Row key={i}>
-                  <Table.Cell w="40">
+                  <Table.Cell w="32">
                     <Input
                       size="sm"
                       aria-label={`Date of row ${i + 1}`}

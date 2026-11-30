@@ -1,7 +1,7 @@
 import { timestampDate } from "@bufbuild/protobuf/wkt";
 import { Alert, Box, Button, Flex, Grid, Heading, IconButton, NativeSelect, Tabs, Text } from "@chakra-ui/react";
-import { useState } from "react";
-import { LuChevronLeft, LuChevronRight } from "react-icons/lu";
+import { useState, type ReactNode } from "react";
+import { LuCalendarClock, LuCalendarDays, LuChevronLeft, LuChevronRight, LuPencil } from "react-icons/lu";
 import { useNavigate, useParams } from "react-router";
 
 import { hasScope } from "../api";
@@ -17,13 +17,16 @@ import { DataTable, type DataColumn } from "../ui/DataTable";
 import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
 import { useClients, useSession } from "../useSession";
+import { weekendText } from "./calendarText";
 import { DeleteCalendarDialog, EditWeekendDialog } from "./calendar/CalendarDialogs";
 import { coverageOf, warnDays } from "./calendar/calendarCoverage";
 import { CoveragePill } from "./calendar/CoveragePill";
 import { weekdayOf } from "./calendar/dates";
 import { HolidayEditor } from "./calendar/HolidayEditor";
+import { SectionLabel, UpcomingHolidays } from "./calendar/UpcomingHolidays";
 import { jobsUsing, useScheduledJobs } from "./calendar/useCalendarJobs";
-import { YearView } from "./calendar/YearView";
+import { businessDays } from "./calendar/yearGrid";
+import { HeatmapLegend, YearHeatmap } from "./calendar/YearHeatmap";
 
 const holidayColumns: DataColumn<Holiday>[] = [
   { id: "date", header: "Date", cell: ({ row }) => formatCivilDate(row.original.date) },
@@ -54,6 +57,8 @@ function jobColumns(now: Date): DataColumn<ScheduledJob>[] {
     {
       id: "next",
       header: "Next run",
+      // A relative time ("in 2 days"): numeric, so right-aligned.
+      meta: { align: "end" },
       cell: ({ row: { original: s } }) => {
         if (s.schedule?.paused) return "paused";
         const next = s.schedule?.nextRunTimes[0] ?? s.runTimes[0];
@@ -70,7 +75,23 @@ function When({ label, t }: { label: string; t: Calendar["createdAt"] }) {
   return <span title={utcTitle(timestampDate(t))}>{`${label} ${formatTime(t)}`}</span>;
 }
 
-const sectionTitle = { fontSize: "15px", fontWeight: "semibold" } as const;
+// Kpi is one number of the header card: a 12 px muted label over the value.
+function Kpi({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <Box role="group" aria-label={label} minW="0" px={{ base: "0", md: "5" }} borderLeftWidth={{ base: "0", md: "1px" }} borderColor="card.border" _first={{ pl: "0", borderLeftWidth: "0" }}>
+      <Text fontSize="12px" color="fg.muted" mb="0.5" whiteSpace="nowrap">
+        {label}
+      </Text>
+      <Box fontSize="20px" fontWeight="semibold" lineHeight="28px" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap">
+        {children}
+      </Box>
+    </Box>
+  );
+}
+
+const card = { bg: "card.bg", borderWidth: "1px", borderColor: "card.border", rounded: "md", p: "3", minW: "0" } as const;
+
+type Tab = "holidays" | "jobs" | "coverage";
 
 export function CalendarPage() {
   const name = useParams().name ?? "";
@@ -81,22 +102,52 @@ export function CalendarPage() {
   const now = new Date();
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<Tab>("holidays");
   const [dialog, setDialog] = useState<"weekend" | "delete" | null>(null);
-  const cal = useQuery(`calendar:${name}:${year}`, () => calendars.getCalendar({ name, year }));
+  // Every year's holidays: the heatmap, the numbers and the table pick the
+  // selected year's, and the upcoming list crosses into next year.
+  const cal = useQuery(`calendar:${name}`, () => calendars.getCalendar({ name, year: 0 }));
   const scheduled = useScheduledJobs();
-
-  // The page keeps the calendar while another year loads.
-  const [kept, setKept] = useState<Calendar>();
-  if (cal.data?.calendar && cal.data.calendar !== kept) setKept(cal.data.calendar);
-  const c = cal.data?.calendar ?? (kept?.name === name ? kept : undefined);
+  const c = cal.data?.calendar;
 
   usePageChrome({ crumbs: [{ value: "Calendars", to: "/calendars" }, { label: "Calendar", value: name }] });
 
-  const holidays = (c?.holidays ?? []).filter((h) => h.date.startsWith(`${year}-`));
+  const all = c?.holidays ?? [];
+  const holidays = all.filter((h) => h.date.startsWith(`${year}-`));
   const banner = c ? coverageBanner(c.holidaysThrough, now) : null;
   const jobs = jobsUsing(scheduled.data, name);
   const years = new Set<number>([year]);
   for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 5; y++) years.add(y);
+
+  // From another tab the button only shows the editor, so an open draft is
+  // never thrown away; on the Holidays tab it opens or closes it.
+  const editHolidays = () => {
+    setEditing((e) => (tab === "holidays" ? !e : true));
+    setTab("holidays");
+  };
+
+  const yearSwitcher = (
+    <Flex align="center" gap="1">
+      <IconButton size="xs" variant="outline" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
+        <LuChevronLeft />
+      </IconButton>
+      <NativeSelect.Root size="xs" w="20">
+        <NativeSelect.Field aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
+          {[...years]
+            .sort((a, b) => a - b)
+            .map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+        </NativeSelect.Field>
+        <NativeSelect.Indicator />
+      </NativeSelect.Root>
+      <IconButton size="xs" variant="outline" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
+        <LuChevronRight />
+      </IconButton>
+    </Flex>
+  );
 
   return (
     <>
@@ -112,9 +163,12 @@ export function CalendarPage() {
       )}
       {c && (
         <>
-          <Box as="section" role="region" aria-label={`Calendar ${name}`} bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" mb="4">
+          <Box as="section" role="region" aria-label={`Calendar ${name}`} {...card} mb="3">
             <Flex align="center" justify="space-between" gap="3" wrap="wrap">
               <Flex align="center" gap="3" minW="0" wrap="wrap">
+                <Flex align="center" justify="center" flexShrink={0} w="9" h="9" rounded="md" bg="brand.tint" color="brand.solid">
+                  <LuCalendarDays aria-hidden size={18} />
+                </Flex>
                 <Heading as="h1" fontSize="18px" fontWeight="semibold" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" title={name} maxW="full">
                   {name}
                 </Heading>
@@ -125,8 +179,8 @@ export function CalendarPage() {
                   <Button size="sm" variant="outline" onClick={() => setDialog("weekend")}>
                     Edit weekend
                   </Button>
-                  <Button size="sm" variant="outline" onClick={() => setEditing((e) => !e)}>
-                    Edit holidays
+                  <Button size="sm" variant="outline" onClick={editHolidays}>
+                    <LuPencil aria-hidden /> Edit holidays
                   </Button>
                   <Button size="sm" variant="outline" colorPalette="red" onClick={() => setDialog("delete")}>
                     Delete
@@ -134,72 +188,59 @@ export function CalendarPage() {
                 </Flex>
               )}
             </Flex>
-            <Flex gap="4" wrap="wrap" mt="2" fontSize="13px" color="fg.muted">
-              <When label="Created" t={c.createdAt} />
-              <When label="Updated" t={c.updatedAt} />
-            </Flex>
+            <Grid templateColumns={{ base: "repeat(2, minmax(0, 1fr))", md: "repeat(4, max-content)" }} gap={{ base: "3", md: "0" }} mt="3" pt="3" borderTopWidth="1px" borderColor="card.border">
+              <Kpi label={`Business days in ${year}`}>{businessDays(year, c.weekendDays, holidays)}</Kpi>
+              <Kpi label={`Holidays in ${year}`}>{holidays.length}</Kpi>
+              <Kpi label="Weekend">{weekendText(c.weekendDays)}</Kpi>
+              <Kpi label="Holidays entered through">
+                {c.holidaysThrough ? <span title={c.holidaysThrough}>{formatCivilDate(c.holidaysThrough)}</span> : <Text as="span" color="fg.muted">none</Text>}
+              </Kpi>
+            </Grid>
             {!admin && (
-              <Text fontSize="13px" color="fg.muted" mt="2">
+              <Text fontSize="13px" color="fg.muted" mt="3">
                 Only admin tokens can change calendars.
               </Text>
             )}
           </Box>
 
-          {admin && editing && cal.data?.calendar && (
-            <HolidayEditor
-              key={year}
-              name={name}
-              year={year}
-              initial={holidays}
-              through={c.holidaysThrough}
-              onClose={() => setEditing(false)}
-              onSaved={() => {
-                setEditing(false);
-                cal.reload();
-              }}
-            />
-          )}
+          <Grid templateColumns={{ base: "minmax(0, 1fr)", xl: "minmax(0, 1fr) 420px" }} gap="3" alignItems="start">
+            <Flex direction="column" gap="3" minW="0">
+              <Box as="section" aria-label="Year view" {...card}>
+                <SectionLabel icon={LuCalendarDays} right={yearSwitcher}>
+                  Year {year}
+                </SectionLabel>
+                <YearHeatmap year={year} weekend={c.weekendDays} holidays={holidays} today={now} />
+                <Box mt="3">
+                  <HeatmapLegend />
+                </Box>
+              </Box>
+              <Box as="section" aria-label="Upcoming" {...card}>
+                <SectionLabel icon={LuCalendarClock}>Upcoming holidays</SectionLabel>
+                <UpcomingHolidays holidays={all} today={now} />
+              </Box>
+            </Flex>
 
-          <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "minmax(0, 3fr) minmax(0, 2fr)" }} gap="4" alignItems="start">
-            <Box as="section" aria-label="Year view" bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" minW="0">
-              <Flex align="center" justify="space-between" mb="3" gap="2">
-                <Heading as="h2" {...sectionTitle}>
-                  Year
-                </Heading>
-                <Flex align="center" gap="1">
-                  <IconButton size="xs" variant="outline" aria-label="Previous year" onClick={() => setYear((y) => y - 1)}>
-                    <LuChevronLeft />
-                  </IconButton>
-                  <NativeSelect.Root size="sm" w="24">
-                    <NativeSelect.Field aria-label="Year" value={year} onChange={(e) => setYear(Number(e.target.value))}>
-                      {[...years]
-                        .sort((a, b) => a - b)
-                        .map((y) => (
-                          <option key={y} value={y}>
-                            {y}
-                          </option>
-                        ))}
-                    </NativeSelect.Field>
-                    <NativeSelect.Indicator />
-                  </NativeSelect.Root>
-                  <IconButton size="xs" variant="outline" aria-label="Next year" onClick={() => setYear((y) => y + 1)}>
-                    <LuChevronRight />
-                  </IconButton>
-                </Flex>
-              </Flex>
-              <YearView year={year} weekend={c.weekendDays} holidays={holidays} today={now} />
-            </Box>
-
-            <Box bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" minW="0">
-              <Tabs.Root defaultValue="holidays" lazyMount size="sm">
+            <Box {...card}>
+              <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value as Tab)} lazyMount size="sm">
                 <Tabs.List mb="3">
                   <Tabs.Trigger value="holidays">Holidays</Tabs.Trigger>
                   <Tabs.Trigger value="jobs">Jobs</Tabs.Trigger>
                   <Tabs.Trigger value="coverage">Coverage</Tabs.Trigger>
                 </Tabs.List>
                 <Tabs.Content value="holidays" p="0">
-                  {cal.loading && !cal.data ? (
-                    <Loading />
+                  {admin && editing ? (
+                    <HolidayEditor
+                      key={year}
+                      name={name}
+                      year={year}
+                      initial={holidays}
+                      through={c.holidaysThrough}
+                      onClose={() => setEditing(false)}
+                      onSaved={() => {
+                        setEditing(false);
+                        cal.reload();
+                      }}
+                    />
                   ) : (
                     <DataTable columns={holidayColumns} data={holidays} caption={`Holidays in ${year}`} empty={`No holidays in ${year}.`} getRowId={(h) => h.date} />
                   )}
@@ -268,6 +309,10 @@ function CoverageTab({ c, now, jobs }: { c: Calendar; now: Date; jobs: Scheduled
           </Text>
         ))
       )}
+      <Flex gap="4" wrap="wrap" mt="3" pt="3" borderTopWidth="1px" borderColor="card.border" color="fg.muted">
+        <When label="Created" t={c.createdAt} />
+        <When label="Updated" t={c.updatedAt} />
+      </Flex>
     </Box>
   );
 }
