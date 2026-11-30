@@ -43,7 +43,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("API token"), validToken);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("team-blue")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
     expect(b.authHeaders).toContain(`Bearer ${validToken}`);
   });
 
@@ -194,6 +194,15 @@ describe("runs page", () => {
 });
 
 describe("run page", () => {
+  it("keeps the spaces and wraps long values in the summary facts", async () => {
+    const retryOf = "1a2b3c4d-2222-3333-4444-555555555555";
+    renderApp(backend({ runs: [run({ retryOfRunId: retryOf, retryFromTaskId: "fetch" })] }), `/runs/${runID}`);
+    const value = (await screen.findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
+    expect(value.textContent).toBe("1a2b3c4d from task fetch");
+    expect(value.style.overflowWrap || getComputedStyle(value).overflowWrap).toBe("anywhere");
+    expect(getComputedStyle(value).display).toBe("block");
+  });
+
   it("shows task statuses, the timeline, redacted inputs, the trigger and no cost", async () => {
     renderApp(backend(), `/runs/${runID}`);
     expect(await screen.findByText("running", { selector: "h1 .badge" })).toBeInTheDocument();

@@ -20,7 +20,7 @@ export function Facts({ items }: { items: [string, ReactNode][] }) {
       {items.map(([k, v]) => (
         <DataList.Item key={k}>
           <DataList.ItemLabel>{k}</DataList.ItemLabel>
-          <DataList.ItemValue>{v}</DataList.ItemValue>
+          <DataList.ItemValue display="block" overflowWrap="anywhere">{v}</DataList.ItemValue>
         </DataList.Item>
       ))}
     </DataList.Root>
