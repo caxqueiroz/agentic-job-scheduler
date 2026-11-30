@@ -231,7 +231,11 @@ export function VersionsTab() {
   if (error ?? newest.error)
     return <ErrorState message={(error ?? newest.error) as string} />;
   const latest = newest.data?.version?.version ?? 0;
-  const to = num(pair.to) || selected || latest;
+  const to0 = num(pair.to) || selected || latest;
+  // The version before the selected one; for version 1 there is none, so the
+  // default pair is v1 against v2 rather than v1 against itself.
+  const bare = !num(pair.from) && !num(pair.to) && to0 === 1 && latest >= 2;
+  const to = bare ? 2 : to0;
   const from = num(pair.from) || Math.max(1, to - 1);
   const select = (n: number) =>
     setParams((prev) => {

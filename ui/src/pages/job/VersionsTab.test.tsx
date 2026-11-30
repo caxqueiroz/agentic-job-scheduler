@@ -130,4 +130,23 @@ describe("VersionsTab", () => {
       ),
     ).toHaveLength(5);
   });
+
+  it("compares v1 with v2 when ?version=1 would compare v1 with itself", async () => {
+    const b = backend({ versions: [3, 2, 1].map((n) => version("digest", n)) });
+    show(b, "?version=1");
+    expect(
+      await screen.findByRole("table", { name: "Differences between version 1 and version 2" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Compare" })).toHaveValue("1");
+    expect(screen.getByRole("combobox", { name: "with" })).toHaveValue("2");
+  });
+
+  it("still diffs when one version's spec cannot be parsed", async () => {
+    const b = backend({
+      versions: [version("digest", 2), version("digest", 1, { tasks: "not a list", note: "old" })],
+    });
+    show(b, "?from=1&to=2");
+    const table = await screen.findByRole("table", { name: "Differences between version 1 and version 2" });
+    expect(within(table).getAllByRole("row").some((r) => r.textContent?.includes('"note": "old"'))).toBe(true);
+  });
 });
