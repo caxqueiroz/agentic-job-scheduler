@@ -59,16 +59,16 @@ WITH base AS (
         r.status, r.late_at, r.started_at, r.finished_at,
         u.input_tokens, u.output_tokens, u.cost_pusd, u.cost_complete
     FROM runs r
-    LEFT JOIN (
-        SELECT run_id,
-            COALESCE(sum(input_tokens), 0) AS input_tokens,
-            COALESCE(sum(output_tokens), 0) AS output_tokens,
-            COALESCE(sum(cost_pusd), 0) AS cost_pusd,
-            COALESCE(bool_and(cost_complete), true) AS cost_complete
-        FROM task_runs
-        WHERE task_runs.namespace_id = @namespace_id
-        GROUP BY run_id
-    ) u ON u.run_id = r.id
+    -- Lateral, so a filter on the runs prunes the task_runs read too (a grouped
+    -- subquery would sum every task run of the namespace first).
+    LEFT JOIN LATERAL (
+        SELECT COALESCE(sum(t.input_tokens), 0) AS input_tokens,
+            COALESCE(sum(t.output_tokens), 0) AS output_tokens,
+            COALESCE(sum(t.cost_pusd), 0) AS cost_pusd,
+            COALESCE(bool_and(t.cost_complete), true) AS cost_complete
+        FROM task_runs t
+        WHERE t.namespace_id = r.namespace_id AND t.run_id = r.id
+    ) u ON true
     WHERE r.namespace_id = @namespace_id
       AND r.created_at >= @from_time::timestamptz AND r.created_at < @to_time::timestamptz
       AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
