@@ -28,8 +28,21 @@ const (
 const (
 	firstBackoff = 30 * time.Second
 	maxBackoff   = 30 * time.Minute
-	// writeTimeout bounds recording a post's outcome after shutdown began.
+	// readTimeout bounds the reads (and a drop's write) before a post.
+	readTimeout = 5 * time.Second
+	// writeTimeout bounds recording a post's outcome, also after shutdown
+	// began.
 	writeTimeout = 5 * time.Second
+	// leaseMargin is the slack left in the lease after a row's work is done.
+	leaseMargin = 10 * time.Second
+	// leaseReserve is the lease a claimed row must still have for its post to
+	// start: the reads, the post, the outcome write and the margin. With
+	// less, the outcome could be written after another sender claimed the
+	// row again and posted it a second time.
+	leaseReserve = readTimeout + postTimeout + writeTimeout + leaseMargin
+	// minLease is the shortest Lease: the reserve plus as much again to work
+	// the batch in, so a claimed row always has a post's worth of lease.
+	minLease = 2 * leaseReserve
 )
 
 // WebhookAAD is the additional data a namespace's webhook URL is sealed
@@ -48,7 +61,9 @@ type SenderConfig struct {
 	// Batch is the most alerts claimed per namespace per pass (default 20).
 	Batch int
 	// Lease is how long a claimed alert is kept from other senders (default
-	// 2m). It must be well over the 10 s post timeout.
+	// 2m, at least 1m: a shorter one is raised to 1m). A post starts only
+	// while 30 s of its lease are left, for the reads, the post, the
+	// outcome write and a margin.
 	Lease time.Duration
 	// GiveUpAfter is how long after it was queued an alert is failed
 	// instead of sent (default 24h).
@@ -85,6 +100,7 @@ func NewSender(pool *pgxpool.Pool, box *secretbox.Box, slack Slack, logger *slog
 	if cfg.Lease <= 0 {
 		cfg.Lease = 2 * time.Minute
 	}
+	cfg.Lease = max(cfg.Lease, minLease)
 	if cfg.GiveUpAfter <= 0 {
 		cfg.GiveUpAfter = 24 * time.Hour
 	}
@@ -145,7 +161,6 @@ func (s *Sender) SendOnce(ctx context.Context) (sent int, err error) {
 			return sent, err
 		}
 		now := s.cfg.Now()
-		claimedAt := time.Now()
 		rows, err := s.q.ClaimDueNotifications(ctx, db.ClaimDueNotificationsParams{
 			NamespaceID: nsID, Now: now, LeaseUntil: now.Add(s.cfg.Lease), RowLimit: int32(s.cfg.Batch), //nolint:gosec // small config value
 		})
@@ -158,9 +173,10 @@ func (s *Sender) SendOnce(ctx context.Context) (sent int, err error) {
 			if err := ctx.Err(); err != nil {
 				return sent, err
 			}
-			// Leave the rest to be claimed again rather than post one
-			// another sender may claim when the lease ends mid-post.
-			if time.Since(claimedAt) > s.cfg.Lease-postTimeout {
+			// Leave this row and the rest to be claimed again rather than
+			// post one another sender may claim before its outcome is
+			// written. The claim set next_attempt_at to the lease end.
+			if n.NextAttemptAt.Sub(s.cfg.Now()) < leaseReserve {
 				break
 			}
 			ok, err := s.send(ctx, n)
@@ -180,14 +196,20 @@ func (s *Sender) SendOnce(ctx context.Context) (sent int, err error) {
 }
 
 // send works one claimed alert to its next state and reports whether it
-// was posted successfully.
+// was posted successfully and recorded as sent by this claim.
 func (s *Sender) send(ctx context.Context, n db.Notification) (sent bool, err error) {
+	// The reads before the post, and the write when the alert ends there,
+	// are bounded so they cannot eat the lease the post needs.
+	readCtx, cancelRead := context.WithTimeout(ctx, readTimeout)
+	defer cancelRead()
 	if s.expired(n) {
-		return false, s.finish(ctx, n, statusFailed, 0, "notification given up")
+		_, err := s.finish(readCtx, n, statusFailed, 0, "notification given up")
+		return false, err
 	}
-	settings, err := s.q.GetNotificationSettings(ctx, n.NamespaceID)
+	settings, err := s.q.GetNotificationSettings(readCtx, n.NamespaceID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, s.finish(ctx, n, statusDropped, 0, "notification dropped: no settings")
+		_, err := s.finish(readCtx, n, statusDropped, 0, "notification dropped: no settings")
+		return false, err
 	}
 	if err != nil {
 		return false, fmt.Errorf("get notification settings: %w", err)
@@ -195,15 +217,18 @@ func (s *Sender) send(ctx context.Context, n db.Notification) (sent bool, err er
 	url, err := s.box.Open(settings.SlackUrlSealed, WebhookAAD(n.NamespaceID))
 	if err != nil {
 		s.logger.WarnContext(ctx, "cannot open the slack webhook", "notification_id", n.ID.String())
-		return false, s.finish(ctx, n, statusFailed, 0, "")
+		_, err := s.finish(readCtx, n, statusFailed, 0, "")
+		return false, err
 	}
-	text, found, err := s.text(ctx, n)
+	text, found, err := s.text(readCtx, n)
 	if err != nil {
 		return false, err
 	}
 	if !found {
-		return false, s.finish(ctx, n, statusDropped, 0, "notification dropped: subject not found")
+		_, err := s.finish(readCtx, n, statusDropped, 0, "notification dropped: subject not found")
+		return false, err
 	}
+	cancelRead()
 
 	// Once the post starts, it and the write of its outcome run to the end
 	// even if ctx ends (bounded), so a post Slack took is never left
@@ -215,11 +240,14 @@ func (s *Sender) send(ctx context.Context, n db.Notification) (sent bool, err er
 	defer cancel()
 	switch {
 	case perr == nil && status >= 200 && status <= 299:
-		return true, s.finish(ctx, n, statusSent, status, "notification sent")
+		// Posted, but counted as sent only if this claim still held the row.
+		return s.finish(ctx, n, statusSent, status, "notification sent")
 	case perr == nil && Permanent(status):
-		return false, s.finish(ctx, n, statusFailed, status, "notification refused")
+		_, err := s.finish(ctx, n, statusFailed, status, "notification refused")
+		return false, err
 	case s.expired(n):
-		return false, s.finish(ctx, n, statusFailed, status, "notification given up", errAttr(perr)...)
+		_, err := s.finish(ctx, n, statusFailed, status, "notification given up", errAttr(perr)...)
+		return false, err
 	}
 	return false, s.retry(ctx, n, status, perr)
 }
@@ -266,13 +294,19 @@ func (s *Sender) text(ctx context.Context, n db.Notification) (text string, foun
 }
 
 // finish ends the alert with status, counts it and, when msg is set, logs
-// msg. A zero code keeps the last code seen.
-func (s *Sender) finish(ctx context.Context, n db.Notification, status string, code int, msg string, extra ...any) error {
-	if _, err := s.q.FinishNotification(ctx, db.FinishNotificationParams{
+// msg. A zero code keeps the last code seen. It reports whether the row was
+// still this claim's to end: if not, nothing is counted (see lostClaim).
+func (s *Sender) finish(ctx context.Context, n db.Notification, status string, code int, msg string, extra ...any) (recorded bool, err error) {
+	rows, err := s.q.FinishNotification(ctx, db.FinishNotificationParams{
 		NamespaceID: n.NamespaceID, ID: n.ID, Attempts: n.Attempts, Status: status,
 		Now: s.cfg.Now(), LastStatusCode: statusCode(code),
-	}); err != nil {
-		return fmt.Errorf("finish notification: %w", err)
+	})
+	if err != nil {
+		return false, fmt.Errorf("finish notification: %w", err)
+	}
+	if rows == 0 {
+		s.lostClaim(ctx, n)
+		return false, nil
 	}
 	s.cfg.Metrics.Count(ctx, n.Event, status)
 	if msg != "" {
@@ -282,20 +316,34 @@ func (s *Sender) finish(ctx context.Context, n db.Notification, status string, c
 		}
 		s.logger.Log(ctx, level, msg, s.attrs(n, code, extra...)...)
 	}
-	return nil
+	return true, nil
 }
 
 // retry schedules the next attempt after a retryable failure.
 func (s *Sender) retry(ctx context.Context, n db.Notification, code int, postErr error) error {
-	if _, err := s.q.RetryNotification(ctx, db.RetryNotificationParams{
+	rows, err := s.q.RetryNotification(ctx, db.RetryNotificationParams{
 		NamespaceID: n.NamespaceID, ID: n.ID, Attempts: n.Attempts,
 		NextAttemptAt: s.cfg.Now().Add(backoff(n.Attempts)), LastStatusCode: statusCode(code),
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("retry notification: %w", err)
+	}
+	if rows == 0 {
+		s.lostClaim(ctx, n)
+		return nil
 	}
 	s.cfg.Metrics.Count(ctx, n.Event, OutcomeRetry)
 	s.logger.WarnContext(ctx, "notification will be retried", s.attrs(n, code, errAttr(postErr)...)...)
 	return nil
+}
+
+// lostClaim logs an outcome write that matched no row: the alert was
+// claimed again by another sender after this claim's lease ended, or
+// dropped (its webhook deleted) meanwhile. A post may then have gone out
+// twice, or after the delete; the outcome is not counted.
+func (s *Sender) lostClaim(ctx context.Context, n db.Notification) {
+	s.logger.WarnContext(ctx, "notification state changed while claimed",
+		"notification_id", n.ID.String(), "event", n.Event)
 }
 
 // attrs are the log fields of an alert: IDs, the event and the HTTP

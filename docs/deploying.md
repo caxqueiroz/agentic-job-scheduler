@@ -142,11 +142,29 @@ can't be opened and each namespace has to set its webhook again
 
 Do it in this order, one step at a time:
 
-1. Apply migration 00090 (`make migrate-up`, or start the API once with
-   `AJS_MIGRATE=up`).
-2. Upgrade the orchestrators. Their index statements read the new tables;
-   before the migration they fail, and a late flag can be lost.
-3. Upgrade the API (with `AJS_SECRET_KEY` and `AJS_UI_URL`).
+1. Apply migration 00090. Either run `make migrate-up` from the new
+   release's checkout (`DATABASE_URL` set), or start a single API of the
+   new release with `AJS_MIGRATE=up`. Only the new API embeds 00090, so
+   the second way already starts one new API; that is safe, because the new
+   API works with the old orchestrators. Upgrade nothing else until it has
+   started.
+2. Upgrade the orchestrators.
+3. Upgrade the rest of the API replicas (with `AJS_SECRET_KEY` and
+   `AJS_UI_URL`).
+
+Never run a new orchestrator on a database without 00090. Its statements
+that end a run (succeeded, failed or cancelled) and that mark a run late
+write to the new tables, so on the old schema every one of them fails. The
+run ends in Temporal, but the index never records it: the run stays `running` in the UI, `ListRuns` and MCP for good, and its end metrics
+(`ajs_runs_finished`, `ajs_run_duration`, and `ajs_runs_late` for a late
+flag) are never counted. Nothing repairs these runs later.
+
+To roll back, go in the reverse order: roll back the orchestrators first,
+then the API (the new API reads the new tables, and with `AJS_MIGRATE=up`
+applies 00090 again when it starts), and only then roll back migration
+00090 (`make migrate-down` from the new release's checkout). Rolling 00090
+back under new orchestrators leaves runs stuck as `running` in the same
+way.
 
 An orchestrator without late runs also fails a job with `late_after` at
 load (`load run: decode job spec: unknown field`), so deploy such a job only

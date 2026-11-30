@@ -19,7 +19,7 @@ func TestMain(m *testing.M) { testdb.Main(m) }
 var tables = []string{
 	"namespaces", "api_tokens", "jobs", "job_versions", "runs", "task_runs", "task_logs",
 	"job_schedules", "job_webhooks", "approvals", "calendars", "calendar_holidays",
-	"job_events", "event_waits",
+	"job_events", "event_waits", "notification_settings", "notifications",
 }
 
 func tableExists(ctx context.Context, t *testing.T, conn *pgx.Conn, name string) bool {

@@ -460,23 +460,21 @@ func TestSenderDropsWhenSettingsDeleted(t *testing.T) {
 func TestSenderDropsMissingFacts(t *testing.T) {
 	e := newEnv(t)
 	e.settings(hookA)
-	// The foreign key keeps an outbox row from outliving its run, so hand
-	// send a claimed row whose run does not exist.
-	other, err := e.q.EnsureNamespace(context.Background(), "team-b")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.exec(`INSERT INTO notification_settings (namespace_id, slack_url_sealed, slack_host, events)
-		VALUES ($1, $2, 'hooks.slack.com', '{run_late}')`, other.ID, e.box.Seal([]byte(hookA), WebhookAAD(other.ID)))
-	s := e.sender(SenderConfig{})
-	n := db.Notification{ID: uuid.New(), NamespaceID: other.ID, Event: string(EventRunLate), RunID: new(uuid.New()),
-		CreatedAt: e.clock.Now(), Attempts: 1}
-	sent, err := s.send(context.Background(), n)
-	if err != nil || sent {
-		t.Fatalf("send = %v, %v", sent, err)
+	// The foreign keys keep an outbox row from outliving its run, so a
+	// real run alert row without a run (the schema only asks for a run or a
+	// calendar) stands in for one whose facts are gone.
+	cal := e.coverageCalendar("ops", nil, false)
+	e.exec(`INSERT INTO notifications (namespace_id, event, dedupe_key, calendar_id, next_attempt_at)
+		VALUES ($1, 'run_late', 'run_late:missing', $2, now())`, e.ns, cal.ID)
+
+	if n := e.sendOnce(e.sender(SenderConfig{})); n != 0 {
+		t.Fatalf("sent %d", n)
 	}
 	if posts := e.slack.Posts(); len(posts) != 0 {
 		t.Fatalf("posts = %+v", posts)
+	}
+	if r := e.onlyRow(); r.Status != "dropped" || r.Attempts != 1 {
+		t.Errorf("row = %+v", r)
 	}
 	if got := e.count("run_late", OutcomeDropped); got != 1 {
 		t.Errorf("dropped count = %d", got)
@@ -812,6 +810,189 @@ func TestStaleClaimCannotFinish(t *testing.T) {
 	})
 	if err != nil || n != 0 {
 		t.Fatalf("finish of a dropped row = %d, %v", n, err)
+	}
+}
+
+// Review I1: a post starts only while the lease still holds the reads, the
+// post, the outcome write and a margin (30 s), so another sender never
+// claims a row whose post is still running. The first post here takes long
+// enough (on the clock) to leave the second row 29 s or 31 s of lease.
+func TestSenderReservesLeaseForPostAndWrite(t *testing.T) {
+	tests := []struct {
+		name      string
+		left      time.Duration
+		wantPosts int
+	}{
+		{"below the reserve", 29 * time.Second, 1},
+		{"above the reserve", 31 * time.Second, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newEnv(t)
+			e.settings(hookA)
+			e.lateRun()
+			e.lateRun()
+			var once sync.Once
+			e.slack.onPost = func() { once.Do(func() { e.clock.Advance(2*time.Minute - tt.left) }) }
+
+			e.sendOnce(e.sender(SenderConfig{Lease: 2 * time.Minute}))
+			if got := len(e.slack.Posts()); got != tt.wantPosts {
+				t.Fatalf("posts = %d, want %d", got, tt.wantPosts)
+			}
+			statuses := map[string]int{}
+			for _, r := range e.rows() {
+				statuses[r.Status]++
+			}
+			if statuses["sent"] != tt.wantPosts || statuses["pending"] != 2-tt.wantPosts {
+				t.Errorf("statuses = %v", statuses)
+			}
+		})
+	}
+}
+
+// Review I1: a Lease too short to hold one post and its outcome write is
+// raised to one minute, which leaves 30 s of work past the reserve.
+func TestNewSenderClampsLease(t *testing.T) {
+	e := newEnv(t)
+	tests := map[time.Duration]time.Duration{
+		0:                2 * time.Minute,
+		time.Second:      time.Minute,
+		25 * time.Second: time.Minute,
+		time.Minute:      time.Minute,
+		5 * time.Minute:  5 * time.Minute,
+	}
+	for in, want := range tests {
+		if got := e.sender(SenderConfig{Lease: in}).cfg.Lease; got != want {
+			t.Errorf("Lease %v -> %v, want %v", in, got, want)
+		}
+	}
+
+	// A sender configured with a tiny lease still posts.
+	e.settings(hookA)
+	e.lateRun()
+	if n := e.sendOnce(e.sender(SenderConfig{Lease: time.Second})); n != 1 {
+		t.Fatalf("sent %d with a clamped lease, want 1", n)
+	}
+}
+
+// Review I1: the reads before a post are bounded, so a stuck database read
+// cannot eat the lease the post and its outcome write need.
+func TestSenderBoundsReadsBeforePost(t *testing.T) {
+	e := newEnv(t)
+	e.settings(hookA)
+	e.lateRun()
+	ctx := context.Background()
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := sync.OnceFunc(func() { _ = tx.Rollback(ctx) })
+	defer release()
+	if _, err := tx.Exec(ctx, `LOCK TABLE notification_settings IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan int, 1)
+	go func() {
+		n, err := e.sender(SenderConfig{}).SendOnce(ctx)
+		if err != nil {
+			t.Errorf("SendOnce: %v", err)
+		}
+		done <- n
+	}()
+	select {
+	case n := <-done:
+		if n != 0 {
+			t.Errorf("sent %d", n)
+		}
+	case <-time.After(15 * time.Second):
+		release()
+		<-done
+		t.Fatal("SendOnce still reading after 15 s")
+	}
+	release()
+	if posts := e.slack.Posts(); len(posts) != 0 {
+		t.Fatalf("posts = %+v", posts)
+	}
+	if r := e.onlyRow(); r.Status != "pending" || r.Attempts != 1 {
+		t.Errorf("row = %+v", r)
+	}
+	if !strings.Contains(e.logs.String(), "notification send failed") {
+		t.Errorf("logs = %s", e.logs.String())
+	}
+}
+
+// Review must-fix 1: a sender whose claim went stale still posts, but its
+// outcome write matches no row. That is logged (the alert's ID and event
+// only) and not counted, and the newer claim is left alone.
+func TestSenderStaleClaimNotCounted(t *testing.T) {
+	tests := []struct {
+		status  int
+		outcome string
+	}{
+		{http.StatusOK, OutcomeSent},
+		{http.StatusServiceUnavailable, OutcomeRetry},
+		{http.StatusNotFound, OutcomeFailed},
+	}
+	for _, tt := range tests {
+		t.Run(http.StatusText(tt.status), func(t *testing.T) {
+			e := newEnv(t)
+			e.settings(hookA)
+			e.lateRun()
+			ctx := context.Background()
+			claim := func() db.Notification {
+				t.Helper()
+				rows, err := e.q.ClaimDueNotifications(ctx, db.ClaimDueNotificationsParams{
+					NamespaceID: e.ns, Now: e.clock.Now(), LeaseUntil: e.clock.Now().Add(2 * time.Minute), RowLimit: 20,
+				})
+				if err != nil || len(rows) != 1 {
+					t.Fatalf("claim = %v, %v", rows, err)
+				}
+				return rows[0]
+			}
+			stale := claim()
+			e.clock.Advance(3 * time.Minute)
+			claim()
+			e.slack.Answer(tt.status)
+
+			sent, err := e.sender(SenderConfig{}).send(ctx, stale)
+			if err != nil || sent {
+				t.Fatalf("send = %v, %v; want not sent, no error", sent, err)
+			}
+			if got := len(e.slack.Posts()); got != 1 {
+				t.Fatalf("posts = %d, want the stale holder's one", got)
+			}
+			if got := e.count("run_late", tt.outcome); got != 0 {
+				t.Errorf("%s count = %d, want 0", tt.outcome, got)
+			}
+			if r := e.onlyRow(); r.Status != "pending" || r.Attempts != 2 || r.Code.Valid {
+				t.Errorf("row = %+v, want the newer claim untouched", r)
+			}
+			var warned bool
+			for line := range strings.Lines(e.logs.String()) {
+				var rec map[string]any
+				if err := json.Unmarshal([]byte(line), &rec); err != nil {
+					t.Fatalf("log line %q: %v", line, err)
+				}
+				switch rec["msg"] {
+				case "notification state changed while claimed":
+					warned = true
+					delete(rec, "time")
+					want := map[string]any{"level": "WARN", "msg": rec["msg"],
+						"notification_id": stale.ID.String(), "event": "run_late"}
+					if len(rec) != len(want) || rec["level"] != want["level"] ||
+						rec["notification_id"] != want["notification_id"] || rec["event"] != want["event"] {
+						t.Errorf("warning = %v, want only %v", rec, want)
+					}
+				case "notification sent", "notification refused", "notification will be retried":
+					t.Errorf("logged %q for an outcome that was not recorded", rec["msg"])
+				}
+			}
+			if !warned {
+				t.Errorf("no warning in logs: %s", e.logs.String())
+			}
+			e.noLeaks()
+		})
 	}
 }
 

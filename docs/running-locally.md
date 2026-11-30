@@ -83,18 +83,36 @@ examples, approves a step and explains a failure.
 
 ## Slack alerts
 
-Alerts are off in the stack: the API has no `AJS_SECRET_KEY`. To try them,
-add `AJS_SECRET_KEY` (from `openssl rand -base64 32`) and `AJS_UI_URL:
-http://127.0.0.1:3000` to the `api` service's environment in a compose
-override, and set `AJS_SLACK_URL_OVERRIDE` to a local server that accepts
-POSTs, so nothing reaches Slack. Then:
+Alerts are off in the stack: the API has no `AJS_SECRET_KEY`. The stack
+already runs a fake Slack, `fake-slack`, which stores every post it gets
+(`GET http://127.0.0.1:8098/messages` lists them), and the API already has
+`AJS_UI_URL: http://localhost:3000` for the run links. To try alerts, give
+the API the test key and point it at the fake Slack in a compose override,
+so nothing reaches Slack:
 
-```bash
-echo https://hooks.slack.com/services/T0000/B0000/XXXXXXXX | ajs notifications slack set
-ajs notifications test
+```yaml
+# deploy/compose.slack.yaml
+services:
+  api:
+    environment:
+      # The test key of compose.test.yaml (base64 of 32 bytes of 0x01), not a secret.
+      AJS_SECRET_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      AJS_SLACK_URL_OVERRIDE: http://fake-slack:8098
 ```
 
-The URL here is synthetic. See [deploying.md](deploying.md#slack-alerts).
+Always set both: with a key but no override, alerts go to the real
+webhook. Then:
+
+```bash
+docker compose -f deploy/compose.yaml -f deploy/compose.slack.yaml up -d api
+echo https://hooks.slack.com/services/T0000/B0000/XXXXXXXX | bin/ajs notifications slack set
+bin/ajs notifications test
+curl -s http://127.0.0.1:8098/messages
+```
+
+The URL here is synthetic. `make smoke` and `make e2e-jobs` add the same
+two settings through `deploy/compose.test.yaml`. See
+[deploying.md](deploying.md#slack-alerts).
 
 ## Tests on the stack
 
