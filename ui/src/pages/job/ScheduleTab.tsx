@@ -11,7 +11,9 @@ import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
 import { ScheduleSection } from "./ScheduleSection";
 
+// The server limits the note to 1000 bytes, not characters.
 const noteLimit = 1000;
+const byteLength = (s: string) => new TextEncoder().encode(s).length;
 const needsRun = "Needs a token with the run scope";
 
 function Controls({ schedule, onDone }: { schedule: JobSchedule; onDone: () => void }) {
@@ -20,6 +22,7 @@ function Controls({ schedule, onDone }: { schedule: JobSchedule; onDone: () => v
   const mayRun = hasScope(session?.scopes ?? [], Scope.RUN);
   const [asking, setAsking] = useState(false);
   const [note, setNote] = useState("");
+  const noteBytes = byteLength(note);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,11 +60,11 @@ function Controls({ schedule, onDone }: { schedule: JobSchedule; onDone: () => v
         >
           <Field.Root maxW="lg">
             <Field.Label>Note (optional)</Field.Label>
-            <Textarea value={note} maxLength={noteLimit} rows={3} onChange={(e) => setNote(e.target.value)} />
-            <Field.HelperText>{`${note.length} of ${noteLimit} characters`}</Field.HelperText>
+            <Textarea value={note} rows={3} onChange={(e) => setNote(e.target.value)} />
+            <Field.HelperText>{`${noteBytes} of ${noteLimit} bytes`}</Field.HelperText>
           </Field.Root>
           <HStack>
-            <Button type="submit" loading={busy}>
+            <Button type="submit" loading={busy} disabled={noteBytes > noteLimit}>
               Pause schedule
             </Button>
             <Button variant="outline" onClick={() => setAsking(false)}>

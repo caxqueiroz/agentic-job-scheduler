@@ -13,6 +13,7 @@ import { ErrorState, Loading } from "../../ui/States";
 import { useQuery } from "../../useQuery";
 import { useSearchState } from "../../useSearchState";
 import { useClients } from "../../useSession";
+import { graphPollMs } from "./graphPoll";
 import { useJobVersion } from "./useJobVersion";
 
 // GraphTab draws the job's DAG from the selected version's spec, coloured by
@@ -24,7 +25,7 @@ export function GraphTab() {
   const [{ run: wanted }, setSearch] = useSearchState({ run: "" });
 
   const list = useQuery(`graph-runs:${name}`, () => runs.listRuns({ jobName: name, pageSize: 25 }), {
-    pollMs: (data) => (data?.runs.some((r) => !isTerminal(r.status)) ? 5000 : null),
+    pollMs: graphPollMs,
   });
   const choices = list.data?.runs ?? [];
   const selected = wanted || choices[0]?.id || "";
@@ -34,7 +35,7 @@ export function GraphTab() {
     `graph-run:${selected}`,
     () => (selected ? runs.getRun({ runId: selected }) : Promise.resolve(undefined)),
     {
-      pollMs: (data) => (data?.run && !isTerminal(data.run.status) ? 5000 : null),
+      pollMs: (data) => (data?.run && !isTerminal(data.run.status) ? 5000 : 30_000),
     },
   );
   const taskRuns = detail.data?.taskRuns;

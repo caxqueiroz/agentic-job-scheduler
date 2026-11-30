@@ -56,11 +56,16 @@ describe("ScheduleTab", () => {
     await waitFor(() => expect(b.resumeSchedule).toHaveBeenCalledWith("digest"));
   });
 
-  it("limits the note to 1000 characters", async () => {
-    show(backend({ schedules: { digest: schedule() } }));
+  it("counts the note in bytes and blocks a note over 1000 bytes", async () => {
+    const b = backend({ schedules: { digest: schedule() } });
+    show(b);
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "Pause" }));
-    expect(screen.getByLabelText("Note (optional)")).toHaveAttribute("maxlength", "1000");
+    await user.click(screen.getByLabelText("Note (optional)"));
+    await user.paste("é".repeat(600));
+    expect(screen.getByText("1200 of 1000 bytes")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Pause schedule" })).toBeDisabled();
+    expect(b.pauseSchedule).not.toHaveBeenCalled();
   });
 
   it("disables Pause and Resume without the run scope", async () => {
