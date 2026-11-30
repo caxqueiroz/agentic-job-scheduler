@@ -56,7 +56,7 @@ describe("job page shell", () => {
     renderApp(backend(), "/jobs/digest/overview");
     const nav = await screen.findByRole("navigation", { name: "Job pages" });
     await userEvent.click(within(nav).getByRole("link", { name: "Events" }));
-    expect(await screen.findByText("The Events tab is coming soon.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Recent events" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Events" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Overview" })).not.toHaveAttribute("aria-current");
   });
