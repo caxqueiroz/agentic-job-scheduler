@@ -83,7 +83,8 @@ type Querier interface {
 	// attempt failed with EventNotReceived, or ''.
 	GetRunAlertFacts(ctx context.Context, arg GetRunAlertFactsParams) (GetRunAlertFactsRow, error)
 	// Run counts, duration percentiles of succeeded runs, and usage of the runs
-	// created in [from, to), per bucket in the zone plus one total row (is_total).
+	// created in [from, to), per bucket plus one total row (is_total). bucket_local is the bucket's
+	// wall-clock start in the zone, the key to match buckets; bucket_start is the instant.
 	// A run's cost is incomplete by the GetRunUsage rule: some attempt has
 	// cost_complete = false. A NULL job_id means every job. The duration columns
 	// are -1 when no succeeded run has both timestamps.
@@ -143,7 +144,7 @@ type Querier interface {
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
 	// Every live (not deleted) schedule of the namespace, paused ones included,
-	// with its job's name.
+	// with its job's name and the scheduled version number.
 	ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error)
 	// Namespaces with alerts due by @now. The sender then claims one namespace
 	// at a time.

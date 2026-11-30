@@ -265,3 +265,70 @@ func TestRunStatsNamespaceScoped(t *testing.T) {
 		t.Errorf("total leaks another namespace: %v", tot)
 	}
 }
+
+func TestRunStatsDSTHourFallBack(t *testing.T) {
+	h := newHarness(t)
+	job, v := h.seedJobRow("team-a", "alpha")
+	// Both are 01:30 local in America/New_York on 2026-11-01 (the hour repeats).
+	for _, s := range []string{"2026-11-01T05:30:00Z", "2026-11-01T06:30:00Z"} {
+		h.seedRunRow("team-a", job, v, "succeeded", mustTime(t, s), time.Time{}, time.Time{}, time.Time{})
+	}
+	resp, err := runStats(statsClient(h), &ajsv1.GetRunStatsRequest{
+		From: timestamppb.New(mustTime(t, "2026-11-01T04:00:00Z")), To: timestamppb.New(mustTime(t, "2026-11-01T08:00:00Z")),
+		Bucket: ajsv1.StatsBucket_STATS_BUCKET_HOUR, TimeZone: "America/New_York",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 00:00, 01:00 (once), 02:00 local.
+	if len(resp.Buckets) != 3 {
+		t.Fatalf("buckets = %d, want 3", len(resp.Buckets))
+	}
+	var sum int32
+	for _, b := range resp.Buckets {
+		sum += b.Succeeded
+	}
+	if resp.Buckets[1].Succeeded != 2 || sum != resp.Total.Succeeded || sum != 2 {
+		t.Errorf("buckets = %v, total = %v", resp.Buckets, resp.Total)
+	}
+}
+
+func TestRunStatsDSTSpringForward(t *testing.T) {
+	h := newHarness(t)
+	job, v := h.seedJobRow("team-a", "alpha")
+	// 2026-03-08 local is 23 hours long in America/New_York.
+	for _, s := range []string{"2026-03-08T05:30:00Z", "2026-03-09T03:59:00Z", "2026-03-09T04:00:00Z"} {
+		h.seedRunRow("team-a", job, v, "failed", mustTime(t, s), time.Time{}, time.Time{}, time.Time{})
+	}
+	req := func(b ajsv1.StatsBucket) *ajsv1.GetRunStatsRequest {
+		return &ajsv1.GetRunStatsRequest{
+			From: timestamppb.New(mustTime(t, "2026-03-07T05:00:00Z")), To: timestamppb.New(mustTime(t, "2026-03-10T04:00:00Z")),
+			Bucket: b, TimeZone: "America/New_York",
+		}
+	}
+	resp, err := runStats(statsClient(h), req(ajsv1.StatsBucket_STATS_BUCKET_DAY))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStarts := []string{"2026-03-07T05:00:00Z", "2026-03-08T05:00:00Z", "2026-03-09T04:00:00Z"}
+	wantFailed := []int32{0, 2, 1}
+	if len(resp.Buckets) != 3 {
+		t.Fatalf("buckets = %d, want 3", len(resp.Buckets))
+	}
+	for i, b := range resp.Buckets {
+		if !b.Start.AsTime().Equal(mustTime(t, wantStarts[i])) || b.Failed != wantFailed[i] {
+			t.Errorf("bucket %d = %v, want start %s failed %d", i, b, wantStarts[i], wantFailed[i])
+		}
+	}
+	// HOUR: the skipped 02:00 local has no bucket (23 hours that day).
+	hr, err := runStats(statsClient(h), &ajsv1.GetRunStatsRequest{
+		From: timestamppb.New(mustTime(t, "2026-03-08T05:00:00Z")), To: timestamppb.New(mustTime(t, "2026-03-09T04:00:00Z")),
+		Bucket: ajsv1.StatsBucket_STATS_BUCKET_HOUR, TimeZone: "America/New_York",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hr.Buckets) != 23 {
+		t.Errorf("hour buckets = %d, want 23", len(hr.Buckets))
+	}
+}

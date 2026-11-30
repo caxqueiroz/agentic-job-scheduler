@@ -49,12 +49,13 @@ WHERE s.namespace_id = @namespace_id AND NOT s.deleted AND s.job_id = ANY(@job_i
 
 -- name: GetRunStats :many
 -- Run counts, duration percentiles of succeeded runs, and usage of the runs
--- created in [from, to), per bucket in the zone plus one total row (is_total).
+-- created in [from, to), per bucket plus one total row (is_total). bucket_local is the bucket's
+-- wall-clock start in the zone, the key to match buckets; bucket_start is the instant.
 -- A run's cost is incomplete by the GetRunUsage rule: some attempt has
 -- cost_complete = false. A NULL job_id means every job. The duration columns
 -- are -1 when no succeeded run has both timestamps.
 WITH base AS (
-    SELECT date_trunc(sqlc.arg(bucket)::text, r.created_at AT TIME ZONE sqlc.arg(tz)::text) AT TIME ZONE sqlc.arg(tz)::text AS bucket_start,
+    SELECT date_trunc(sqlc.arg(bucket)::text, r.created_at AT TIME ZONE sqlc.arg(tz)::text) AS bucket_local,
         r.status, r.late_at, r.started_at, r.finished_at,
         u.input_tokens, u.output_tokens, u.cost_pusd, u.cost_complete
     FROM runs r
@@ -72,8 +73,9 @@ WITH base AS (
       AND r.created_at >= @from_time::timestamptz AND r.created_at < @to_time::timestamptz
       AND (sqlc.narg(job_id)::uuid IS NULL OR r.job_id = sqlc.narg(job_id)::uuid)
 )
-SELECT COALESCE(bucket_start, 'epoch'::timestamptz)::timestamptz AS bucket_start,
-    (grouping(bucket_start) = 1)::boolean AS is_total,
+SELECT COALESCE(bucket_local, 'epoch'::timestamp)::timestamp AS bucket_local,
+    COALESCE(bucket_local AT TIME ZONE sqlc.arg(tz)::text, 'epoch'::timestamptz)::timestamptz AS bucket_start,
+    (grouping(bucket_local) = 1)::boolean AS is_total,
     (count(*) FILTER (WHERE status = 'pending'))::int AS pending,
     (count(*) FILTER (WHERE status = 'running'))::int AS running,
     (count(*) FILTER (WHERE status = 'cancelling'))::int AS cancelling,
@@ -90,5 +92,5 @@ SELECT COALESCE(bucket_start, 'epoch'::timestamptz)::timestamptz AS bucket_start
     COALESCE(sum(cost_pusd), 0)::bigint AS cost_pusd,
     COALESCE(bool_or(NOT cost_complete), false)::boolean AS cost_incomplete
 FROM base
-GROUP BY GROUPING SETS ((bucket_start), ())
-ORDER BY is_total, bucket_start;
+GROUP BY GROUPING SETS ((bucket_local), ())
+ORDER BY is_total, bucket_local;

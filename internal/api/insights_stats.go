@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"time"
 
@@ -27,35 +28,44 @@ var statsBucketNames = map[ajsv1.StatsBucket]string{
 	ajsv1.StatsBucket_STATS_BUCKET_MONTH: "month",
 }
 
-// truncateBucket is the start of the bucket holding t, in t's location.
-func truncateBucket(t time.Time, b ajsv1.StatsBucket) time.Time {
+// Buckets are keyed by their wall-clock start in the zone, as the SQL
+// truncates local time: a repeated hour is one bucket and a skipped hour has
+// none. wall is that start as a UTC time carrying the local clock fields.
+
+// wallOf returns t's local clock fields as a UTC time.
+func wallOf(t time.Time) time.Time {
 	y, m, d := t.Date()
-	loc := t.Location()
+	return time.Date(y, m, d, t.Hour(), t.Minute(), t.Second(), 0, time.UTC)
+}
+
+// truncateWall is the wall-clock start of the bucket holding the wall time w.
+func truncateWall(w time.Time, b ajsv1.StatsBucket) time.Time {
+	y, m, d := w.Date()
 	switch b {
 	case ajsv1.StatsBucket_STATS_BUCKET_HOUR:
-		return time.Date(y, m, d, t.Hour(), 0, 0, 0, loc)
+		return time.Date(y, m, d, w.Hour(), 0, 0, 0, time.UTC)
 	case ajsv1.StatsBucket_STATS_BUCKET_WEEK:
 		// ISO weeks start on Monday; Sunday is weekday 0.
-		back := (int(t.Weekday()) + 6) % 7
-		return time.Date(y, m, d-back, 0, 0, 0, 0, loc)
+		back := (int(w.Weekday()) + 6) % 7
+		return time.Date(y, m, d-back, 0, 0, 0, 0, time.UTC)
 	case ajsv1.StatsBucket_STATS_BUCKET_MONTH:
-		return time.Date(y, m, 1, 0, 0, 0, 0, loc)
+		return time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
 	default:
-		return time.Date(y, m, d, 0, 0, 0, 0, loc)
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 	}
 }
 
-// nextBucket is the start of the bucket after the one starting at t.
-func nextBucket(t time.Time, b ajsv1.StatsBucket) time.Time {
+// nextWall is the wall-clock start of the bucket after the one starting at w.
+func nextWall(w time.Time, b ajsv1.StatsBucket) time.Time {
 	switch b {
 	case ajsv1.StatsBucket_STATS_BUCKET_HOUR:
-		return t.Add(time.Hour)
+		return w.Add(time.Hour)
 	case ajsv1.StatsBucket_STATS_BUCKET_WEEK:
-		return t.AddDate(0, 0, 7)
+		return w.AddDate(0, 0, 7)
 	case ajsv1.StatsBucket_STATS_BUCKET_MONTH:
-		return t.AddDate(0, 1, 0)
+		return w.AddDate(0, 1, 0)
 	default:
-		return t.AddDate(0, 0, 1)
+		return w.AddDate(0, 0, 1)
 	}
 }
 
@@ -90,12 +100,18 @@ func (s *InsightsServer) GetRunStats(ctx context.Context, req *connect.Request[a
 	}
 
 	// Every bucket from the one holding from to the one holding the instant before to.
-	var starts []time.Time
-	for st := truncateBucket(from.In(loc), m.GetBucket()); st.Before(to); st = nextBucket(st, m.GetBucket()) {
+	var starts, keys []time.Time
+	last := truncateWall(wallOf(to.Add(-time.Nanosecond).In(loc)), m.GetBucket())
+	for w := truncateWall(wallOf(from.In(loc)), m.GetBucket()); !w.After(last); w = nextWall(w, m.GetBucket()) {
+		st := time.Date(w.Year(), w.Month(), w.Day(), w.Hour(), 0, 0, 0, loc)
+		if m.GetBucket() == ajsv1.StatsBucket_STATS_BUCKET_HOUR && !wallOf(st).Equal(w) {
+			continue // the hour does not exist in the zone
+		}
 		if len(starts) == maxStatsBuckets {
 			return nil, invalidArgument("the range holds more than %d buckets", maxStatsBuckets)
 		}
 		starts = append(starts, st)
+		keys = append(keys, w)
 	}
 
 	var jobID *uuid.UUID
@@ -117,16 +133,19 @@ func (s *InsightsServer) GetRunStats(ctx context.Context, req *connect.Request[a
 	index := make(map[int64]int, len(starts))
 	for i, st := range starts {
 		resp.Buckets[i] = &ajsv1.RunStats{Start: ts(st)}
-		index[st.UnixNano()] = i
+		index[keys[i].UnixNano()] = i
 	}
 	for _, r := range rows {
 		if r.IsTotal {
 			resp.Total = runStatsFromRow(r, false)
 			continue
 		}
-		if i, ok := index[r.BucketStart.UnixNano()]; ok {
-			resp.Buckets[i] = runStatsFromRow(r, true)
+		i, ok := index[time.Date(r.BucketLocal.Time.Year(), r.BucketLocal.Time.Month(), r.BucketLocal.Time.Day(),
+			r.BucketLocal.Time.Hour(), r.BucketLocal.Time.Minute(), 0, 0, time.UTC).UnixNano()]
+		if !ok {
+			return nil, s.internalError(ctx, "run stats bucket outside the range", fmt.Errorf("bucket %s", r.BucketLocal.Time.Format(time.RFC3339)))
 		}
+		resp.Buckets[i] = runStatsFromRow(r, true)
 	}
 	return connect.NewResponse(resp), nil
 }
