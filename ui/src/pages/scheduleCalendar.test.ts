@@ -5,13 +5,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { HolidaySchema } from "../gen/ajs/v1/calendar_pb";
 import { ScheduledJobSchema, type ScheduledJob } from "../gen/ajs/v1/insights_pb";
 import { JobScheduleSchema } from "../gen/ajs/v1/schedule_pb";
-import { holidaysByDay, monthGrid, placeRuns, weekDays, windowFor } from "./scheduleCalendar";
+import { holidaysByDay, jobHue, jobHues, monthGrid, placeRuns, spanDays, timelineRows, weekDays, windowFor } from "./scheduleCalendar";
 
 // The tests build instants with local-time constructors, so they hold in any
 // browser zone (vitest pins one west of UTC; see vitest.config.ts).
 const local = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 
-type Over = { job?: string; zone?: string; paused?: boolean; calendar?: string; times?: Date[]; truncated?: boolean; dates?: string[]; holidays?: [string, string][] };
+type Over = { job?: string; zone?: string; paused?: boolean; pauseNote?: string; description?: string; calendar?: string; times?: Date[]; truncated?: boolean; dates?: string[]; holidays?: [string, string][] };
 
 function sj(o: Over = {}): ScheduledJob {
   return create(ScheduledJobSchema, {
@@ -19,6 +19,8 @@ function sj(o: Over = {}): ScheduledJob {
       jobName: o.job ?? "nightly",
       timezone: o.zone ?? "UTC",
       paused: o.paused ?? false,
+      pauseNote: o.pauseNote ?? "",
+      description: o.description ?? "",
       calendar: o.calendar ?? "",
     }),
     runTimes: (o.times ?? []).map((t) => timestampFromMs(t.getTime())),
@@ -63,6 +65,65 @@ describe("windowFor", () => {
     expect(w.from).toEqual(local(2026, 11, 30));
     expect(w.to).toEqual(local(2026, 12, 7));
   });
+  it("covers 14 local days from the anchor for the timeline", () => {
+    expect(windowFor("timeline", "2026-12-03")).toEqual({ from: local(2026, 12, 3), to: local(2026, 12, 17) });
+  });
+});
+
+describe("spanDays", () => {
+  it("lists n day keys from the anchor, across a month end", () => {
+    const d = spanDays("2026-12-25", 14);
+    expect(d).toHaveLength(14);
+    expect(d[0]).toBe("2026-12-25");
+    expect(d[7]).toBe("2027-01-01");
+    expect(d[13]).toBe("2027-01-07");
+  });
+});
+
+describe("jobHue", () => {
+  it("is stable and one of the 8 hues", () => {
+    expect(jobHues).toHaveLength(8);
+    expect(new Set(jobHues).size).toBe(8);
+    expect(jobHue("catalogue")).toBe(jobHue("catalogue"));
+    for (const n of ["a", "nightly", "x".repeat(300), ""]) {
+      expect(jobHues).toContain(jobHue(n));
+    }
+  });
+  it("gives the demo jobs three different hues", () => {
+    expect(new Set(["digest", "catalogue", "client_reports"].map(jobHue)).size).toBe(3);
+  });
+});
+
+describe("timelineRows", () => {
+  it("makes one row per schedule by name, paused ones too", () => {
+    const rows = timelineRows([
+      sj({ job: "weekly", paused: true, pauseNote: "freeze", calendar: "us", holidays: [["2026-12-25", "Christmas"]] }),
+      sj({ job: "catalogue", calendar: "br", description: "Every day at 05:00", times: [local(2026, 12, 2, 5), local(2026, 12, 2, 16), local(2026, 12, 3, 5)] }),
+    ]);
+    expect(rows.map((r) => r.job)).toEqual(["catalogue", "weekly"]);
+    const [cat, weekly] = rows;
+    expect(cat).toMatchObject({ description: "Every day at 05:00", calendar: "br", paused: false, every: 0 });
+    expect(cat.days.get("2026-12-02")).toEqual([local(2026, 12, 2, 5), local(2026, 12, 2, 16)]);
+    expect(cat.days.get("2026-12-03")).toEqual([local(2026, 12, 3, 5)]);
+    expect(weekly).toMatchObject({ paused: true, pauseNote: "freeze", calendar: "us" });
+    expect(weekly.holidays.get("2026-12-25")).toBe("Christmas");
+    expect(weekly.days.size).toBe(0);
+  });
+
+  it("files runs under the browser-local day", () => {
+    const at = local(2026, 12, 2, 1, 30);
+    const [r] = timelineRows([sj({ zone: "Pacific/Kiritimati", times: [at] })]);
+    expect([...r.days.keys()]).toEqual(["2026-12-02"]);
+  });
+
+  it("marks a truncated schedule dense with its gap and run dates", () => {
+    const [r] = timelineRows([
+      sj({ job: "digest", truncated: true, times: [local(2026, 12, 1, 0, 0), local(2026, 12, 1, 0, 1)], dates: ["2026-12-01", "2026-12-02"] }),
+    ]);
+    expect(r.every).toBe(1);
+    expect([...r.denseDays]).toEqual(["2026-12-01", "2026-12-02"]);
+    expect(r.days.size).toBe(0);
+  });
 });
 
 describe("placeRuns", () => {
@@ -93,7 +154,7 @@ describe("placeRuns", () => {
     ]);
     expect([...m.keys()]).toEqual(["2026-12-01", "2026-12-02", "2026-12-03"]);
     for (const k of m.keys()) {
-      expect(m.get(k)).toEqual([{ job: "ping", label: "ping every 1 min", timeZone: "UTC" }]);
+      expect(m.get(k)).toEqual([{ job: "ping", label: "ping every 1 min", timeZone: "UTC", every: 1 }]);
     }
   });
 
@@ -129,9 +190,15 @@ describe("in a zone with daylight saving", () => {
 
   it("windowFor stays within 32 days", () => {
     env.TZ = "Australia/Sydney";
-    for (const [view, key] of [["month", "2028-04-15"], ["month", "2028-10-15"], ["week", "2028-04-02"], ["week", "2028-10-01"]] as const) {
+    for (const [view, key] of [["month", "2028-04-15"], ["month", "2028-10-15"], ["week", "2028-04-02"], ["week", "2028-10-01"], ["timeline", "2028-03-25"], ["timeline", "2028-09-25"]] as const) {
       const w = windowFor(view, key);
       expect((w.to.getTime() - w.from.getTime()) / 3_600_000).toBeLessThanOrEqual(768);
     }
+  });
+
+  it("spanDays steps by calendar days across a change", () => {
+    env.TZ = "Australia/Sydney";
+    expect(spanDays("2028-03-30", 5)).toEqual(["2028-03-30", "2028-03-31", "2028-04-01", "2028-04-02", "2028-04-03"]);
+    expect(spanDays("2028-09-30", 3)).toEqual(["2028-09-30", "2028-10-01", "2028-10-02"]);
   });
 });
