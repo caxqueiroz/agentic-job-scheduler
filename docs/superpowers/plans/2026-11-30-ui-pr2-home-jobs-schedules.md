@@ -20,7 +20,7 @@
 - No Temporal workflow changes, so no replay test is needed. If one becomes necessary, stop and report.
 - Every `InsightsService` RPC requires scope `read` (spec: "`InsightsService` (scope `read`, all namespace-scoped)").
 - Every aggregate RPC takes an IANA `time_zone`. Buckets use `date_trunc(..., created_at AT TIME ZONE tz)`, and range filters stay on the existing `created_at` indexes (spec decision 6).
-- Upcoming run times: "The window is at most 31 days, with at most 200 times per schedule… The 5-time cap in `GetSchedule` is lifted to 20" (decision 1).
+- Upcoming run times: "The window is at most 31 days, with at most 200 times per schedule… The 5-time cap in `GetSchedule` is lifted to 20" (decision 1). Ruling: `ListSchedules` accepts up to 32 days, so a local month that includes a fall-back hour (745 h) fits. See Task 6.
 - Heartbeats: "Health shows the newest pass across replicas. It turns amber when the newest pass is older than 3 intervals and red when older than 10" (decision 4).
 - Worker health: "A job only counts against health when it has a pending or running run, or a scheduled run due within 1 h… The server caches DescribeTaskQueue results for 30 s" (decision 3).
 - `GetRunStats` ranges are capped at 400 days and 400 buckets.
@@ -32,7 +32,7 @@
 
 ## Review Focus
 
-1. **Daylight-saving changes inside the window:** a cron schedule in `America/New_York` across 2026-03-08 and 2026-11-01 must yield no duplicate times and no times that don't exist. The test is in Task 1.
+1. **Daylight-saving changes inside the window:** a cron schedule in `America/New_York` must match Temporal. A wall time that doesn't exist (02:30 on 2026-03-08) is skipped. A wall time that happens twice (01:30 on 2026-11-01) yields both instants, because Temporal's `ScheduleSpec` docs say such an action is "triggered twice". The tests are in Task 1, both as unit tests and against Temporal.
 2. **A job that never ran and has no schedule:** the Jobs list shows "No runs yet" and a success rate of "—", and worker health does not count the job. Tests are in Tasks 3, 4 and 10.
 3. **Temporal down:** Home still renders. Only the Temporal, Orchestrator and Workers tiles go to unknown or down, and `GetSchedule`, `ListSchedules` and `ListJobSummaries` still answer. Tests are in Tasks 1, 3 and 9.
 4. **A very dense schedule (`* * * * *`) on the calendar:** each day with runs shows one "every 1 min" entry. The 200-time cap must not leave later days blank. Tests are in Tasks 6 and 11.
@@ -113,7 +113,11 @@
   - `schedules.MaxRunTimes = 200`
   - `func RunTimes(w Wanted, from, to time.Time, max int) (times []time.Time, truncated bool, err error)`: the times in `[from, to)`, ascending and de-duplicated, at most `max`. `truncated` is true when more exist. It uses `w.Cron`, `w.Timezone`, `w.Weekend`, `w.SkipDates` and `w.RunAt`, and ignores `w.Paused`; the caller decides.
   - `func RunDates(w Wanted, from, to time.Time) ([]calendar.Date, error)`: the local dates in `w.Timezone` that have at least one run in `[from, to)`. It needs no cap, because there are at most 32 dates in a 31-day window.
-  - `func WantedAt(ctx context.Context, q *db.Queries, row db.JobSchedule, now time.Time) (Wanted, pgtype.Timestamptz, error)`: the body of today's `Syncer.wanted`, moved here. `Syncer.wanted` becomes `return WantedAt(ctx, q, row, s.cfg.Now())`.
+  - `type CalendarData struct { Name string; Weekend []time.Weekday; Holidays []calendar.Holiday; HolidaysThrough *calendar.Date }`.
+  - `func LoadCalendar(ctx context.Context, q *db.Queries, nsID, calID uuid.UUID, from calendar.Date) (CalendarData, error)`: the calendar row, plus its holidays from `from` through `from.AddMonths(Horizon)`.
+  - `func BuildWanted(row db.JobSchedule, cal *CalendarData, now time.Time) (Wanted, pgtype.Timestamptz, error)`: pure, with no I/O. `cal` is nil when the row has no calendar. It ignores holidays before today in the schedule's zone.
+  - `func WantedAt(ctx context.Context, q *db.Queries, row db.JobSchedule, now time.Time) (Wanted, pgtype.Timestamptz, error)`: `LoadCalendar` (from today in the row's zone) followed by `BuildWanted`. This is today's `Syncer.wanted`, split up. `Syncer.wanted` becomes `return WantedAt(ctx, q, row, s.cfg.Now())`.
+  - API callers that handle many schedules (Tasks 3, 4 and 6) call `LoadCalendar` once per distinct calendar ID per request, from yesterday in UTC so every zone's today is covered, and then call `BuildWanted` per row. They never call `WantedAt` in a loop.
   - The API constant `maxNextRunTimes = 20`, and `nextRunWindow = 400 * 24 * time.Hour`.
 
 The cron matcher parses the expressions `ValidateCron` accepts, reusing `cronFields` for ranges and names:
@@ -121,20 +125,25 @@ The cron matcher parses the expressions `ValidateCron` accepts, reusing `cronFie
 - MON–SUN and JAN–DEC names, matched case-insensitively exactly as `checkItem` does;
 - day of week 7 meaning Sunday.
 
-It walks local dates in `w.Timezone` from `from`'s date to `to`'s date. For each date that matches month and day, it skips the date when its weekday is in `Weekend` or the date is in `SkipDates`. On the remaining dates it builds `time.Date(y, m, d, h, min, 0, 0, loc)` for every hour and minute in the sets. It drops a built time whose `Hour()` or `Minute()` differs from what was asked: that time falls in a spring-forward gap and doesn't exist. It keeps each instant once. For a business-day rule, `w.RunAt` gives the times directly.
+It walks local dates in `w.Timezone` from `from`'s date to `to`'s date. For each date that matches month and day, it skips the date when its weekday is in `Weekend` or the date is in `SkipDates`. On the remaining dates it builds `time.Date(y, m, d, h, min, 0, 0, loc)` for every hour and minute in the sets.
+- It drops a built time whose `Hour()` or `Minute()` differs from what was asked: that time falls in a spring-forward gap and doesn't exist, and Temporal doesn't fire it.
+- A wall time that happens twice, in the fall-back hour, yields both instants. Detect it by checking whether `t.Add(-time.Hour)` or `t.Add(time.Hour)` shows the same wall clock in `loc`.
+- It returns instants ascending, with no exact duplicates.
 
-Day-of-month and day-of-week use the standard cron rule: when both are restricted, a date matches either one. When either is `*`, both must match. The Temporal compatibility test in Step 5 settles which rule is right. If Temporal disagrees, match Temporal and ledger a ruling.
+For a business-day rule, `w.RunAt` gives the times directly, and the same gap and fall-back rules apply.
+
+Day-of-month and day-of-week must both match, as must every other field. Temporal's `CalendarSpec` docs say: "the special case that some cron implementations have for treating day_of_month and day_of_week as 'or' instead of 'and' when both are set is not implemented." So this follows Temporal, not classic cron.
 
 - [ ] **Step 1: Write the failing tests** in `runtimes_test.go`, as table-driven `TestRunTimes`. Each case gives `from = 2026-12-01T00:00:00Z` and `to = from + 7 days` unless noted, `max = 200`, and checks the listed times exactly:
   - `"*/15 9 * * *"` in UTC: 4 times per day, 28 in total. The first two are `2026-12-01T09:00Z` and `09:15Z`.
   - `"0 9 * * MON-FRI"` in `America/Sao_Paulo`: 5 times. The first is `2026-12-01T12:00Z`, a Tuesday at 09:00 −03:00.
   - `"0 0 * * 7"` in UTC: 1 time, `2026-12-06T00:00Z` (a Sunday).
-  - `"0 9 1 * MON"` with `from = 2026-12-01Z` and `to = from + 40 days`: every Monday plus 1 Jan. That gives Dec 7, 14, 21, 28 and Jan 4, plus Dec 1 and Jan 1, all at `09:00Z`: 7 times. Ledger a ruling if Step 5 shows Temporal differs.
+  - `"0 9 1 * MON"` with `from = 2026-12-01Z` and `to = from + 100 days`: only the 1st that is a Monday. That gives exactly 1 time, `2027-02-01T09:00Z`, because both fields must match.
   - Cron with a calendar, `"0 10 * * *"` in UTC with `Weekend = [Saturday, Sunday]` and `SkipDates = [2026-12-03]`: Dec 1, 2, 4 and 7 (Dec 3 is a holiday, and Dec 5 and 6 are the weekend).
   - Business day, with `RunAt = [{2026-12-01 10:00}, {2027-01-04 10:00}]` in `America/Sao_Paulo` and `to = from + 31 days`: only `2026-12-01T13:00Z`.
   - Cap: `"* * * * *"` in UTC over 1 day with `max = 200` gives 200 times and `truncated = true`.
   - Daylight saving: `"30 2 * * *"` in `America/New_York` from `2026-03-07T00:00Z` to `2026-03-10T00:00Z` gives 2 times, Mar 7 and Mar 9. Mar 8 at 02:30 doesn't exist.
-  - Daylight saving: `"30 1 * * *"` in `America/New_York` from `2026-10-31T00:00Z` to `2026-11-03T00:00Z` gives 3 times. Nov 1 appears once.
+  - Daylight saving: `"30 1 * * *"` in `America/New_York` from `2026-10-31T00:00Z` to `2026-11-03T00:00Z` gives 4 times: `2026-10-31T05:30Z`, `2026-11-01T05:30Z`, `2026-11-01T06:30Z` and `2026-11-02T06:30Z`.
   - An invalid zone `"Mars/Base"` returns an error.
 
   Also write `TestRunDates`: `"* * * * *"` in UTC over Dec 1–4 returns the 3 dates Dec 1, 2 and 3. A weekend-skipping calendar over Dec 1–8 returns the 5 weekdays.
@@ -150,6 +159,10 @@ Day-of-month and day-of-week use the standard cron rule: when both are restricte
     - `0 0 * * 7`
     - `0 10 * * *` with `Weekend` Sat/Sun and one `SkipDates` entry 3 days from now
     - a `RunAt` list of three times over the next 3 months
+    - `30 2 * 3 SUN` in `America/New_York`: Sundays in March. The 2027 clock change on Mar 14 is in the list, where 02:30 doesn't exist.
+    - `30 1 * 11 SUN` in `America/New_York`: Sundays in November. The 2027 clock change on Nov 7 is in the list, where 01:30 happens twice.
+
+    These last two put real clock changes inside Temporal's next-10 list, so the gap and fall-back rules are checked against Temporal itself.
   - Delete each schedule in a cleanup.
   - Run: `go test ./internal/schedules -run TestRunTimesMatchTemporal`. Expected: PASS. A failure means the Go matcher is wrong, unless it's the day-of-month/day-of-week rule; then follow the ruling note above.
 - [ ] **Step 6: Make `GetSchedule` use Go times.** In `internal/api/schedules.go`:
@@ -163,7 +176,7 @@ Day-of-month and day-of-week use the standard cron rule: when both are restricte
   - `TestGetSchedulePausedHasNoNextTimes`.
 
   Update any existing test that expected 5 times or `NextRunTimesUnavailable` from a nil syncer.
-- [ ] **Step 7: Run** `go test ./internal/api ./internal/schedules`. Expected: PASS.
+- [ ] **Step 7: Check every caller.** Run `grep -rn "NextRunTimes\|next_run_times\|maxNextRunTimes" internal/cli internal/mcpserver deploy/*.py sdk docs`, and update whatever assumed at most 5 times or Temporal as the source. Then run `make test`. Expected: PASS, with all Go packages ok and all Python tests passing.
 - [ ] **Step 8: Regenerate and commit.** Run `GODEBUG=goindex=0 make generate`, then `git commit -m "feat(schedules): compute upcoming run times in Go; GetSchedule shows 20"`.
 
 ---
@@ -232,7 +245,7 @@ The table adds `interval_ms` to the spec's three columns, so the reader knows wh
   - `internal/api/setup.go`.
 
 **Interfaces:**
-- Consumes: from Task 2, `ListComponentHeartbeats` and `heartbeat.StateOf`; from Task 1, `schedules.WantedAt` and `RunTimes`.
+- Consumes: from Task 2, `ListComponentHeartbeats` and `heartbeat.StateOf`; from Task 1, `schedules.LoadCalendar`, `BuildWanted` and `RunTimes`.
 - Produces: the proto below (Tasks 4–6 add their RPCs to the same service).
   - `type TemporalHealth interface { Check(ctx context.Context) error; Pollers(ctx context.Context, queue string, kind PollerKind) (int, error) }`, with `PollerKind` being `WorkflowPollers` or `ActivityPollers`.
   - `func NewTemporalHealth(c client.Client, now func() time.Time) TemporalHealth`. It uses `c.CheckHealth` and `c.DescribeTaskQueue`, and caches each `Pollers` answer by `(queue, kind)` for 30 s. `Check` is not cached. Each call has a 2 s timeout.
@@ -342,7 +355,7 @@ Health rules. A single RPC failure never fails the call; it makes a component un
 - Modify: `proto/ajs/v1/insights.proto`, `sql/queries/insights.sql`, `internal/api/insights.go` and `internal/api/schedules.go`. In `schedules.go`, `schedule()` uses the shared builder.
 
 **Interfaces:**
-- Consumes: `schedules.WantedAt` and `RunTimes` (Task 1).
+- Consumes: `schedules.LoadCalendar`, `BuildWanted` and `RunTimes` (Task 1).
 - Produces:
   - `func (h *handlers) scheduleView(ctx context.Context, row db.JobSchedule, jobName string, version int32, cal *db.Calendar) (*ajsv1.JobSchedule, schedules.Wanted, error)`. It builds every `JobSchedule` field except `next_run_times`, and returns the `Wanted` for time computation. Both `GetSchedule` and the insights RPCs use it.
   - The proto messages `RunBrief` and `JobSummary`, defined below.
@@ -403,7 +416,7 @@ Queries, all namespace-scoped:
 - **`ListJobsForSummary`:** jobs, left-joined with the non-deleted `job_schedules` and a LATERAL latest run. It applies the filters and a name cursor (`j.name > @after_name`), orders by name, and limits to the page size plus 1.
 - **`ListRecentRunsForJobs`:** `unnest(@job_ids::uuid[])` CROSS JOIN LATERAL, taking the newest `@per_job` runs of each job by `(created_at DESC, id DESC)`. That uses `runs_namespace_job_created_idx`.
 - **`CountRunOutcomesForJobs`:** per job, `count(*) FILTER (WHERE status = …)` for succeeded, failed and cancelled, over runs with `created_at >= @from` and `job_id = ANY(@job_ids)`.
-- **`ListSchedulesForJobs`:** the schedule rows for `@job_ids`, each with its version number and calendar row. Load holidays per distinct calendar once per request, through `WantedAt`.
+- **`ListSchedulesForJobs`:** the schedule rows for `@job_ids`, each with its version number and calendar row. Load each distinct calendar once per request with `schedules.LoadCalendar`, then call `BuildWanted` per row.
 
 Escape `%`, `_` and `\` in `name_contains`, and use `ILIKE … ESCAPE '\'`. Page tokens follow `internal/api/pagination.go`. The success rate is not in the proto; the UI computes it as succeeded ÷ (succeeded + failed). Cancelled runs are excluded, because a deliberate stop is not a failure.
 
@@ -560,7 +573,7 @@ message ScheduledJob {
 message ListSchedulesRequest {
   // Default now. Run times start at max(from, now): past runs are on the Runs page.
   google.protobuf.Timestamp from = 1;
-  // Required; after from, at most 31 days (744 h) later.
+  // Required; after from, at most 32 days (768 h) later.
   google.protobuf.Timestamp to = 2;
 }
 
@@ -585,7 +598,9 @@ In SQL these are `EXISTS` sub-selects on `approvals` and `event_waits`, scoped b
     - Another namespace's schedules are absent.
   - `TestListSchedulesDense`: `* * * * *` over `[now, now+3d)` gives 200 times, `truncated = true`, and 3 or 4 `run_dates`.
   - `TestListSchedulesHolidays`: a calendar `br` with a holiday 2 days from now and one 40 days from now. A cron schedule on it, over `[now, now+7d)`, returns only the first holiday, with its name. That day has no run time.
-  - `TestListSchedulesValidation`: `to` missing, `to <= from`, and `to - from = 745h` are each InvalidArgument.
+  - `TestListSchedulesValidation`: `to` missing, `to <= from`, and `to - from = 769h` are each InvalidArgument. `to - from = 745h` is accepted: a 31-day local month with a fall-back hour is 745 h.
+
+  Ruling recorded here: the window cap is 32 days rather than the spec's 31, so the UI's local-month window always fits. It costs a slightly larger maximum response.
   - `TestListSchedulesPastFromClamped`: `from = now - 10 days` returns no run times before now.
   - `TestListRunsWaitingFilters`: seed run A with a waiting approval, run B with a waiting event wait, run C with an approved approval, and run D plain.
     - `waiting_for_approval` gives `[A]`.
@@ -613,14 +628,14 @@ The spec says "New indexes go in as needed, each with an `EXPLAIN` checked in a 
   - 5,000 runs in namespace B;
   - task runs for 10% of namespace A's runs.
 
-  It then runs `ANALYZE`. For each query below, it runs `EXPLAIN (FORMAT JSON)` with realistic parameters and asserts that the plan has no `Seq Scan` node on `runs` or `task_runs`:
-  - `ListRecentRunsForJobs` (100 job IDs, 25 per job);
-  - `CountRunOutcomesForJobs` (100 jobs, 30 days);
-  - the `GetRunStats` query (all jobs, 30 days, DAY; and one job, 90 days, DAY);
-  - `ListJobsWithLiveRuns`;
-  - `ListRuns` with `waiting_for_approval`.
-
-  Walk the JSON plan tree recursively.
+  It then runs `ANALYZE`, and runs `EXPLAIN (FORMAT JSON)` for each query below with realistic parameters, walking the JSON plan tree recursively.
+  - **Selective queries:** assert that the plan has no `Seq Scan` node on `runs` or `task_runs`.
+    - `ListRecentRunsForJobs` (10 job IDs, 25 per job);
+    - `CountRunOutcomesForJobs` (10 jobs, 30 days);
+    - the `GetRunStats` query for one job over 90 days with DAY buckets;
+    - `ListJobsWithLiveRuns`, where only 20 runs are live;
+    - `ListRuns` with `waiting_for_approval`.
+  - **Broad aggregates:** for `GetRunStats` over all jobs for 30 days, and `CountRunOutcomesForJobs` over 200 jobs, log the plan with `t.Log` and assert only that the query finishes within 2 s. An aggregate over most of a namespace can rightly use a seq scan.
 - [ ] **Step 2: Run** `go test ./internal/api -run TestInsightsQueryPlans -v`. Note which queries fail.
 - [ ] **Step 3: Add indexes.** For each failure, add the narrowest index in `00101_insights_indexes.sql` that fixes it. A likely one is `task_runs (namespace_id, run_id)`, if the existing `task_runs_namespace_run_idx` isn't picked. Keep a `-- +goose Down` that drops them. If every query passes in Step 2, add no migration, and note that in the commit message.
 - [ ] **Step 4: Run** `go test ./internal/api ./internal/migrate`. Expected: PASS.
@@ -863,7 +878,7 @@ Sorting is client-side, over the loaded rows. Next run sorts unset values last, 
 **Files:**
 - Modify: `ui/e2e/flow.spec.ts`, `docs/api.md`, `docs/running-locally.md` and `docs/deploying.md`.
 
-- [ ] **Step 1: Extend the e2e tests** in `flow.spec.ts`, for all projects unless noted:
+- [ ] **Step 1: Update the existing flow, then extend it.** Sign-in now lands on Home (`/`), not `/jobs`, and the Jobs list's markup changed in Task 10. So first fix every existing step in `flow.spec.ts` that assumed the old landing page or the old Jobs list selectors. Then add these checks, for all projects unless noted:
   - **Home:**
     - The "Health" section shows the API tile with "OK".
     - "Last 24 hours" shows a number.
