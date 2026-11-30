@@ -245,7 +245,20 @@ describe("HomePage", () => {
     const pcts = rows.map((r) => Number((within(r).getByText(/%$/).textContent ?? "").replace("%", "")));
     expect(pcts.reduce((a, b) => a + b, 0)).toBe(100);
     expect(within(rows[1]).getByText("0%")).toBeInTheDocument();
-    expect(within(section).getByRole("link", { name: "2 late runs" })).toHaveAttribute("href", "/runs?late=1");
+    // The count is for the selected range, so the link carries it.
+    expect(within(section).getByRole("link", { name: "2 late runs" })).toHaveAttribute("href", "/runs?late=1&range=24h");
+  });
+
+  it("links the late count to the runs of the selected range, by time when Runs has no such preset", async () => {
+    open(backend({ runStats: { total: { late: 2 } } }));
+    const section = await card("Run states");
+    await within(section).findByRole("link", { name: "2 late runs" });
+    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "7d" } });
+    await waitFor(() => expect(within(section).getByRole("link", { name: "2 late runs" })).toHaveAttribute("href", "/runs?late=1&range=7d"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "12h" } });
+    await waitFor(() =>
+      expect(within(section).getByRole("link", { name: "2 late runs" }).getAttribute("href")).toMatch(/^\/runs\?late=1&after=\d{4}-\d{2}-\d{2}T\d{2}%3A\d{2}$/),
+    );
   });
 
   it("splitPercent adds up to 100 and handles zero", () => {

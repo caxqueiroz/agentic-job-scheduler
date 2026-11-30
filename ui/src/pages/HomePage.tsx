@@ -19,9 +19,10 @@ import { NeedsAttention, Upcoming } from "./home/Lists";
 import { panelOf } from "./home/panel";
 import { HomeCard, HomeLink, InlineError } from "./home/parts";
 import { splitPercent } from "./home/percent";
-import { defaultRange, rangeText, ranges, type RangeKey } from "./home/range";
+import { defaultRange, rangeMs, rangeText, ranges, type RangeKey } from "./home/range";
 import { HourBars } from "./home/Sparkline";
 import { browserZone, chartRows, statsBucket, successRate, useRunStats } from "./home/stats";
+import { ranges as runRanges } from "./runsFilters";
 
 // The chart (and recharts) loads in its own chunk after the page shows.
 const RunsChart = lazy(() => import("./home/RunsChart"));
@@ -193,6 +194,15 @@ function localInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// lateHref is the Runs page of the late runs in a Home range: the same
+// preset where Runs has one, else the window's start as "Created after".
+function lateHref(range: RangeKey): string {
+  const q = new URLSearchParams({ late: "1" });
+  if (runRanges.some((r) => r.key === range)) q.set("range", range);
+  else q.set("after", localInput(new Date(Date.now() - rangeMs(range))));
+  return `/runs?${q.toString()}`;
+}
+
 function Kpis({ failed }: { failed: Query<JobSummary[]> }) {
   const running = useJobList("running");
   const scheduled = useJobList("scheduled");
@@ -354,7 +364,7 @@ function RunStates({ range }: { range: RangeKey }) {
           went past the job's late limit
         </Text>
         <Box ml="auto" fontWeight="semibold" fontVariantNumeric="tabular-nums">
-          <HomeLink to="/runs?late=1" label={`${t?.late ?? 0} late runs`}>
+          <HomeLink to={lateHref(range)} label={`${t?.late ?? 0} late runs`}>
             {t?.late ?? 0}
           </HomeLink>
         </Box>
