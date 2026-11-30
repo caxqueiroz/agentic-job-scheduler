@@ -138,14 +138,15 @@ func TestDescribe(t *testing.T) {
 		want string
 	}{
 		{Spec{Timezone: "America/Sao_Paulo", Calendar: "br", BusinessDay: &BusinessDay{N: 1, Hour: 10}},
-			"1st business day of the month at 10:00, America/Sao_Paulo, calendar br"},
+			"1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)"},
 		{Spec{Timezone: "UTC", Calendar: "br", BusinessDay: &BusinessDay{N: -1, Hour: 18}},
-			"last business day of the month at 18:00, UTC, calendar br"},
+			"last business day of the month at 18:00 (UTC, calendar br)"},
 		{Spec{Timezone: "UTC", Calendar: "br", BusinessDay: &BusinessDay{N: -2, Hour: 18}},
-			"2nd to last business day of the month at 18:00, UTC, calendar br"},
+			"2nd to last business day of the month at 18:00 (UTC, calendar br)"},
 		{Spec{Cron: "0 5 * * *", Timezone: "America/Sao_Paulo", Calendar: "br"},
-			"0 5 * * * on business days, America/Sao_Paulo, calendar br"},
-		{Spec{Cron: "0 5 * * *", Timezone: "UTC"}, "0 5 * * *, UTC"},
+			"Every day at 05:00, business days only (America/Sao_Paulo, calendar br)"},
+		{Spec{Cron: "0 5 * * *", Timezone: "UTC"}, "Every day at 05:00 (UTC)"},
+		{Spec{Cron: "0 9 * * MON-FRI", Timezone: "UTC"}, "Weekdays at 09:00 (UTC)"},
 	}
 	for _, tt := range tests {
 		if got := Describe(tt.spec); got != tt.want {

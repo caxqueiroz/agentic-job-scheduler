@@ -95,25 +95,27 @@ func CoverageWarning(calendarName string, holidaysThrough *calendar.Date, today 
 }
 
 // Describe writes the schedule's rule in words, e.g. "1st business day of
-// the month at 10:00, America/Sao_Paulo, calendar br".
+// the month at 10:00 (America/Sao_Paulo, calendar br)" or "Weekdays at 09:00
+// (UTC)".
 func Describe(s Spec) string {
 	if s.Calendar == "" {
-		return s.Cron + ", " + s.Timezone
+		return CronText(s.Cron) + " (" + s.Timezone + ")"
 	}
-	rule := s.Cron + " on business days"
-	if b := s.BusinessDay; b != nil {
-		var nth string
-		switch {
-		case b.N == -1:
-			nth = "last"
-		case b.N < 0:
-			nth = calendar.Ordinal(-b.N) + " to last"
-		default:
-			nth = calendar.Ordinal(b.N)
-		}
-		rule = nth + " business day of the month at " + b.At()
+	where := " (" + s.Timezone + ", calendar " + s.Calendar + ")"
+	b := s.BusinessDay
+	if b == nil {
+		return CronText(s.Cron) + ", business days only" + where
 	}
-	return rule + ", " + s.Timezone + ", calendar " + s.Calendar
+	var nth string
+	switch {
+	case b.N == -1:
+		nth = "last"
+	case b.N < 0:
+		nth = calendar.Ordinal(-b.N) + " to last"
+	default:
+		nth = calendar.Ordinal(b.N)
+	}
+	return nth + " business day of the month at " + b.At() + where
 }
 
 // FromSpec reads the schedule of a job spec (proto3 JSON). ok is false when

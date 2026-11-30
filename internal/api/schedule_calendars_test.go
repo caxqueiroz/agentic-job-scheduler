@@ -220,7 +220,7 @@ func TestGetScheduleBusinessDay(t *testing.T) {
 	if s.GetCalendar() != "br" || s.GetBusinessDay().GetN() != 1 || s.GetBusinessDay().GetAt() != "10:00" || s.GetCron() != "" {
 		t.Fatalf("schedule = %v", s)
 	}
-	if want := "1st business day of the month at 10:00, America/Sao_Paulo, calendar br"; s.GetDescription() != want {
+	if want := "1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)"; s.GetDescription() != want {
 		t.Fatalf("description = %q, want %q", s.GetDescription(), want)
 	}
 	// The first business day of each month in the next 400 days, at 10:00
@@ -282,7 +282,7 @@ func TestGetScheduleWithoutCalendar(t *testing.T) {
 	a := h.clients(h.token("team-a", auth.ScopeAdmin))
 	mustDeploy(t, a, "nightly", scheduledSpec(t, map[string]any{"cron": "0 5 * * *"}))
 	s := getSchedule(t, a, "nightly")
-	if s.GetDescription() != "0 5 * * *, UTC" || s.GetCoverageWarning() != "" || s.GetCalendar() != "" {
+	if s.GetDescription() != "Every day at 05:00 (UTC)" || s.GetCoverageWarning() != "" || s.GetCalendar() != "" {
 		t.Fatalf("schedule = %v", s)
 	}
 }

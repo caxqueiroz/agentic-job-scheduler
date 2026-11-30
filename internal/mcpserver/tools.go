@@ -92,7 +92,7 @@ type DescribeJobOutput struct {
 
 // ScheduleSummary is a job's current schedule, as the scheduler runs it.
 type ScheduleSummary struct {
-	Description     string   `json:"description" jsonschema:"the rule in words, e.g. 1st business day of the month at 10:00, America/Sao_Paulo, calendar br"`
+	Description     string   `json:"description" jsonschema:"the rule in words, e.g. 1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)"`
 	NextRunTimes    []string `json:"next_run_times" jsonschema:"the next times a run starts (RFC 3339); empty when unknown"`
 	CoverageWarning string   `json:"coverage_warning,omitempty" jsonschema:"set when the calendar's holiday list runs out soon: runs after it skip weekends only"`
 }
