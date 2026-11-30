@@ -101,17 +101,16 @@ const config = defineConfig({
 
 export const system = createSystem(defaultConfig, config);
 
-// linkStyle is how a link looks: the blue accent, underlined in both themes,
-// so a link reads as one in running text and on touch screens (no hover).
-// blue.fg on the page is 9.3:1 (light) and 12.3:1 (dark).
+// linkStyle is how a link looks: the brand link colour (#1D4ED8, dark
+// #60A5FA), plain at rest and underlined on hover and keyboard focus, as in
+// Airflow. Links sit in tables, cards and crumbs, where an underline on every
+// one is noise; the colour and the pointer carry the affordance.
 export const linkStyle: SystemStyleObject = {
-  colorPalette: "blue",
-  color: "colorPalette.fg",
-  textDecoration: "underline",
-  textDecorationColor: "currentColor",
+  color: "link",
+  textDecoration: "none",
   textUnderlineOffset: "3px",
-  _hover: { textDecoration: "underline", textDecorationColor: "currentColor", textDecorationThickness: "2px" },
-  _focusVisible: { textDecorationThickness: "2px" },
+  _hover: { textDecoration: "underline" },
+  _focusVisible: { textDecoration: "underline" },
 };
 
 export type StatusStyle = {

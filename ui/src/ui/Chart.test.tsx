@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { renderApp } from "../test/render";
 import { BarChart, LineChart } from "./Chart";
+import { shortDate } from "./shortDate";
 import { statusColor } from "./chartColor";
 
 const data = [
@@ -42,7 +43,13 @@ describe("Chart", () => {
   });
 
   it("takes the colour of a status from its palette token", () => {
-    expect(statusColor("failed")).toBe("status.red.fg");
-    expect(statusColor("succeeded")).toBe("status.green.fg");
+    expect(statusColor("failed")).toBe("state.failed.solid");
+    expect(statusColor("succeeded")).toBe("state.succeeded.solid");
+  });
+
+  it("shortens ISO dates to Nov 3 style and leaves other labels alone", () => {
+    expect(shortDate("2026-11-03")).toBe("Nov 3");
+    expect(shortDate("2026-12-01")).toBe("Dec 1");
+    expect(shortDate("11-30 21:28")).toBe("11-30 21:28");
   });
 });

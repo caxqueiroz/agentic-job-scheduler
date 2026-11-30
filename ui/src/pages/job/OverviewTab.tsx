@@ -109,7 +109,7 @@ function Charts({ name, days }: { name: string; days: number }) {
               series={[
                 { key: "succeeded", label: "Succeeded", color: statusColor("succeeded") },
                 { key: "failed", label: "Failed", color: statusColor("failed") },
-                { key: "other", label: "Other", color: "gray.solid" },
+                { key: "other", label: "Other", color: "state.cancelled.solid" },
               ]}
             />
           );
@@ -345,12 +345,13 @@ function LastRuns({ name }: { name: string }) {
             xKey="run"
             stacked
             height={180}
+            yUnit="s"
             ariaLabel="Last 10 runs"
             series={[
-              { key: "queued", label: "Queued time (s)", color: "gray.solid" },
-              { key: "succeeded", label: "Run time, succeeded (s)", color: "state.succeeded.solid" },
-              { key: "failed", label: "Run time, failed (s)", color: "state.failed.solid" },
-              { key: "other", label: "Run time, other (s)", color: "state.running.solid" },
+              { key: "queued", label: "Queued time", color: "state.queued.solid" },
+              { key: "succeeded", label: "Run time", color: "state.succeeded.solid" },
+              { key: "failed", label: "Run time, failed", color: "state.failed.solid" },
+              { key: "other", label: "Run time, other", color: "state.running.solid" },
             ]}
           />
         );

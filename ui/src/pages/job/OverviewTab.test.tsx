@@ -114,10 +114,10 @@ describe("OverviewTab", () => {
     const rows = within(table).getAllByRole("row");
     expect(within(rows[0]).getAllByRole("columnheader").map((c) => c.textContent)).toEqual([
       "run",
-      "Queued time (s)",
-      "Run time, succeeded (s)",
-      "Run time, failed (s)",
-      "Run time, other (s)",
+      "Queued time",
+      "Run time",
+      "Run time, failed",
+      "Run time, other",
     ]);
     // r1 (succeeded) first, then r2 (failed).
     expect(within(rows[1]).getAllByRole("cell").map((c) => c.textContent)).toEqual(["1", "4", "0", "0"]);
