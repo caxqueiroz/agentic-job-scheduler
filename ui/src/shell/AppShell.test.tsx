@@ -40,9 +40,19 @@ describe("app shell", () => {
     expect(screen.queryByRole("link", { name: "Runs" })).not.toBeInTheDocument();
 
     await user.click(menu);
+    expect(await screen.findByRole("button", { name: "Close menu" })).toBeInTheDocument();
     await user.click(await screen.findByRole("link", { name: "Runs" }));
     // jsdom runs no exit animation, so the drawer stays mounted, marked closed.
     await waitFor(() => expect(screen.getByRole("dialog", { hidden: true })).toHaveAttribute("data-state", "closed"));
     expect(await screen.findByRole("heading", { name: "Runs" })).toBeInTheDocument();
+  });
+
+  it("closes the drawer with the Close menu button", async () => {
+    window.innerWidth = 400;
+    renderApp(backend(), "/jobs");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Menu" }));
+    await user.click(await screen.findByRole("button", { name: "Close menu" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { hidden: true })).toHaveAttribute("data-state", "closed"));
   });
 });

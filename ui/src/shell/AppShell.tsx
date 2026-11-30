@@ -1,4 +1,4 @@
-import { Box, Drawer, Flex, Portal, useBreakpointValue } from "@chakra-ui/react";
+import { Box, CloseButton, Drawer, Flex, Portal, useBreakpointValue } from "@chakra-ui/react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useSession, type Session } from "../useSession";
@@ -48,7 +48,9 @@ export function AppShell({ session, children }: Props) {
             <Drawer.Backdrop />
             <Drawer.Positioner>
               <Drawer.Content aria-label="Navigation">
-                <Drawer.CloseTrigger />
+                <Drawer.CloseTrigger asChild>
+                  <CloseButton aria-label="Close menu" />
+                </Drawer.CloseTrigger>
                 <Drawer.Body p="0">
                   <Sidebar onNavigate={() => setOpen(false)} />
                 </Drawer.Body>
