@@ -11,6 +11,8 @@ import {
 } from "./gen/ajs/v1/run_pb";
 import { approvalStatus, eventWaitStatus, runStatus, summaryLabel, taskStatus, type Completion } from "./status";
 import { statusPalettes, statusStyle, statusTokens, system } from "./theme";
+import { renderApp } from "./test/render";
+import { rootToken } from "./test/style";
 
 const numeric = (e: Record<string, string | number>) =>
   Object.values(e).filter((v): v is number => typeof v === "number");
@@ -128,5 +130,43 @@ describe("useColorMode", () => {
     expect(localStorage.getItem(colorModeKey)).toBe("dark");
     expect(result.current.mode).toBe("dark");
     expect(result.current.resolved).toBe("dark");
+  });
+});
+
+// WCAG relative luminance and contrast ratio of two #rrggbb colours.
+function luminance(hex: string): number {
+  const n = parseInt(hex.trim().slice(1), 16);
+  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255].map((c) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+describe("error text", () => {
+  // Error text sits on the page (failure explanation), on panels (sign-in,
+  // the palette) and in a Code block (the task page's Error).
+  const backgrounds = ["--chakra-colors-bg", "--chakra-colors-bg-panel", "--chakra-colors-gray-subtle"];
+
+  it.each(["light", "dark"])("meets AA (4.5:1) on every background in %s mode", (mode) => {
+    localStorage.setItem(colorModeKey, mode);
+    renderApp(createElement("p", null, "text"));
+    expect(document.documentElement).toHaveClass(mode);
+    const fg = rootToken("--chakra-colors-fg-error");
+    for (const bg of backgrounds) {
+      const ratio = contrast(fg, rootToken(bg));
+      expect(ratio, `fg.error ${fg} on ${bg} ${rootToken(bg)}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("keeps the rest of fg", () => {
+    renderApp(createElement("p", null, "text"));
+    expect(rootToken("--chakra-colors-fg")).toBe("#09090B");
+    expect(rootToken("--chakra-colors-fg-muted")).toBe("#52525b");
   });
 });

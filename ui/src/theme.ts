@@ -40,6 +40,9 @@ const config = defineConfig({
     semanticTokens: {
       colors: {
         status: statusTokens,
+        // Chakra's red.500/red.400 is 3.8:1 on white; these meet AA (4.5:1)
+        // on the page, panels and Code blocks in both themes (theme.test.ts).
+        fg: { error: { value: { _light: "{colors.red.700}", _dark: "{colors.red.300}" } } },
       },
     },
   },
