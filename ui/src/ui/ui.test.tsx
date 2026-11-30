@@ -6,7 +6,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { iconPaths, unknownIcon } from "../test/icons";
-import { accent, rgb, rootToken } from "../test/style";
+import { rgb } from "../test/style";
 import { colorModeKey } from "../colorMode";
 import { renderApp } from "../test/render";
 import { AppLink } from "./AppLink";
@@ -103,6 +103,17 @@ describe("CountBadge", () => {
 });
 
 describe("PageHeader", () => {
+  it("is an 18 px semibold title, and can hide the heading visually but keep it for readers", () => {
+    const { unmount } = renderApp(<PageHeader title="Runs" />);
+    const h = screen.getByRole("heading", { level: 1, name: "Runs" });
+    expect(getComputedStyle(h).fontSize).toBe("18px");
+    expect(getComputedStyle(h).fontWeight).toBe("600");
+    unmount();
+    renderApp(<PageHeader title="Jobs" hideTitle />);
+    const hidden = screen.getByRole("heading", { level: 1, name: "Jobs" });
+    expect(getComputedStyle(hidden.parentElement!).position).toBe("absolute");
+  });
+
   it("renders the title as h1 with a badge and actions", () => {
     renderApp(<PageHeader title="Runs" badge={<StatusBadge status="running" />} actions={<button type="button">Go</button>} />);
     const h1 = screen.getByRole("heading", { level: 1, name: /Runs/ });
@@ -136,6 +147,20 @@ describe("DataTable", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByRole("columnheader", { name: "Id" })).toBeInTheDocument();
     expect(within(table).getByText("zeta")).toBeInTheDocument();
+  });
+
+  it("styles the header 12 px muted semibold, rows 40 px, and right-aligns number columns", () => {
+    const cols: DataColumn<Row>[] = [
+      { id: "id", header: "Id", cell: (c) => c.row.original.id },
+      { id: "n", header: "Count", cell: () => "7", meta: { align: "end" } },
+    ];
+    renderApp(<DataTable columns={cols} data={[{ id: "a", name: "x" }]} caption="Things" empty="Nothing" getRowId={(r) => r.id} />);
+    const head = screen.getByRole("columnheader", { name: "Count" });
+    expect(getComputedStyle(head).fontSize).toBe("12px");
+    expect(getComputedStyle(head).textAlign).toBe("right");
+    expect(getComputedStyle(screen.getByRole("columnheader", { name: "Id" })).textAlign).toBe("left");
+    expect(getComputedStyle(screen.getByRole("cell", { name: "7" })).textAlign).toBe("right");
+    expect(getComputedStyle(screen.getByRole("cell", { name: "a" })).height).toBe("40px");
   });
 
   it("shows the empty text and no table", () => {
@@ -191,18 +216,15 @@ describe("States", () => {
 });
 
 describe("AppLink", () => {
-  it.each(["light", "dark"])("carries the blue accent token and an underline in %s mode", (mode) => {
+  it.each(["light", "dark"])("is brand blue with no underline at rest in %s mode", (mode) => {
     localStorage.setItem(colorModeKey, mode);
     renderApp(<p>Body text and <AppLink to="/runs">a link</AppLink>.</p>);
     const link = screen.getByRole("link", { name: "a link" });
     expect(document.documentElement).toHaveClass(mode);
     const style = getComputedStyle(link);
-    expect(style.getPropertyValue("--chakra-colors-color-palette-fg")).toBe(
-      rootToken("--chakra-colors-blue-fg"),
-    );
-    expect(style.color).toBe(accent());
+    expect(style.color).toBe(rgb(mode === "light" ? "#1D4ED8" : "#60A5FA"));
     expect(style.color).not.toBe(getComputedStyle(link.parentElement!).color);
-    expect(style.textDecorationLine).toBe("underline");
+    expect(style.textDecorationLine).toBe("none");
   });
 });
 

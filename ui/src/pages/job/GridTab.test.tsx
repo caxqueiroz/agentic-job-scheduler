@@ -76,6 +76,17 @@ describe("GridTab", () => {
     expect(screen.getByText("1m 00s")).toBeInTheDocument();
   });
 
+  it("gives the axis a column of its own, apart from the names, with labels that do not overflow it", async () => {
+    at(backend({ taskGrid: data }));
+    const names = (await screen.findAllByRole("rowheader"))[0];
+    const label = screen.getByText("30s");
+    const cell = label.closest("th")!;
+    expect(cell).not.toBe(names.closest("th"));
+    expect(cell.previousElementSibling).toBe(names.closest("tr")!.parentElement!.previousElementSibling!.querySelector("th"));
+    expect(getComputedStyle(label).right).not.toBe("");
+    expect(getComputedStyle(cell).width).toBe("40px");
+  });
+
   it("labels a failed fan-out cell with its status and instances", async () => {
     at(backend({ taskGrid: data }));
     const cell = await screen.findByRole("link", { name: /^summarise · failed/ });

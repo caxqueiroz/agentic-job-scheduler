@@ -19,6 +19,8 @@ import { defaultRuns, gridPollMs, runCounts } from "./gridPoll";
 // is 6 px wide, centred in it.
 const colW = 18;
 const nameW = 168;
+// The duration axis has a column of its own, between the names and the bars.
+const axisW = 40;
 const chartH = 60;
 const minBar = 15;
 
@@ -67,17 +69,26 @@ function RunBar({ run, longest }: { run: RunBrief; longest: number }) {
 
 const axisLabel = (ms: number) => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : formatDuration(ms));
 
-// Axis is the tiny duration scale at the left of the bars: 0, half, the longest.
+// Axis is the tiny duration scale left of the bars: the longest, half, 0. It
+// fills its own column; the labels are right-aligned and the top and bottom
+// ones sit inside the box (top-aligned, bottom-aligned), so none is clipped.
 function Axis({ longest }: { longest: number }) {
   const ticks = [
-    { at: "100%", text: axisLabel(longest) },
-    { at: "50%", text: axisLabel(longest / 2) },
-    { at: "0%", text: "0s" },
+    { top: "0%", shift: "0%", text: axisLabel(longest) },
+    { top: "50%", shift: "-50%", text: axisLabel(longest / 2) },
+    { top: "100%", shift: "-100%", text: "0s" },
   ];
   return (
-    <Box aria-hidden="true" position="relative" h={`${chartH}px`} fontSize="10px" color="fg.muted" textAlign="end" pe="2">
+    <Box aria-hidden="true" position="relative" h={`${chartH}px`} fontSize="11px" lineHeight="12px" color="fg.muted">
       {ticks.map((t) => (
-        <Text key={t.at} as="span" position="absolute" right="2" style={{ bottom: t.at, transform: "translateY(50%)" }}>
+        <Text
+          key={t.top}
+          as="span"
+          position="absolute"
+          right="1"
+          whiteSpace="nowrap"
+          style={{ top: t.top, transform: `translateY(${t.shift})` }}
+        >
           {t.text}
         </Text>
       ))}
@@ -110,11 +121,21 @@ export function GridTab() {
         size="sm"
         aria-label="Task grid"
         css={{ tableLayout: "fixed", borderCollapse: "separate", borderSpacing: 0 }}
-        style={{ width: nameW + grid.runs.length * colW }}
+        style={{ width: nameW + axisW + grid.runs.length * colW }}
       >
         <Table.Header>
           <Table.Row>
-            <Table.ColumnHeader position="sticky" left="0" bg="card.bg" zIndex="1" p="0" w={`${nameW}px`} border="0">
+            <Table.ColumnHeader position="sticky" left="0" bg="bg" zIndex="1" p="0" w={`${nameW}px`} border="0" />
+            <Table.ColumnHeader
+              position="sticky"
+              left={`${nameW}px`}
+              bg="bg"
+              zIndex="1"
+              p="0"
+              w={`${axisW}px`}
+              border="0"
+              fontWeight="normal"
+            >
               <Axis longest={longest} />
             </Table.ColumnHeader>
             {order.map((i) => {
@@ -135,7 +156,7 @@ export function GridTab() {
                 scope="row"
                 position="sticky"
                 left="0"
-                bg="card.bg"
+                bg="bg"
                 zIndex="1"
                 p="0"
                 pe="2"
@@ -153,6 +174,7 @@ export function GridTab() {
               >
                 {row.taskId}
               </Table.Cell>
+              <Table.Cell position="sticky" left={`${nameW}px`} bg="bg" zIndex="1" p="0" w={`${axisW}px`} border="0" />
               {order.map((i) => {
                 const r = grid.runs[i];
                 const cell = row.cells[i];

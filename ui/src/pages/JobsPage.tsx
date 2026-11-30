@@ -206,7 +206,7 @@ export function JobsPage() {
   return (
     <>
       <ListTabs current="Jobs" />
-      <PageHeader title="Jobs" />
+      <PageHeader title="Jobs" hideTitle />
       <Box position="relative" mb="3">
         <Box position="absolute" insetStart="3" top="0" bottom="0" display="flex" alignItems="center" color="fg.muted" pointerEvents="none">
           <LuSearch aria-hidden="true" />

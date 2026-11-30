@@ -13,6 +13,8 @@ import {
   YAxis,
 } from "recharts";
 
+import { shortDate } from "./shortDate";
+
 // Charts live in the tabs' own chunks: import this module only from a lazy
 // page, so recharts stays out of the first load.
 
@@ -23,7 +25,7 @@ export type ChartSeries = {
   key: string;
   // The name shown in the legend, the tooltip and the table.
   label: string;
-  // A colour token ("status.red.fg", "blue.solid") or a CSS colour.
+  // A colour token ("state.failed.solid", "blue.solid") or a CSS colour.
   color: string;
 };
 
@@ -36,7 +38,22 @@ type CommonProps = {
   height?: number;
   // What the chart shows, for screen readers.
   ariaLabel: string;
+  // Appended to the y axis ticks ("s"), so the legend carries no units.
+  yUnit?: string;
 };
+
+const tick = { fontSize: 12 };
+// A tick needs about 56 px, so labels never touch; the ends always show.
+const xAxisProps = {
+  axisLine: false,
+  tickLine: false,
+  tick,
+  tickMargin: 6,
+  minTickGap: 28,
+  interval: "preserveStartEnd",
+  tickFormatter: (v: string) => shortDate(String(v)),
+} as const;
+const yAxisProps = { axisLine: false, tickLine: false, tick, width: 36, tickCount: 4 } as const;
 
 type Format = (value: number) => string;
 
@@ -82,17 +99,17 @@ function useSeriesChart(data: ChartRow[], series: ChartSeries[], stacked: boolea
 
 // BarChart draws one bar per series for each row, stacked or side by side.
 export function BarChart({ stacked = false, height = 240, ...props }: CommonProps & { stacked?: boolean }) {
-  const { data, series, xKey, ariaLabel } = props;
+  const { data, series, xKey, ariaLabel, yUnit } = props;
   const chart = useSeriesChart(data, series, stacked);
   return (
     <Box>
       <Box role="img" aria-label={ariaLabel}>
         <Chart.Root chart={chart} h={`${height}px`} aspectRatio="auto">
           <ResponsiveContainer width="100%" height="100%">
-          <RechartsBarChart data={chart.data} margin={{ left: 0, right: 8 }}>
+          <RechartsBarChart data={chart.data} margin={{ left: 0, right: 12, top: 4 }}>
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
-            <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
-            <YAxis axisLine={false} tickLine={false} allowDecimals={false} />
+            <XAxis dataKey={chart.key(xKey)} {...xAxisProps} />
+            <YAxis {...yAxisProps} allowDecimals={false} tickFormatter={(v: number) => `${v}${yUnit ?? ""}`} />
             <Tooltip cursor={false} animationDuration={100} content={<Chart.Tooltip />} />
             {series.length > 1 && <Legend content={<Chart.Legend />} />}
             {chart.series.map((s) => (
@@ -127,10 +144,10 @@ export function LineChart({
       <Box role="img" aria-label={ariaLabel}>
         <Chart.Root chart={chart} h={`${height}px`} aspectRatio="auto">
           <ResponsiveContainer width="100%" height="100%">
-          <RechartsLineChart data={chart.data} margin={{ left: 0, right: 8 }}>
+          <RechartsLineChart data={chart.data} margin={{ left: 0, right: 12, top: 4 }}>
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
-            <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
-            <YAxis axisLine={false} tickLine={false} tickFormatter={(v: number) => valueFormat(v)} />
+            <XAxis dataKey={chart.key(xKey)} {...xAxisProps} />
+            <YAxis {...yAxisProps} width={52} tickFormatter={(v: number) => valueFormat(v)} />
             <Tooltip
               cursor={false}
               animationDuration={100}

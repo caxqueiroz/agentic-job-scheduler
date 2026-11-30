@@ -20,7 +20,13 @@ const features = tableFeatures({
 
 // DataColumn is a TanStack column definition of DataTable. A column sorts
 // only when it sets enableSorting: true (and has an accessor).
-export type DataColumn<T extends RowData> = ColumnDef<typeof features, T>;
+export type DataColumn<T extends RowData> = ColumnDef<typeof features, T> & {
+  // A number column sets meta: { align: "end" } to right-align header and cells.
+  meta?: { align?: "end" };
+};
+
+const alignOf = (c: { columnDef: { meta?: unknown } }): "right" | "left" =>
+  (c.columnDef.meta as { align?: string } | undefined)?.align === "end" ? "right" : "left";
 
 type Props<T extends RowData> = {
   columns: DataColumn<T>[];
@@ -59,7 +65,7 @@ export function DataTable<T extends RowData>({ columns, data, caption, empty, ge
     return <EmptyState>{empty}</EmptyState>;
   }
   return (
-    <Table.ScrollArea data-scroll="" borderWidth="1px" rounded="md">
+    <Table.ScrollArea data-scroll="" borderWidth="1px" borderColor="card.border" rounded="md" bg="card.bg">
       <Table.Root aria-label={caption} size="sm" stickyHeader>
         <Table.Header>
           {table.getHeaderGroups().map((hg) => (
@@ -70,6 +76,13 @@ export function DataTable<T extends RowData>({ columns, data, caption, empty, ge
                 return (
                   <Table.ColumnHeader
                     key={h.id}
+                    fontSize="12px"
+                    fontWeight="600"
+                    color="fg.muted"
+                    bg="bg.subtle"
+                    h="36px"
+                    py="0"
+                    textAlign={alignOf(h.column)}
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                   >
                     {h.column.getCanSort() ? (
@@ -102,9 +115,9 @@ export function DataTable<T extends RowData>({ columns, data, caption, empty, ge
         </Table.Header>
         <Table.Body>
           {table.getRowModel().rows.map((row) => (
-            <Table.Row key={row.id}>
+            <Table.Row key={row.id} bg="transparent" _hover={{ bg: "bg.muted" }}>
               {row.getAllCells().map((cell) => (
-                <Table.Cell key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</Table.Cell>
+                <Table.Cell key={cell.id} h="40px" py="0" fontSize="13px" textAlign={alignOf(cell.column)}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</Table.Cell>
               ))}
             </Table.Row>
           ))}
