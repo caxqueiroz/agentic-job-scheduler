@@ -1,14 +1,13 @@
 import { Box, chakra, NativeSelect, Text } from "@chakra-ui/react";
 import { timestampMs } from "@bufbuild/protobuf/wkt";
 import { useMemo } from "react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 
 import type { TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { GraphView } from "../../GraphView";
 import { graphOf, parseSpec } from "../../spec";
 import { aggregateStatus, baseTaskId, latestAttempts, runStatus } from "../../status";
 import { relativeTime } from "../../time";
-import { Section } from "../../ui/Section";
 import { ErrorState, Loading } from "../../ui/States";
 import { useQuery } from "../../useQuery";
 import { useSearchState } from "../../useSearchState";
@@ -21,6 +20,7 @@ import { useJobVersion } from "./useJobVersion";
 // ran on; with no run, the selected version is drawn.
 export function GraphTab() {
   const name = useParams().name ?? "";
+  const navigate = useNavigate();
   const { jobs, runs } = useClients();
   const sel = useJobVersion(name);
   const [{ run: wanted }, setSearch] = useSearchState({ run: "" });
@@ -78,7 +78,7 @@ export function GraphTab() {
 
   const now = new Date();
   return (
-    <Section title="Graph">
+    <Box>
       {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {choices.length > 0 && (
         <Box mb="3">
@@ -115,8 +115,9 @@ export function GraphTab() {
           graph={graph}
           statuses={selected ? statuses : undefined}
           linkFor={selected ? (id) => `/runs/${selected}/tasks/${encodeURIComponent(id)}` : undefined}
+          onSelect={selected ? (id) => navigate(`/runs/${selected}/tasks/${encodeURIComponent(id)}`) : undefined}
         />
       )}
-    </Section>
+    </Box>
   );
 }

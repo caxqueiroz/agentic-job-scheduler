@@ -17,8 +17,7 @@ const CalendarsPage = lazyPage(() => import("./pages/CalendarsPage").then((m) =>
 const HomePage = lazyPage(() => import("./pages/HomePage").then((m) => m.HomePage));
 const JobPage = lazyPage(() => import("./pages/job/JobPage").then((m) => m.JobPage));
 const JobOverviewTab = lazyPage(() => import("./pages/job/OverviewTab").then((m) => m.OverviewTab));
-const JobGridTab = lazyPage(() => import("./pages/job/GridTab").then((m) => m.GridTab));
-const JobGraphTab = lazyPage(() => import("./pages/job/GraphTab").then((m) => m.GraphTab));
+const JobDetailsTab = lazyPage(() => import("./pages/job/DetailsTab").then((m) => m.DetailsTab));
 const JobRunsTab = lazyPage(() => import("./pages/job/RunsTab").then((m) => m.RunsTab));
 const JobScheduleTab = lazyPage(() => import("./pages/job/ScheduleTab").then((m) => m.ScheduleTab));
 const JobCodeTab = lazyPage(() => import("./pages/job/CodeTab").then((m) => m.CodeTab));
@@ -61,15 +60,16 @@ function Shell() {
             <Route path="/" element={<HomePage />} />
             <Route path="/jobs" element={<JobsPage />} />
             <Route path="/jobs/:name" element={<JobRedirect />} />
+            <Route path="/jobs/:name/grid" element={<JobRedirect pane="grid" />} />
+            <Route path="/jobs/:name/graph" element={<JobRedirect pane="graph" />} />
             <Route element={<JobPage />}>
               <Route path="/jobs/:name/overview" element={<JobOverviewTab />} />
-              <Route path="/jobs/:name/grid" element={<JobGridTab />} />
-              <Route path="/jobs/:name/graph" element={<JobGraphTab />} />
               <Route path="/jobs/:name/runs" element={<JobRunsTab />} />
               <Route path="/jobs/:name/schedule" element={<JobScheduleTab />} />
               <Route path="/jobs/:name/code" element={<JobCodeTab />} />
               <Route path="/jobs/:name/versions" element={<JobVersionsTab />} />
               <Route path="/jobs/:name/events" element={<JobEventsTab />} />
+              <Route path="/jobs/:name/details" element={<JobDetailsTab />} />
             </Route>
             <Route path="/jobs/:name/*" element={<Text>Page not found.</Text>} />
             <Route path="/runs" element={<RunsPage />} />
@@ -94,11 +94,15 @@ function Shell() {
 }
 
 // JobRedirect sends /jobs/:name (and the old /jobs/:name?version=N) to the
-// overview, keeping the query string.
-function JobRedirect() {
+// overview, keeping the query string. The old /jobs/:name/grid and /graph
+// become the overview with that left pane (?pane=).
+function JobRedirect({ pane }: { pane?: "grid" | "graph" }) {
   const name = useParams().name ?? "";
   const { search } = useLocation();
-  return <Navigate to={{ pathname: `/jobs/${encodeURIComponent(name)}/overview`, search }} replace />;
+  const params = new URLSearchParams(search);
+  if (pane) params.set("pane", pane);
+  const query = params.toString();
+  return <Navigate to={{ pathname: `/jobs/${encodeURIComponent(name)}/overview`, search: query ? `?${query}` : "" }} replace />;
 }
 
 // RunRedirect sends /runs/:id (the link in Slack messages) to the grid,
