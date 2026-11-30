@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunStatus, RunTrigger, TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { approval, backend, eventWait, failedRunBackend, renderApp, run, t0, taskRun } from "../../test/backend";
+import { rgb, rootToken } from "../../test/style";
 import { pollRun, runRefreshMs } from "./useRun";
 
 afterEach(() => {
@@ -483,5 +484,32 @@ describe("task states that are not an attempt's own", () => {
     renderApp(b, `${base}/tasks/fetch`);
     const pane = await screen.findByRole("region", { name: "Task details" });
     await waitFor(() => expect(within(pane).getByText("retrying", { selector: "h1 .badge" })).toBeInTheDocument());
+  });
+});
+
+describe("hand-rolled tables", () => {
+  const headLikeDataTable = (h: HTMLElement) => {
+    expect(getComputedStyle(h).fontSize).toBe("12px");
+    expect(getComputedStyle(h).fontWeight).toBe("600");
+    expect(getComputedStyle(h).backgroundColor).toBe(rgb(rootToken("--chakra-colors-bg-subtle")));
+  };
+
+  it("heads the Task runs table like DataTable and right-aligns Duration and Attempt", async () => {
+    renderApp(backend(), base);
+    const table = await within(await runPane()).findByRole("table", { name: "Task runs" });
+    for (const name of ["Task ID", "Duration", "Attempt"]) headLikeDataTable(within(table).getByRole("columnheader", { name }));
+    for (const name of ["Duration", "Attempt"]) {
+      expect(getComputedStyle(within(table).getByRole("columnheader", { name })).textAlign).toBe("right");
+    }
+    const fetch = within(table).getByRole("link", { name: "fetch" }).closest("tr")!;
+    const cells = within(fetch).getAllByRole("cell");
+    expect(getComputedStyle(cells[4]).textAlign).toBe("right");
+    expect(getComputedStyle(cells[5]).textAlign).toBe("right");
+  });
+
+  it("heads the run's task grid like DataTable", async () => {
+    renderApp(backend(), `${base}?pane=grid`);
+    const grid = await screen.findByRole("table", { name: "Task grid" });
+    for (const name of ["Task", "State", "Attempts"]) headLikeDataTable(within(grid).getByRole("columnheader", { name }));
   });
 });

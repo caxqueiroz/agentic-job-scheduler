@@ -9,6 +9,7 @@ import { durationBetween, none } from "../../format";
 import { RunStatus } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { redactText } from "../../redact";
+import { tableHead } from "../../theme";
 import { latestAttempts } from "../../status";
 import { AppLink } from "../../ui/AppLink";
 import { EmptyState, ErrorState } from "../../ui/States";
@@ -82,6 +83,9 @@ export function RunOverview() {
   );
 }
 
+// Numbers are right-aligned, as in DataTable.
+const numeric = new Set(["Duration", "Attempt"]);
+
 // TaskRunsTable lists each task row's latest attempt, in start order. A row
 // click opens the task.
 function TaskRunsTable({ ctx }: { ctx: RunContext }) {
@@ -100,7 +104,7 @@ function TaskRunsTable({ ctx }: { ctx: RunContext }) {
         <Table.Header>
           <Table.Row>
             {["Task ID", "State", "Start", "End", "Duration", "Attempt", "Model"].map((h) => (
-              <Table.ColumnHeader key={h} fontSize="12px" color="fg.muted">
+              <Table.ColumnHeader key={h} {...tableHead} textAlign={numeric.has(h) ? "right" : undefined}>
                 {h}
               </Table.ColumnHeader>
             ))}
@@ -135,8 +139,8 @@ function TaskRunsTable({ ctx }: { ctx: RunContext }) {
                 <Table.Cell whiteSpace="nowrap">
                   <When at={tr.finishedAt} />
                 </Table.Cell>
-                <Table.Cell>{durationBetween(tr.startedAt, tr.finishedAt, nowMs)}</Table.Cell>
-                <Table.Cell>{tr.attempt}</Table.Cell>
+                <Table.Cell textAlign="right">{durationBetween(tr.startedAt, tr.finishedAt, nowMs)}</Table.Cell>
+                <Table.Cell textAlign="right">{tr.attempt}</Table.Cell>
                 <Table.Cell>{[tr.provider, tr.model].filter(Boolean).join(" ") || none}</Table.Cell>
               </Table.Row>
             );

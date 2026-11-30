@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-table";
 import { LuArrowDown, LuArrowUp, LuArrowUpDown } from "react-icons/lu";
 
+import { tableHead } from "../theme";
 import { EmptyState } from "./States";
 
 const features = tableFeatures({
@@ -76,12 +77,7 @@ export function DataTable<T extends RowData>({ columns, data, caption, empty, ge
                 return (
                   <Table.ColumnHeader
                     key={h.id}
-                    fontSize="12px"
-                    fontWeight="600"
-                    color="fg.muted"
-                    bg="bg.subtle"
-                    h="36px"
-                    py="0"
+                    {...tableHead}
                     textAlign={alignOf(h.column)}
                     aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                   >

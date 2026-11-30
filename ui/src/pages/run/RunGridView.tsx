@@ -5,7 +5,7 @@ import { Link as RouterLink, useParams } from "react-router";
 import type { TaskRun } from "../../gen/ajs/v1/run_pb";
 import { layout, type JobGraph } from "../../spec";
 import { baseTaskId, instanceIndex, taskStatus, waitKind } from "../../status";
-import { statusStyle } from "../../theme";
+import { statusStyle, tableHead } from "../../theme";
 import { stampOf } from "../../time";
 import { AppLink } from "../../ui/AppLink";
 import { StatusBadge } from "../../ui/StatusBadge";
@@ -72,9 +72,9 @@ export function RunGridView({ ctx }: { ctx: RunContext }) {
     <Table.Root size="sm" aria-label="Task grid" fontSize="13px">
       <Table.Header>
         <Table.Row>
-          <Table.ColumnHeader>Task</Table.ColumnHeader>
-          <Table.ColumnHeader>State</Table.ColumnHeader>
-          <Table.ColumnHeader>Attempts</Table.ColumnHeader>
+          <Table.ColumnHeader {...tableHead}>Task</Table.ColumnHeader>
+          <Table.ColumnHeader {...tableHead}>State</Table.ColumnHeader>
+          <Table.ColumnHeader {...tableHead}>Attempts</Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
       <Table.Body>

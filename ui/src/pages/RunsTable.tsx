@@ -6,7 +6,7 @@ import { Link as RouterLink, useNavigate } from "react-router";
 import { formatDuration, none } from "../format";
 import type { Run } from "../gen/ajs/v1/run_pb";
 import { runStatus, runTrigger } from "../status";
-import { statusStyle } from "../theme";
+import { linkStyle, statusStyle, tableHead } from "../theme";
 import { EmptyState } from "../ui/States";
 
 import { StatusBadge } from "../ui/StatusBadge";
@@ -30,13 +30,6 @@ function durationMs(r: Run, nowMs: number): number | null {
   return Math.max((r.finishedAt ? timestampMs(r.finishedAt) : nowMs) - timestampMs(r.startedAt), 0);
 }
 
-const linkProps = {
-  color: "link",
-  textDecoration: "none",
-  _hover: { textDecoration: "underline" },
-} as const;
-
-const headProps = { fontSize: "12px", fontWeight: "semibold", color: "fg.muted", whiteSpace: "nowrap" } as const;
 
 const rowHeight = "52px";
 
@@ -56,7 +49,7 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
         <Table.Header>
           <Table.Row bg="transparent">
             {columns.map((c) => (
-              <Table.ColumnHeader key={c} {...headProps} bg="card.bg">
+              <Table.ColumnHeader key={c} {...tableHead} whiteSpace="nowrap" textAlign={c === "Duration" ? "right" : undefined}>
                 {c}
               </Table.ColumnHeader>
             ))}
@@ -87,14 +80,14 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
                   <StatusBadge status={status} />
                 </Table.Cell>
                 <Table.Cell>
-                  <Link asChild fontFamily="mono" {...linkProps}>
+                  <Link asChild fontFamily="mono" css={linkStyle}>
                     <RouterLink to={href}>{r.id.slice(0, 8)}</RouterLink>
                   </Link>
                 </Table.Cell>
                 {showJob && (
                   <Table.Cell maxW="64">
                     <Flex gap="1" align="baseline" minW="0">
-                      <Link asChild truncate title={r.jobName} {...linkProps}>
+                      <Link asChild truncate title={r.jobName} css={linkStyle}>
                         <RouterLink to={`/jobs/${encodeURIComponent(r.jobName)}`}>{r.jobName}</RouterLink>
                       </Link>
                       <Text as="span" color="fg.muted" flexShrink={0}>
@@ -117,7 +110,7 @@ export function RunsTable({ runs, nowMs, showJob = true }: Props) {
                     none
                   ) : (
                     <Flex align="center" gap="2" minW="28">
-                      <Text as="span" minW="14" fontVariantNumeric="tabular-nums">
+                      <Text as="span" minW="14" textAlign="right" fontVariantNumeric="tabular-nums">
                         {formatDuration(dur)}
                       </Text>
                       <Box flex="1" h="1.5" rounded="full" bg={{ base: "blackAlpha.100", _dark: "whiteAlpha.100" }} aria-hidden>

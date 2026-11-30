@@ -120,6 +120,10 @@ export const linkStyle: SystemStyleObject = {
   _focusVisible: { textDecoration: "underline" },
 };
 
+// tableHead is a table's header cell, as DataTable draws it: 12 px semibold
+// muted text on bg.subtle. Hand-rolled tables spread it on their headers.
+export const tableHead = { fontSize: "12px", fontWeight: "600", color: "fg.muted", bg: "bg.subtle", h: "36px", py: "0" } as const;
+
 export type StatusStyle = {
   palette: StatusPalette;
   icon: IconType;

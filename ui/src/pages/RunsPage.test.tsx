@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { backend, renderApp, run, t0 } from "../test/backend";
+import { rgb, rootToken, underlinesOnFocus } from "../test/style";
 
 const id = (n: number) => `${String(n).repeat(8)}-0000-0000-0000-00000000000${n}`;
 
@@ -164,5 +165,26 @@ describe("RunsBrowser on the job's Runs tab", () => {
     renderApp(b, "/jobs/digest/runs?job=other");
     expect(await screen.findByRole("link", { name: "11111111" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "cccccccc" })).not.toBeInTheDocument();
+  });
+});
+
+describe("runs table style", () => {
+  it("underlines its links on keyboard focus, like every app link", async () => {
+    renderApp(backend(), "/runs");
+    const table = await screen.findByRole("table", { name: "Runs" });
+    const runLink = await within(table).findByRole("link", { name: "11111111" });
+    expect(underlinesOnFocus(runLink)).toBe(true);
+    expect(underlinesOnFocus(within(table).getByRole("link", { name: "digest" }))).toBe(true);
+  });
+
+  it("heads its columns like DataTable and right-aligns Duration", async () => {
+    renderApp(backend({ runs: [run({ startedAt: timestampFromMs(t0), finishedAt: timestampFromMs(t0 + 5_000) })] }), "/runs");
+    const table = await screen.findByRole("table", { name: "Runs" });
+    const head = within(table).getByRole("columnheader", { name: "Duration" });
+    expect(getComputedStyle(head).fontSize).toBe("12px");
+    expect(getComputedStyle(head).fontWeight).toBe("600");
+    expect(getComputedStyle(head).backgroundColor).toBe(rgb(rootToken("--chakra-colors-bg-subtle")));
+    expect(getComputedStyle(head).textAlign).toBe("right");
+    expect(getComputedStyle(within(table).getByText("5.0s")).textAlign).toBe("right");
   });
 });
