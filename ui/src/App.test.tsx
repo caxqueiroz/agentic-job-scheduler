@@ -20,6 +20,7 @@ import {
   version,
   type Backend,
 } from "./test/backend";
+import { accent } from "./test/style";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -93,6 +94,17 @@ describe("job page", () => {
     expect(within(tasks).getByText("summarize")).toBeInTheDocument();
     expect(within(tasks).getByText(/llm, after fetch/)).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "11111111" })).toHaveAttribute("href", `/runs/${runID}`);
+  });
+
+  it("styles the other versions as links and the selected one as the current version", async () => {
+    renderApp(backend(), "/jobs/digest");
+    const other = await screen.findByRole("button", { name: "v1" });
+    const selected = screen.getByRole("button", { name: "v2" });
+    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
+    expect(getComputedStyle(other).color).toBe(accent());
+    expect(getComputedStyle(other).textDecorationLine).toBe("underline");
+    expect(getComputedStyle(selected).color).not.toBe(accent());
+    expect(getComputedStyle(selected).fontWeight).toBe("700");
   });
 
   it("says when a version's spec cannot be read", async () => {

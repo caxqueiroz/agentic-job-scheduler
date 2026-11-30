@@ -4,7 +4,10 @@ import { LuTriangleAlert } from "react-icons/lu";
 import { describe, expect, it, vi } from "vitest";
 
 import { iconPaths, unknownIcon } from "../test/icons";
+import { accent, rootToken } from "../test/style";
+import { colorModeKey } from "../colorMode";
 import { renderApp } from "../test/render";
+import { AppLink } from "./AppLink";
 import { DataTable, type DataColumn } from "./DataTable";
 import { PageHeader } from "./PageHeader";
 import { ErrorState, EmptyState, Loading } from "./States";
@@ -135,5 +138,21 @@ describe("States", () => {
     );
     expect(screen.getByText("Loading…")).toBeInTheDocument();
     expect(screen.getByText("No jobs yet.")).toBeInTheDocument();
+  });
+});
+
+describe("AppLink", () => {
+  it.each(["light", "dark"])("carries the blue accent token and an underline in %s mode", (mode) => {
+    localStorage.setItem(colorModeKey, mode);
+    renderApp(<p>Body text and <AppLink to="/runs">a link</AppLink>.</p>);
+    const link = screen.getByRole("link", { name: "a link" });
+    expect(document.documentElement).toHaveClass(mode);
+    const style = getComputedStyle(link);
+    expect(style.getPropertyValue("--chakra-colors-color-palette-fg")).toBe(
+      rootToken("--chakra-colors-blue-fg"),
+    );
+    expect(style.color).toBe(accent());
+    expect(style.color).not.toBe(getComputedStyle(link.parentElement!).color);
+    expect(style.textDecorationLine).toBe("underline");
   });
 });

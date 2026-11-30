@@ -10,6 +10,7 @@ import type { JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { GraphView } from "../GraphView";
 import { useClients } from "../useSession";
 import { graphOf, parseSpec, scheduleOf } from "../spec";
+import { linkStyle } from "../theme";
 import { useQuery } from "../useQuery";
 import { AppLink } from "../ui/AppLink";
 import { Crumbs } from "../ui/Crumbs";
@@ -181,8 +182,9 @@ function VersionList({
               variant="plain"
               size="sm"
               px="0"
-              fontWeight={ver.version === selected ? "bold" : "normal"}
-              textDecoration={ver.version === selected ? "underline" : undefined}
+              // The selected version is the current one, in bold body text;
+              // the others look like links.
+              css={ver.version === selected ? { color: "fg", fontWeight: "bold" } : { ...linkStyle, fontWeight: "normal" }}
               aria-current={ver.version === selected ? "true" : undefined}
               onClick={() => onSelect(ver.version)}
             >

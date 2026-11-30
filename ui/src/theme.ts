@@ -1,4 +1,4 @@
-import { createSystem, defaultConfig, defineConfig } from "@chakra-ui/react";
+import { createSystem, defaultConfig, defineConfig, type SystemStyleObject } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
 import {
   LuBan,
@@ -46,6 +46,19 @@ const config = defineConfig({
 });
 
 export const system = createSystem(defaultConfig, config);
+
+// linkStyle is how a link looks: the blue accent, underlined in both themes,
+// so a link reads as one in running text and on touch screens (no hover).
+// blue.fg on the page is 9.3:1 (light) and 12.3:1 (dark).
+export const linkStyle: SystemStyleObject = {
+  colorPalette: "blue",
+  color: "colorPalette.fg",
+  textDecoration: "underline",
+  textDecorationColor: "currentColor",
+  textUnderlineOffset: "3px",
+  _hover: { textDecoration: "underline", textDecorationColor: "currentColor", textDecorationThickness: "2px" },
+  _focusVisible: { textDecorationThickness: "2px" },
+};
 
 export type StatusStyle = { palette: StatusPalette; icon: IconType; label: string };
 
