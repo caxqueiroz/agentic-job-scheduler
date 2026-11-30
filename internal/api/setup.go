@@ -146,7 +146,8 @@ func temporalClientOptions(cfg Config, logger *slog.Logger, tp trace.TracerProvi
 
 // Setup builds the API from the environment for app.Service: telemetry,
 // migrations (opt-in), the database pool, the Temporal client, the
-// services, the run reconciler and the metrics listener.
+// services, the run and schedule reconcilers, the Slack alert sender (only
+// with AJS_SECRET_KEY) and the metrics listener.
 func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func(), error) {
 	cfg, err := ConfigFromEnv()
 	if err != nil {
@@ -177,12 +178,19 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		pool.Close()
 		return nil, fmt.Errorf("create temporal client: %w", err)
 	}
+	notifyMetrics, err := notify.NewMetrics(otel.Meter(notify.MeterName))
+	if err != nil {
+		tc.Close()
+		pool.Close()
+		return nil, err
+	}
+	slack := notify.Slack{Override: cfg.SlackURLOverride}
 	launcher := runs.NewTemporalLauncher(tc, cfg.TaskQueue)
 	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
 	if err := Register(mux, Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
-		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: notify.Slack{Override: cfg.SlackURLOverride},
+		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: slack, NotifyMetrics: notifyMetrics,
 		Summaries: SummaryConfig{
 			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,
 			Summarizer: launcher,
@@ -210,12 +218,26 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		defer close(scheduleReconcilerDone)
 		syncer.RunReconciler(ctx, cfg.ReconcileInterval)
 	}()
+	senderDone := make(chan struct{})
+	if cfg.SecretKey == nil {
+		close(senderDone)
+		logger.Info("slack alerts off: AJS_SECRET_KEY is not set")
+	} else {
+		sender := notify.NewSender(pool, cfg.SecretKey, slack, logger, notify.SenderConfig{
+			UIURL: cfg.UIURL, Metrics: notifyMetrics,
+		})
+		go func() {
+			defer close(senderDone)
+			sender.Run(ctx)
+		}()
+	}
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 		"metrics_addr", metricsAddr, "traces_exported", tel.TracesExported)
 
 	return func() {
 		<-reconcilerDone
 		<-scheduleReconcilerDone
+		<-senderDone
 		stopMetrics()
 		tc.Close()
 		pool.Close()

@@ -6,6 +6,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -25,6 +26,9 @@ type Querier interface {
 	// Synced calendar schedules whose computed run times end before @before
 	// are applied again, so the horizon rolls forward without a deploy.
 	BumpExpiringHorizons(ctx context.Context, arg BumpExpiringHorizonsParams) ([]uuid.UUID, error)
+	// Leases due alerts until @lease_until and counts the attempt. SKIP LOCKED
+	// plus the lease keeps API replicas from sending the same alert.
+	ClaimDueNotifications(ctx context.Context, arg ClaimDueNotificationsParams) ([]Notification, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
@@ -35,12 +39,19 @@ type Querier interface {
 	DeleteNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (int64, error)
 	// Alerts still waiting to be sent are never sent once the settings are gone.
 	DropPendingNotifications(ctx context.Context, namespaceID uuid.UUID) (int64, error)
+	// Queues a calendar_coverage_ending alert; the dedupe key holds the
+	// holidays_through date, so each holiday list alerts once.
+	EnqueueCalendarNotification(ctx context.Context, arg EnqueueCalendarNotificationParams) (int64, error)
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
 	// The newest event of the run's job with this name received at or after
 	// since. The job comes from the run, which the workflow activity knows.
 	FindJobEvent(ctx context.Context, arg FindJobEventParams) (JobEvent, error)
+	// Ends a claimed alert. A NULL status code keeps the last one seen. The
+	// attempts check leaves alone a row another sender claimed again since, or
+	// one already dropped.
+	FinishNotification(ctx context.Context, arg FinishNotificationParams) (int64, error)
 	// Ends a scheduled run whose CreateScheduledRun did not report success: the
 	// activity may still have inserted the row (a lost response, or an attempt
 	// still running). Inserts the run already terminal, or ends the row it finds.
@@ -61,6 +72,10 @@ type Querier interface {
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
 	GetNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (NotificationSetting, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
+	// What a run alert says, read at send time: never inputs, outputs or error
+	// text. waited_event is the event of a timed out event wait whose task
+	// attempt failed with EventNotReceived, or ''.
+	GetRunAlertFacts(ctx context.Context, arg GetRunAlertFactsParams) (GetRunAlertFactsRow, error)
 	// Token and cost totals of a run over every attempt, failed ones included.
 	// cost_complete is false when any attempt had a call without a price;
 	// total_cost_pusd then covers only the priced calls.
@@ -95,6 +110,9 @@ type Querier interface {
 	ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error)
 	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
 	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
+	// Calendars a current schedule names, in a namespace whose settings select
+	// calendar_coverage_ending.
+	ListCoverageCalendars(ctx context.Context, namespaceID uuid.UUID) ([]Calendar, error)
 	ListEventWaits(ctx context.Context, arg ListEventWaitsParams) ([]EventWait, error)
 	// Jobs whose current schedule names the calendar, by name; one more than
 	// the 10 an error message lists, to tell whether there are more.
@@ -106,6 +124,9 @@ type Querier interface {
 	ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Namespaces with alerts due by @now. The sender then claims one namespace
+	// at a time.
+	ListNotificationNamespaces(ctx context.Context, now time.Time) ([]uuid.UUID, error)
 	// The waits an event of this job and name can reach: waiting, on a run that
 	// is not finished.
 	ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaitsParams) ([]ListOpenEventWaitsRow, error)
@@ -169,6 +190,9 @@ type Querier interface {
 	// Scheduled runs are started by Temporal, never by the API.
 	RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (RecordStartAttemptRow, error)
 	RequestRunCancel(ctx context.Context, arg RequestRunCancelParams) (string, error)
+	// Schedules a claimed alert's next attempt, under the same check as
+	// FinishNotification.
+	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)

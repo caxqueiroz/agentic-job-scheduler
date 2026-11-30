@@ -110,7 +110,7 @@ func (s *NotificationServer) SetSlackWebhook(ctx context.Context, req *connect.R
 	}
 	row, err := s.q.UpsertNotificationSettings(ctx, db.UpsertNotificationSettingsParams{
 		NamespaceID:    p.NamespaceID,
-		SlackUrlSealed: s.secretKey.Seal([]byte(req.Msg.GetUrl()), p.NamespaceID[:]),
+		SlackUrlSealed: s.secretKey.Seal([]byte(req.Msg.GetUrl()), notify.WebhookAAD(p.NamespaceID)),
 		SlackHost:      host,
 		Events:         events,
 		Jobs:           jobs,
@@ -186,7 +186,7 @@ func (s *NotificationServer) SendTestNotification(ctx context.Context, _ *connec
 	if err != nil {
 		return nil, s.internalError(ctx, "get notification settings failed", err)
 	}
-	url, err := s.secretKey.Open(row.SlackUrlSealed, p.NamespaceID[:])
+	url, err := s.secretKey.Open(row.SlackUrlSealed, notify.WebhookAAD(p.NamespaceID))
 	if err != nil {
 		s.logger.WarnContext(ctx, "cannot open the slack webhook", "namespace_id", p.NamespaceID.String())
 		return nil, connect.NewError(connect.CodeFailedPrecondition,

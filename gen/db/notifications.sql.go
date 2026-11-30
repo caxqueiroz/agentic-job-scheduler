@@ -7,9 +7,71 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+const claimDueNotifications = `-- name: ClaimDueNotifications :many
+UPDATE notifications SET next_attempt_at = $1::timestamptz, attempts = attempts + 1
+WHERE id IN (
+    SELECT c.id FROM notifications c
+    WHERE c.namespace_id = $2 AND c.status = 'pending' AND c.next_attempt_at <= $3::timestamptz
+    ORDER BY c.next_attempt_at
+    LIMIT $4
+    FOR UPDATE SKIP LOCKED
+)
+AND namespace_id = $2
+RETURNING id, namespace_id, event, dedupe_key, run_id, calendar_id, status, attempts, next_attempt_at, created_at, finished_at, last_status_code
+`
+
+type ClaimDueNotificationsParams struct {
+	LeaseUntil  time.Time
+	NamespaceID uuid.UUID
+	Now         time.Time
+	RowLimit    int32
+}
+
+// Leases due alerts until @lease_until and counts the attempt. SKIP LOCKED
+// plus the lease keeps API replicas from sending the same alert.
+func (q *Queries) ClaimDueNotifications(ctx context.Context, arg ClaimDueNotificationsParams) ([]Notification, error) {
+	rows, err := q.db.Query(ctx, claimDueNotifications,
+		arg.LeaseUntil,
+		arg.NamespaceID,
+		arg.Now,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Notification{}
+	for rows.Next() {
+		var i Notification
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.Event,
+			&i.DedupeKey,
+			&i.RunID,
+			&i.CalendarID,
+			&i.Status,
+			&i.Attempts,
+			&i.NextAttemptAt,
+			&i.CreatedAt,
+			&i.FinishedAt,
+			&i.LastStatusCode,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const deleteNotificationSettings = `-- name: DeleteNotificationSettings :execrows
 DELETE FROM notification_settings
@@ -38,6 +100,67 @@ func (q *Queries) DropPendingNotifications(ctx context.Context, namespaceID uuid
 	return result.RowsAffected(), nil
 }
 
+const enqueueCalendarNotification = `-- name: EnqueueCalendarNotification :execrows
+INSERT INTO notifications (namespace_id, event, dedupe_key, calendar_id, next_attempt_at, created_at)
+VALUES ($1, 'calendar_coverage_ending', $2, $3, $4::timestamptz, $4::timestamptz)
+ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+`
+
+type EnqueueCalendarNotificationParams struct {
+	NamespaceID uuid.UUID
+	DedupeKey   string
+	CalendarID  *uuid.UUID
+	Now         time.Time
+}
+
+// Queues a calendar_coverage_ending alert; the dedupe key holds the
+// holidays_through date, so each holiday list alerts once.
+func (q *Queries) EnqueueCalendarNotification(ctx context.Context, arg EnqueueCalendarNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enqueueCalendarNotification,
+		arg.NamespaceID,
+		arg.DedupeKey,
+		arg.CalendarID,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const finishNotification = `-- name: FinishNotification :execrows
+UPDATE notifications SET status = $1::text, finished_at = $2::timestamptz,
+    last_status_code = COALESCE($3::int, last_status_code)
+WHERE namespace_id = $4 AND id = $5 AND status = 'pending' AND attempts = $6
+`
+
+type FinishNotificationParams struct {
+	Status         string
+	Now            time.Time
+	LastStatusCode pgtype.Int4
+	NamespaceID    uuid.UUID
+	ID             uuid.UUID
+	Attempts       int32
+}
+
+// Ends a claimed alert. A NULL status code keeps the last one seen. The
+// attempts check leaves alone a row another sender claimed again since, or
+// one already dropped.
+func (q *Queries) FinishNotification(ctx context.Context, arg FinishNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, finishNotification,
+		arg.Status,
+		arg.Now,
+		arg.LastStatusCode,
+		arg.NamespaceID,
+		arg.ID,
+		arg.Attempts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getNotificationSettings = `-- name: GetNotificationSettings :one
 SELECT namespace_id, slack_url_sealed, slack_host, events, jobs, updated_at FROM notification_settings
 WHERE namespace_id = $1
@@ -55,6 +178,152 @@ func (q *Queries) GetNotificationSettings(ctx context.Context, namespaceID uuid.
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const getRunAlertFacts = `-- name: GetRunAlertFacts :one
+SELECT j.name AS job_name, r.status, r.late_at, r.finished_at,
+    COALESCE((
+        SELECT w.name FROM event_waits w
+        JOIN task_runs t ON t.namespace_id = w.namespace_id AND t.run_id = w.run_id AND t.task_id = w.task_id
+        WHERE w.namespace_id = r.namespace_id AND w.run_id = r.id
+          AND w.status = 'timed_out' AND t.error_type = 'EventNotReceived'
+        ORDER BY w.ended_at DESC NULLS LAST, w.task_id
+        LIMIT 1
+    ), '')::text AS waited_event
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+WHERE r.namespace_id = $1 AND r.id = $2
+`
+
+type GetRunAlertFactsParams struct {
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+type GetRunAlertFactsRow struct {
+	JobName     string
+	Status      string
+	LateAt      pgtype.Timestamptz
+	FinishedAt  pgtype.Timestamptz
+	WaitedEvent string
+}
+
+// What a run alert says, read at send time: never inputs, outputs or error
+// text. waited_event is the event of a timed out event wait whose task
+// attempt failed with EventNotReceived, or ”.
+func (q *Queries) GetRunAlertFacts(ctx context.Context, arg GetRunAlertFactsParams) (GetRunAlertFactsRow, error) {
+	row := q.db.QueryRow(ctx, getRunAlertFacts, arg.NamespaceID, arg.ID)
+	var i GetRunAlertFactsRow
+	err := row.Scan(
+		&i.JobName,
+		&i.Status,
+		&i.LateAt,
+		&i.FinishedAt,
+		&i.WaitedEvent,
+	)
+	return i, err
+}
+
+const listCoverageCalendars = `-- name: ListCoverageCalendars :many
+SELECT c.id, c.namespace_id, c.name, c.weekend_days, c.holidays_through, c.created_at, c.updated_at FROM calendars c
+WHERE c.namespace_id = $1
+  AND EXISTS (
+      SELECT 1 FROM job_schedules s
+      WHERE s.namespace_id = c.namespace_id AND s.calendar_id = c.id AND NOT s.deleted
+  )
+  AND EXISTS (
+      SELECT 1 FROM notification_settings n
+      WHERE n.namespace_id = c.namespace_id AND 'calendar_coverage_ending' = ANY(n.events)
+  )
+ORDER BY c.name
+`
+
+// Calendars a current schedule names, in a namespace whose settings select
+// calendar_coverage_ending.
+func (q *Queries) ListCoverageCalendars(ctx context.Context, namespaceID uuid.UUID) ([]Calendar, error) {
+	rows, err := q.db.Query(ctx, listCoverageCalendars, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Calendar{}
+	for rows.Next() {
+		var i Calendar
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.Name,
+			&i.WeekendDays,
+			&i.HolidaysThrough,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNotificationNamespaces = `-- name: ListNotificationNamespaces :many
+SELECT DISTINCT namespace_id FROM notifications
+WHERE status = 'pending' AND next_attempt_at <= $1::timestamptz
+ORDER BY namespace_id
+`
+
+// Namespaces with alerts due by @now. The sender then claims one namespace
+// at a time.
+func (q *Queries) ListNotificationNamespaces(ctx context.Context, now time.Time) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listNotificationNamespaces, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var namespace_id uuid.UUID
+		if err := rows.Scan(&namespace_id); err != nil {
+			return nil, err
+		}
+		items = append(items, namespace_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const retryNotification = `-- name: RetryNotification :execrows
+UPDATE notifications SET next_attempt_at = $1::timestamptz,
+    last_status_code = COALESCE($2::int, last_status_code)
+WHERE namespace_id = $3 AND id = $4 AND status = 'pending' AND attempts = $5
+`
+
+type RetryNotificationParams struct {
+	NextAttemptAt  time.Time
+	LastStatusCode pgtype.Int4
+	NamespaceID    uuid.UUID
+	ID             uuid.UUID
+	Attempts       int32
+}
+
+// Schedules a claimed alert's next attempt, under the same check as
+// FinishNotification.
+func (q *Queries) RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryNotification,
+		arg.NextAttemptAt,
+		arg.LastStatusCode,
+		arg.NamespaceID,
+		arg.ID,
+		arg.Attempts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const upsertNotificationSettings = `-- name: UpsertNotificationSettings :one

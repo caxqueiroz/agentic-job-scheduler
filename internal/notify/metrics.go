@@ -14,10 +14,14 @@ const MeterName = "github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 // TestEvent is the event label of a test alert an admin sent.
 const TestEvent = "test"
 
-// Outcomes of an attempt to post an alert.
+// Outcomes of an attempt to send an alert: posted, to be retried, given
+// up or refused, or dropped without posting (no settings, or nothing left
+// to report on).
 const (
-	OutcomeSent   = "sent"
-	OutcomeFailed = "failed"
+	OutcomeSent    = "sent"
+	OutcomeRetry   = "retry"
+	OutcomeFailed  = "failed"
+	OutcomeDropped = "dropped"
 )
 
 // Metrics counts alerts. Its only labels are the event and the outcome: no
