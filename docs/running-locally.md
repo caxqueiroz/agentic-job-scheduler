@@ -191,8 +191,8 @@ The pages:
 - **Command palette:** press Cmd+K (Ctrl+K on Windows and Linux) from any
   page to jump to a job, run or calendar. Typing a plain `k` in a text
   field never opens it.
-- **Times** show as `YYYY-MM-DD HH:mm:ss` in your browser's time zone;
-  hover for UTC.
+- **Times** show in your browser's time zone, mostly as
+  `YYYY-MM-DD HH:mm:ss`; hover for UTC.
 - **Size:** `npm run size` in `ui/` builds and fails if the JS and CSS that
   the first page load needs go over 500 KB gzip. Pages load on demand.
 
