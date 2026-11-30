@@ -240,6 +240,15 @@ describe("JobsPage filters, sort and view", () => {
     expect(screen.getByText("1 job")).toBeInTheDocument();
   });
 
+  it("Paused stops at the page cap with a message and no empty state", async () => {
+    const jobs = Array.from({ length: 12 }, (_, i) => summary(`j${String(i).padStart(2, "0")}`, { schedule: sched() }));
+    const b = backend({ jobSummaries: jobs, summaryPageSize: 1 });
+    open(b, "/jobs?paused=1");
+    expect(await screen.findByText(/Showing the first 0 paused jobs; refine the search\./)).toBeInTheDocument();
+    expect(screen.queryByText("No job matches.")).not.toBeInTheDocument();
+    expect(b.listJobSummaries).toHaveBeenCalledTimes(10);
+  });
+
   it("Trigger is disabled without the run scope, with the reason", async () => {
     open(backend({ jobSummaries: threeJobs(), scopes: [Scope.READ] }));
     await screen.findByRole("link", { name: "nightly" });
