@@ -45,6 +45,9 @@ const (
 	// InsightsServiceListSchedulesProcedure is the fully-qualified name of the InsightsService's
 	// ListSchedules RPC.
 	InsightsServiceListSchedulesProcedure = "/ajs.v1.InsightsService/ListSchedules"
+	// InsightsServiceGetTaskGridProcedure is the fully-qualified name of the InsightsService's
+	// GetTaskGrid RPC.
+	InsightsServiceGetTaskGridProcedure = "/ajs.v1.InsightsService/GetTaskGrid"
 )
 
 // InsightsServiceClient is a client for the ajs.v1.InsightsService service.
@@ -62,6 +65,9 @@ type InsightsServiceClient interface {
 	// ListSchedules returns every schedule of the namespace with its run times
 	// in a window, for the Schedules calendar and the Next runs list.
 	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
+	// GetTaskGrid returns a job's latest runs as columns and its tasks as rows,
+	// one cell per run and task, for the job page's Grid tab.
+	GetTaskGrid(context.Context, *connect.Request[v1.GetTaskGridRequest]) (*connect.Response[v1.GetTaskGridResponse], error)
 }
 
 // NewInsightsServiceClient constructs a client for the ajs.v1.InsightsService service. By default,
@@ -99,6 +105,12 @@ func NewInsightsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(insightsServiceMethods.ByName("ListSchedules")),
 			connect.WithClientOptions(opts...),
 		),
+		getTaskGrid: connect.NewClient[v1.GetTaskGridRequest, v1.GetTaskGridResponse](
+			httpClient,
+			baseURL+InsightsServiceGetTaskGridProcedure,
+			connect.WithSchema(insightsServiceMethods.ByName("GetTaskGrid")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -108,6 +120,7 @@ type insightsServiceClient struct {
 	listJobSummaries *connect.Client[v1.ListJobSummariesRequest, v1.ListJobSummariesResponse]
 	getRunStats      *connect.Client[v1.GetRunStatsRequest, v1.GetRunStatsResponse]
 	listSchedules    *connect.Client[v1.ListSchedulesRequest, v1.ListSchedulesResponse]
+	getTaskGrid      *connect.Client[v1.GetTaskGridRequest, v1.GetTaskGridResponse]
 }
 
 // GetSystemHealth calls ajs.v1.InsightsService.GetSystemHealth.
@@ -130,6 +143,11 @@ func (c *insightsServiceClient) ListSchedules(ctx context.Context, req *connect.
 	return c.listSchedules.CallUnary(ctx, req)
 }
 
+// GetTaskGrid calls ajs.v1.InsightsService.GetTaskGrid.
+func (c *insightsServiceClient) GetTaskGrid(ctx context.Context, req *connect.Request[v1.GetTaskGridRequest]) (*connect.Response[v1.GetTaskGridResponse], error) {
+	return c.getTaskGrid.CallUnary(ctx, req)
+}
+
 // InsightsServiceHandler is an implementation of the ajs.v1.InsightsService service.
 type InsightsServiceHandler interface {
 	// GetSystemHealth reports the state of the API's parts and of the workers.
@@ -145,6 +163,9 @@ type InsightsServiceHandler interface {
 	// ListSchedules returns every schedule of the namespace with its run times
 	// in a window, for the Schedules calendar and the Next runs list.
 	ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error)
+	// GetTaskGrid returns a job's latest runs as columns and its tasks as rows,
+	// one cell per run and task, for the job page's Grid tab.
+	GetTaskGrid(context.Context, *connect.Request[v1.GetTaskGridRequest]) (*connect.Response[v1.GetTaskGridResponse], error)
 }
 
 // NewInsightsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -178,6 +199,12 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(insightsServiceMethods.ByName("ListSchedules")),
 		connect.WithHandlerOptions(opts...),
 	)
+	insightsServiceGetTaskGridHandler := connect.NewUnaryHandler(
+		InsightsServiceGetTaskGridProcedure,
+		svc.GetTaskGrid,
+		connect.WithSchema(insightsServiceMethods.ByName("GetTaskGrid")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.InsightsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case InsightsServiceGetSystemHealthProcedure:
@@ -188,6 +215,8 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 			insightsServiceGetRunStatsHandler.ServeHTTP(w, r)
 		case InsightsServiceListSchedulesProcedure:
 			insightsServiceListSchedulesHandler.ServeHTTP(w, r)
+		case InsightsServiceGetTaskGridProcedure:
+			insightsServiceGetTaskGridHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -211,4 +240,8 @@ func (UnimplementedInsightsServiceHandler) GetRunStats(context.Context, *connect
 
 func (UnimplementedInsightsServiceHandler) ListSchedules(context.Context, *connect.Request[v1.ListSchedulesRequest]) (*connect.Response[v1.ListSchedulesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.ListSchedules is not implemented"))
+}
+
+func (UnimplementedInsightsServiceHandler) GetTaskGrid(context.Context, *connect.Request[v1.GetTaskGridRequest]) (*connect.Response[v1.GetTaskGridResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.GetTaskGrid is not implemented"))
 }

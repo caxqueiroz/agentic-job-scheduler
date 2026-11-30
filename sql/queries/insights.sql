@@ -94,3 +94,19 @@ SELECT COALESCE(bucket_local, 'epoch'::timestamp)::timestamp AS bucket_local,
 FROM base
 GROUP BY GROUPING SETS ((bucket_local), ())
 ORDER BY is_total, bucket_local;
+
+-- name: ListRecentRunsOfJob :many
+-- The newest row_limit runs of one job, newest first.
+SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at, (r.late_at IS NOT NULL)::boolean AS late
+FROM runs r
+WHERE r.namespace_id = @namespace_id AND r.job_id = @job_id
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT @row_limit::int;
+
+-- name: ListTaskRunsForRuns :many
+-- Every attempt of every task of the runs, in the order the rows were made
+-- (task_runs_namespace_run_idx).
+SELECT t.run_id, t.task_id, t.attempt, t.status, t.started_at, t.finished_at, t.reused_from_run_id
+FROM task_runs t
+WHERE t.namespace_id = @namespace_id AND t.run_id = ANY(@run_ids::uuid[])
+ORDER BY t.run_id, t.created_at, t.task_id, t.attempt;

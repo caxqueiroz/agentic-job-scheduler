@@ -162,6 +162,10 @@ var calls = map[string]call{
 		_, err := c.insights.ListSchedules(ctx, connect.NewRequest(&ajsv1.ListSchedulesRequest{}))
 		return err
 	},
+	"/ajs.v1.InsightsService/GetTaskGrid": func(ctx context.Context, c clients) error {
+		_, err := c.insights.GetTaskGrid(ctx, connect.NewRequest(&ajsv1.GetTaskGridRequest{JobName: "none"}))
+		return err
+	},
 	"/ajs.v1.ScheduleService/GetSchedule": func(ctx context.Context, c clients) error {
 		_, err := c.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "none"}))
 		return err

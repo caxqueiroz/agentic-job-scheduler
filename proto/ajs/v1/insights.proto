@@ -29,6 +29,10 @@ service InsightsService {
   // ListSchedules returns every schedule of the namespace with its run times
   // in a window, for the Schedules calendar and the Next runs list.
   rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse) {}
+
+  // GetTaskGrid returns a job's latest runs as columns and its tasks as rows,
+  // one cell per run and task, for the job page's Grid tab.
+  rpc GetTaskGrid(GetTaskGridRequest) returns (GetTaskGridResponse) {}
 }
 
 enum HealthState {
@@ -194,4 +198,37 @@ message ListSchedulesRequest {
 message ListSchedulesResponse {
   // Every schedule in the namespace, by job name; at most 1000.
   repeated ScheduledJob schedules = 1;
+}
+
+message TaskCell {
+  // TASK_RUN_STATUS_UNSPECIFIED when the task did not run in this run (not in its version, or not reached).
+  TaskRunStatus status = 1;
+  // Attempts of the task (for fan-out: the most attempts of any instance).
+  int32 attempts = 2;
+  // Fan-out instances rolled into this cell; 0 for a plain task.
+  int32 instances = 3;
+  // First attempt's start and last attempt's finish (any instance).
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  // The outputs were reused from an earlier run (a retry from a later task).
+  bool reused = 6;
+}
+
+message GridRow {
+  string task_id = 1;
+  // One cell per run, in the order of GetTaskGridResponse.runs.
+  repeated TaskCell cells = 2;
+}
+
+message GetTaskGridRequest {
+  string job_name = 1;
+  // Default 25, at most 100.
+  int32 runs = 2;
+}
+
+message GetTaskGridResponse {
+  // Oldest first (left to right), at most `runs`.
+  repeated RunBrief runs = 1;
+  // Latest version's DAG order first, then tasks only older versions had, in first-seen order.
+  repeated GridRow rows = 2;
 }

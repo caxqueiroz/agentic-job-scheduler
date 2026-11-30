@@ -154,6 +154,8 @@ type Querier interface {
 	ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaitsParams) ([]ListOpenEventWaitsRow, error)
 	// The newest per_job runs of each of the jobs.
 	ListRecentRunsForJobs(ctx context.Context, arg ListRecentRunsForJobsParams) ([]ListRecentRunsForJobsRow, error)
+	// The newest row_limit runs of one job, newest first.
+	ListRecentRunsOfJob(ctx context.Context, arg ListRecentRunsOfJobParams) ([]ListRecentRunsOfJobRow, error)
 	// Synced tombstones deleted since @since, least recently checked first. The
 	// reconciler checks that Temporal has no schedule for them, in case a create
 	// whose outcome was unknown landed after the delete, and marks each one
@@ -168,6 +170,9 @@ type Querier interface {
 	// one task, fan-out item or attempt.
 	ListTaskLogs(ctx context.Context, arg ListTaskLogsParams) ([]TaskLog, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
+	// Every attempt of every task of the runs, in the order the rows were made
+	// (task_runs_namespace_run_idx).
+	ListTaskRunsForRuns(ctx context.Context, arg ListTaskRunsForRunsParams) ([]ListTaskRunsForRunsRow, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.

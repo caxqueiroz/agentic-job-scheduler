@@ -309,6 +309,57 @@ func (q *Queries) ListRecentRunsForJobs(ctx context.Context, arg ListRecentRunsF
 	return items, nil
 }
 
+const listRecentRunsOfJob = `-- name: ListRecentRunsOfJob :many
+SELECT r.id, r.status, r.created_at, r.started_at, r.finished_at, (r.late_at IS NOT NULL)::boolean AS late
+FROM runs r
+WHERE r.namespace_id = $1 AND r.job_id = $2
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $3::int
+`
+
+type ListRecentRunsOfJobParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+	RowLimit    int32
+}
+
+type ListRecentRunsOfJobRow struct {
+	ID         uuid.UUID
+	Status     string
+	CreatedAt  time.Time
+	StartedAt  pgtype.Timestamptz
+	FinishedAt pgtype.Timestamptz
+	Late       bool
+}
+
+// The newest row_limit runs of one job, newest first.
+func (q *Queries) ListRecentRunsOfJob(ctx context.Context, arg ListRecentRunsOfJobParams) ([]ListRecentRunsOfJobRow, error) {
+	rows, err := q.db.Query(ctx, listRecentRunsOfJob, arg.NamespaceID, arg.JobID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentRunsOfJobRow{}
+	for rows.Next() {
+		var i ListRecentRunsOfJobRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Late,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSchedulesForJobs = `-- name: ListSchedulesForJobs :many
 SELECT s.namespace_id, s.job_id, s.job_version_id, s.temporal_schedule_id, s.cron, s.timezone, s.overlap, s.paused, s.pause_note, s.deleted, s.generation, s.synced_generation, s.sync_error, s.sync_failed_at, s.synced_at, s.tombstone_checked_at, s.created_at, s.updated_at, s.calendar_id, s.business_day_n, s.business_day_at, s.horizon_until, v.version AS job_version
 FROM job_schedules s
@@ -360,6 +411,58 @@ func (q *Queries) ListSchedulesForJobs(ctx context.Context, arg ListSchedulesFor
 			&i.JobSchedule.BusinessDayAt,
 			&i.JobSchedule.HorizonUntil,
 			&i.JobVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaskRunsForRuns = `-- name: ListTaskRunsForRuns :many
+SELECT t.run_id, t.task_id, t.attempt, t.status, t.started_at, t.finished_at, t.reused_from_run_id
+FROM task_runs t
+WHERE t.namespace_id = $1 AND t.run_id = ANY($2::uuid[])
+ORDER BY t.run_id, t.created_at, t.task_id, t.attempt
+`
+
+type ListTaskRunsForRunsParams struct {
+	NamespaceID uuid.UUID
+	RunIds      []uuid.UUID
+}
+
+type ListTaskRunsForRunsRow struct {
+	RunID           uuid.UUID
+	TaskID          string
+	Attempt         int32
+	Status          string
+	StartedAt       pgtype.Timestamptz
+	FinishedAt      pgtype.Timestamptz
+	ReusedFromRunID *uuid.UUID
+}
+
+// Every attempt of every task of the runs, in the order the rows were made
+// (task_runs_namespace_run_idx).
+func (q *Queries) ListTaskRunsForRuns(ctx context.Context, arg ListTaskRunsForRunsParams) ([]ListTaskRunsForRunsRow, error) {
+	rows, err := q.db.Query(ctx, listTaskRunsForRuns, arg.NamespaceID, arg.RunIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTaskRunsForRunsRow{}
+	for rows.Next() {
+		var i ListTaskRunsForRunsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.TaskID,
+			&i.Attempt,
+			&i.Status,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.ReusedFromRunID,
 		); err != nil {
 			return nil, err
 		}
