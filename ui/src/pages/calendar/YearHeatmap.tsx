@@ -65,7 +65,8 @@ export function YearHeatmap({ year, weekend, holidays, today, size = "full" }: P
   const ofYear = holidays.filter((h) => h.date.startsWith(`${year}-`));
   const names = new Map(ofYear.map((h) => [h.date, h.name]));
   const todayKey = civil(today.getFullYear(), today.getMonth() + 1, today.getDate());
-  const width = s.left + weeks.length * step - s.gap;
+  // A few pixels on the right so today's ring is not clipped in late December.
+  const width = s.left + weeks.length * step - s.gap + 3;
   const height = s.top + 7 * step - s.gap;
   const biz = businessDays(year, weekend, ofYear);
   const label = `Year ${year}: ${biz} business days, ${ofYear.length} ${ofYear.length === 1 ? "holiday" : "holidays"}`;

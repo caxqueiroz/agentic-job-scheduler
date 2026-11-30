@@ -205,6 +205,23 @@ describe("calendar page", () => {
     expect(within(panel).getByRole("region", { name: "Edit holidays" })).toBeInTheDocument();
   });
 
+  it("keeps an open draft when Edit holidays is clicked from another tab", async () => {
+    today("2026-06-01");
+    const user = userEvent.setup();
+    renderApp(backend({ scopes: admin, calendars: [calendar("br")] }), "/calendars/br");
+    await user.click(await screen.findByRole("button", { name: "Edit holidays" }));
+    const editor = await screen.findByRole("region", { name: "Edit holidays" });
+    const name = within(editor).getByLabelText("Name of row 1");
+    await user.clear(name);
+    await user.type(name, "Synthetic Draft Day");
+    await user.click(screen.getByRole("tab", { name: "Jobs" }));
+    await user.click(screen.getByRole("button", { name: "Edit holidays" }));
+    const again = await screen.findByRole("region", { name: "Edit holidays" });
+    expect(within(again).getByDisplayValue("Synthetic Draft Day")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Edit holidays" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Edit holidays" })).not.toBeInTheDocument());
+  });
+
   it("changes the year with the selector and the arrows", async () => {
     today("2026-06-01");
     const user = userEvent.setup();

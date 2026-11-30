@@ -56,21 +56,6 @@ export function shortDate(date: string): string {
   return monthDay.format(new Date(Date.UTC(y, m - 1, d)));
 }
 
-export const monthNames = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
 // monthWeeks lays a month out in weeks, Monday first: day numbers, with null padding.
 export function monthWeeks(year: number, month: number): (number | null)[][] {
   const lead = isoWeekday(year, month, 1) - 1;

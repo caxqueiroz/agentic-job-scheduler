@@ -119,9 +119,11 @@ export function CalendarPage() {
   const years = new Set<number>([year]);
   for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 5; y++) years.add(y);
 
+  // From another tab the button only shows the editor, so an open draft is
+  // never thrown away; on the Holidays tab it opens or closes it.
   const editHolidays = () => {
+    setEditing((e) => (tab === "holidays" ? !e : true));
     setTab("holidays");
-    setEditing((e) => !e);
   };
 
   const yearSwitcher = (

@@ -42,7 +42,7 @@ function JobChip({ job }: { job: ScheduledJob }) {
       as="span"
       position="relative"
       zIndex="1"
-      display="inline-flex"
+      display="inline-block"
       maxW="full"
       bg="brand.tint"
       rounded="full"
