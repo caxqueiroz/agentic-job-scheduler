@@ -154,18 +154,30 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 // leaves no live job to lock; the second pass sees the delete and creates a
 // new job. (A delete that has already marked the row makes EnsureJob wait
 // instead, and then create the new job at once.)
+//
+// The returned job's LatestVersion is at least the highest version of any
+// deleted job of that name, so the next version never reuses a number:
+// clients look versions up by job name. It is read after the lock is held,
+// when no other job of the name can still be deleted (only the live one
+// could be, and this transaction holds it).
 func lockOrCreateJob(ctx context.Context, q *db.Queries, nsID uuid.UUID, name string) (db.Job, error) {
 	for range 2 {
 		if err := q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: nsID, Name: name}); err != nil {
 			return db.Job{}, fmt.Errorf("ensure job: %w", err)
 		}
 		job, err := q.LockJob(ctx, db.LockJobParams{NamespaceID: nsID, Name: name})
-		if err == nil {
-			return job, nil
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		if err != nil {
 			return db.Job{}, fmt.Errorf("lock job: %w", err)
 		}
+		floor, err := q.DeletedJobsLatestVersion(ctx, db.DeletedJobsLatestVersionParams{NamespaceID: nsID, Name: name})
+		if err != nil {
+			return db.Job{}, fmt.Errorf("deleted jobs' versions: %w", err)
+		}
+		job.LatestVersion = max(job.LatestVersion, floor)
+		return job, nil
 	}
 	return db.Job{}, errors.New("lock job: the job was deleted twice during one deploy")
 }

@@ -21,6 +21,10 @@ type Querier interface {
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
+	// The highest version deployed under this name by jobs since deleted. A
+	// new job of the name numbers its versions after it, so a name and a
+	// version always mean one spec (clients look versions up by job name).
+	DeletedJobsLatestVersion(ctx context.Context, arg DeletedJobsLatestVersionParams) (int32, error)
 	// Creates the live job of that name unless there is one. Deleted jobs do
 	// not count: their names are free.
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error

@@ -4,6 +4,13 @@
 INSERT INTO jobs (namespace_id, name) VALUES (@namespace_id, @name)
 ON CONFLICT (namespace_id, name) WHERE deleted_at IS NULL DO NOTHING;
 
+-- name: DeletedJobsLatestVersion :one
+-- The highest version deployed under this name by jobs since deleted. A
+-- new job of the name numbers its versions after it, so a name and a
+-- version always mean one spec (clients look versions up by job name).
+SELECT COALESCE(max(latest_version), 0)::integer AS latest_version FROM jobs
+WHERE namespace_id = @namespace_id AND name = @name AND deleted_at IS NOT NULL;
+
 -- name: LockJob :one
 -- Serialises concurrent deploys and deletes of one live job inside a
 -- transaction. A job deleted while this waited is not returned.

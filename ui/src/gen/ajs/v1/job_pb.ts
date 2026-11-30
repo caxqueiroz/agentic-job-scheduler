@@ -446,7 +446,8 @@ export const JobService: GenService<{
    * DeleteJob deletes a job: its Temporal Schedule is removed and its
    * webhooks are revoked. Runs already started go on, and every run of the
    * job stays readable. The name is free again: a later deploy creates a
-   * new job at version 1. Requires scope admin.
+   * new job, whose version numbers continue after the deleted job's.
+   * Requires scope admin.
    *
    * @generated from rpc ajs.v1.JobService.DeleteJob
    */

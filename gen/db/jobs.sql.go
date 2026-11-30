@@ -11,6 +11,26 @@ import (
 	"github.com/google/uuid"
 )
 
+const deletedJobsLatestVersion = `-- name: DeletedJobsLatestVersion :one
+SELECT COALESCE(max(latest_version), 0)::integer AS latest_version FROM jobs
+WHERE namespace_id = $1 AND name = $2 AND deleted_at IS NOT NULL
+`
+
+type DeletedJobsLatestVersionParams struct {
+	NamespaceID uuid.UUID
+	Name        string
+}
+
+// The highest version deployed under this name by jobs since deleted. A
+// new job of the name numbers its versions after it, so a name and a
+// version always mean one spec (clients look versions up by job name).
+func (q *Queries) DeletedJobsLatestVersion(ctx context.Context, arg DeletedJobsLatestVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, deletedJobsLatestVersion, arg.NamespaceID, arg.Name)
+	var latest_version int32
+	err := row.Scan(&latest_version)
+	return latest_version, err
+}
+
 const ensureJob = `-- name: EnsureJob :exec
 INSERT INTO jobs (namespace_id, name) VALUES ($1, $2)
 ON CONFLICT (namespace_id, name) WHERE deleted_at IS NULL DO NOTHING

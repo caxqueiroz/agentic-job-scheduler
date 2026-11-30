@@ -108,6 +108,12 @@ func TestDeleteJob(t *testing.T) {
 	}
 	_, err = runner.runs.ListRuns(ctx, connect.NewRequest(&ajsv1.ListRunsRequest{JobName: "nightly"}))
 	wantCode(t, err, connect.CodeNotFound)
+	if _, err := runner.runs.ListTaskLogs(ctx, connect.NewRequest(&ajsv1.ListTaskLogsRequest{RunId: run.GetId()})); err != nil {
+		t.Fatalf("ListTaskLogs of a deleted job's run: %v", err)
+	}
+	if _, err := runner.runs.ExplainFailure(ctx, connect.NewRequest(&ajsv1.ExplainFailureRequest{RunId: run.GetId()})); err != nil {
+		t.Fatalf("ExplainFailure of a deleted job's run: %v", err)
+	}
 	_, err = runner.runs.RetryRun(ctx, connect.NewRequest(&ajsv1.RetryRunRequest{RunId: run.GetId()}))
 	wantCode(t, err, connect.CodeFailedPrecondition)
 
@@ -115,12 +121,17 @@ func TestDeleteJob(t *testing.T) {
 	_, err = deleteJob(admin, "nightly")
 	wantCode(t, err, connect.CodeNotFound)
 
-	// The name is free: a deploy creates a new job at version 1, with a new
-	// schedule.
+	// The name is free: a deploy creates a new job, with a new schedule. Its
+	// versions continue the deleted job's, so the old run's (name, version)
+	// never names the new job's spec.
 	again := mustDeploy(t, admin, "nightly", scheduledSpec(t, map[string]any{"cron": "0 3 * * *"}))
-	if again.GetVersion().GetVersion() != 1 || again.GetSchedule().GetTemporalScheduleId() == scheduleID {
+	if again.GetVersion().GetVersion() != 2 || again.GetSchedule().GetTemporalScheduleId() == scheduleID {
 		t.Fatalf("redeploy = %v", again)
 	}
+	_, err = admin.jobs.GetJobVersion(ctx, connect.NewRequest(&ajsv1.GetJobVersionRequest{
+		JobName: "nightly", Version: run.GetJobVersion(),
+	}))
+	wantCode(t, err, connect.CodeNotFound)
 	if live := h.liveJobs("team-a", "nightly"); len(live) != 1 || live[0] == oldJob[0] {
 		t.Fatalf("live jobs after redeploy = %v, old %v", live, oldJob)
 	}
@@ -282,8 +293,9 @@ func TestDeployRacesDelete(t *testing.T) {
 			if r.err != nil {
 				t.Fatalf("deploy racing a delete: %v", r.err)
 			}
-			if r.resp.GetVersion().GetVersion() != 1 {
-				t.Fatalf("version = %d, want 1 of a new job", r.resp.GetVersion().GetVersion())
+			// The deleted job had versions 1 and 2; the new job goes on from there.
+			if r.resp.GetVersion().GetVersion() != 3 {
+				t.Fatalf("version = %d, want 3 of a new job", r.resp.GetVersion().GetVersion())
 			}
 			live := h.liveJobs("team-a", "nightly")
 			if len(live) != 1 || live[0] == old.ID {

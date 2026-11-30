@@ -81,9 +81,11 @@ schedule later. After a delete:
   them first with `CancelRun` if they should stop. Every run of the job
   stays readable with `GetRun`, an unfiltered `ListRuns`, `ListTaskLogs`
   and `ExplainFailure`; `RetryRun` of one answers `failed_precondition`.
-- The name is free. A later deploy of the same name creates a new job,
-  starting at version 1, with a new schedule ID. The old job's runs stay
-  with the old job.
+- The name is free. A later deploy of the same name creates a new job with
+  a new schedule ID. Its version numbers continue after the deleted job's,
+  so a job name and a version number always mean one spec: looking up an
+  old run's version by name answers `not_found` rather than another spec.
+  The old job's runs stay with the old job.
 
 Nothing is removed from Postgres: versions are immutable and runs keep
 their history.
