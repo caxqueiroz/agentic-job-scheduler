@@ -8,6 +8,7 @@ import { FailureClass, LlmSummaryStatus, RunStatus, RunTrigger, TaskLogSchema } 
 import { Scope } from "./gen/ajs/v1/token_pb";
 import { redactText } from "./redact";
 import { approval, backend, eventWait, failedRunBackend, renderApp, run, taskRun } from "./test/backend";
+import { unknownIcon } from "./test/icons";
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
 
 afterEach(() => {
@@ -22,7 +23,11 @@ describe("failure view", () => {
     renderApp(b, `/runs/${runID}`);
     const view = await screen.findByRole("region", { name: "Failure explanation" });
     expect(await within(view).findByText(/classified as rate limit/)).toBeInTheDocument();
-    expect(within(view).getAllByText("rate limit", { selector: ".badge" }).length).toBeGreaterThan(0);
+    const classBadges = within(view).getAllByText("rate limit", { selector: ".badge" });
+    expect(classBadges.length).toBeGreaterThan(0);
+    for (const badge of classBadges) {
+      expect(badge.querySelector("svg")?.innerHTML).not.toBe(unknownIcon);
+    }
     // It comes before the run's summary section.
     const summary = screen.getByRole("heading", { name: "Summary" });
     expect(view.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -156,6 +161,7 @@ describe("task logs and reuse", () => {
     renderApp(backend({ taskRuns: [reused] }), `/runs/${runID}/tasks/fetch`);
     const badge = await screen.findByText("reused");
     expect(badge.closest("a")).toHaveAttribute("href", "/runs/00000000-0000-4000-8000-0000000000aa");
+    expect(badge.querySelector("svg")?.innerHTML).not.toBe(unknownIcon);
   });
 });
 

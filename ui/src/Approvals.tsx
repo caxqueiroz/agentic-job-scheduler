@@ -1,11 +1,14 @@
+import { Box, Button, Field, Heading, HStack, Text, Textarea } from "@chakra-ui/react";
 import { useState } from "react";
-import { Link } from "react-router";
 
 import { errorMessage } from "./api";
-import { Badge, ErrorBox, Facts } from "./components";
 import { formatTime, none } from "./format";
 import { ApprovalStatus, type Approval } from "./gen/ajs/v1/run_pb";
 import { approvalStatus } from "./status";
+import { AppLink } from "./ui/AppLink";
+import { ErrorState } from "./ui/States";
+import { Facts } from "./ui/Section";
+import { StatusBadge } from "./ui/StatusBadge";
 import { useClients } from "./useSession";
 
 type Props = {
@@ -23,7 +26,7 @@ type Props = {
 // Reject when the token may decide.
 export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true }: Props) {
   if (approvals.length === 0) {
-    return <p className="muted">This run has no approval steps.</p>;
+    return <Text color="fg.muted">This run has no approval steps.</Text>;
   }
   return (
     <>
@@ -58,7 +61,7 @@ function ApprovalItem({
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [label, tone] = approvalStatus(a.status);
+  const [label] = approvalStatus(a.status);
   const waiting = a.status === ApprovalStatus.WAITING;
 
   const decide = async (approve: boolean) => {
@@ -78,18 +81,20 @@ function ApprovalItem({
 
   const decided = a.decidedAt !== undefined;
   return (
-    <div className="approval" aria-label={`Approval ${a.taskId}`} role="group">
-      <h3>
+    <Box role="group" aria-label={`Approval ${a.taskId}`} _notFirst={{ mt: "4", pt: "4", borderTopWidth: "1px" }}>
+      <Heading as="h3" size="sm" mb="1">
         {linkTask ? (
-          <Link to={`/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} className="mono">
+          <AppLink to={`/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} mono>
             {a.taskId}
-          </Link>
+          </AppLink>
         ) : (
-          <span className="mono">{a.taskId}</span>
+          <Text as="span" fontFamily="mono">
+            {a.taskId}
+          </Text>
         )}{" "}
-        <Badge label={label} tone={tone} />
-      </h3>
-      {a.message && <p className="approval-message">{a.message}</p>}
+        <StatusBadge status={label} />
+      </Heading>
+      {a.message && <Text mb="2">{a.message}</Text>}
       <Facts
         items={[
           ["Requested", formatTime(a.requestedAt)],
@@ -105,23 +110,27 @@ function ApprovalItem({
         ]}
       />
       {waiting && canDecide && (
-        <div className="approval-decide">
-          <label>
-            Comment
-            <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
-          </label>
-          <div className="actions">
-            <button type="button" onClick={() => void decide(true)} disabled={busy}>
+        <Box mt="3">
+          <Field.Root maxW="md" mb="2">
+            <Field.Label>Comment</Field.Label>
+            <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
+          </Field.Root>
+          <HStack gap="2">
+            <Button size="sm" onClick={() => void decide(true)} disabled={busy}>
               Approve
-            </button>
-            <button type="button" className="danger" onClick={() => void decide(false)} disabled={busy}>
+            </Button>
+            <Button size="sm" colorPalette="red" variant="outline" onClick={() => void decide(false)} disabled={busy}>
               Reject
-            </button>
-          </div>
-        </div>
+            </Button>
+          </HStack>
+        </Box>
       )}
-      {waiting && !canDecide && <p className="muted">Deciding needs a token with the approve scope.</p>}
-      <ErrorBox message={error} />
-    </div>
+      {waiting && !canDecide && (
+        <Text color="fg.muted" mt="2">
+          Deciding needs a token with the approve scope.
+        </Text>
+      )}
+      {error && <ErrorState message={error} />}
+    </Box>
   );
 }

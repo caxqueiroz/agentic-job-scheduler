@@ -1,12 +1,13 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { render, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { EventWaits } from "./EventWaits";
 import { formatTime } from "./format";
 import { EventWaitStatus, TaskRunSchema, TaskRunStatus } from "./gen/ajs/v1/run_pb";
 import { approval, backend, eventWait, renderApp, t0, taskRun, version } from "./test/backend";
+import { renderApp as renderUI } from "./test/render";
 
 const runID = "11111111-2222-3333-4444-555555555555";
 
@@ -21,7 +22,7 @@ const eventSpec: JsonObject = {
 describe("EventWaits", () => {
   it("reads the waiting text exactly", () => {
     const w = eventWait("close");
-    render(<EventWaits waits={[w]} />);
+    renderUI(<EventWaits waits={[w]} />);
     const group = screen.getByRole("group", { name: "Event close" });
     expect(within(group).getByText(`waiting for event month_end_close since ${formatTime(w.startedAt)}, times out at ${formatTime(w.deadline)}`)).toBeInTheDocument();
   });
@@ -32,14 +33,14 @@ describe("EventWaits", () => {
     [EventWaitStatus.CANCELLED, () => "cancelled"],
   ])("reads a settled wait (status %s)", (status, want) => {
     const w = eventWait("close", { status, receivedAt: timestampFromMs(t0 + 60_000), eventId: "evt-1" });
-    render(<EventWaits waits={[w]} />);
+    renderUI(<EventWaits waits={[w]} />);
     expect(screen.getByText(want(w), { selector: "p" })).toBeInTheDocument();
     expect(screen.queryByText(/waiting for event/)).not.toBeInTheDocument();
   });
 
   it("renders nothing for no waits", () => {
-    const { container } = render(<EventWaits waits={[]} />);
-    expect(container).toBeEmptyDOMElement();
+    renderUI(<EventWaits waits={[]} />);
+    expect(screen.queryByRole("group")).not.toBeInTheDocument();
   });
 });
 

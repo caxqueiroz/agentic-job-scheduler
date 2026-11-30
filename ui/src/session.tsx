@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import type { Interceptor, Transport } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
@@ -13,6 +14,8 @@ type Props = {
 // token is checked with WhoAmI on load; a rejected token signs the user out.
 export function SessionProvider({ makeTransport, children }: Props) {
   const [session, setSession] = useState<Session | null>(null);
+  const [epoch, setEpoch] = useState(0);
+  const queryClient = useQueryClient();
   const [ready, setReady] = useState(() => tokenStore.get() === null);
   const signOutRef = useRef<() => void>(() => {});
 
@@ -23,17 +26,24 @@ export function SessionProvider({ makeTransport, children }: Props) {
 
   const signOut = useCallback(() => {
     tokenStore.clear();
+    // Drop every cached and in-flight query, so the next sign-in cannot reuse
+    // an answer fetched with this token.
+    void queryClient.cancelQueries();
+    queryClient.clear();
     setSession(null);
     setReady(true);
-  }, []);
+  }, [queryClient]);
   useEffect(() => {
     signOutRef.current = signOut;
   }, [signOut]);
 
   const whoAmI = useCallback(async () => {
     const res = await clients.auth.whoAmI({});
+    void queryClient.cancelQueries();
+    queryClient.clear();
+    setEpoch((n) => n + 1);
     setSession({ namespace: res.namespace, scopes: res.scopes });
-  }, [clients]);
+  }, [clients, queryClient]);
 
   useEffect(() => {
     if (tokenStore.get() === null) {
@@ -58,6 +68,6 @@ export function SessionProvider({ makeTransport, children }: Props) {
     [whoAmI],
   );
 
-  const value = useMemo(() => ({ clients, session, signIn, signOut }), [clients, session, signIn, signOut]);
+  const value = useMemo(() => ({ clients, session, epoch, signIn, signOut }), [clients, session, epoch, signIn, signOut]);
   return <SessionContext.Provider value={value}>{children({ ready, session })}</SessionContext.Provider>;
 }

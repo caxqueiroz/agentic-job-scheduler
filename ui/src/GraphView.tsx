@@ -1,11 +1,14 @@
-import { Background, Controls, MarkerType, ReactFlow, type Edge, type Node } from "@xyflow/react";
+import { Box, List, Text } from "@chakra-ui/react";
+import { Background, Controls, MarkerType, ReactFlow, type Edge } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo } from "react";
-import { Link } from "react-router";
 
-import { Badge } from "./components";
-import { kindLabel, layout, type JobGraph } from "./spec";
+import { useColorMode } from "./colorMode";
+import { graphNodes } from "./graphNodes";
+import { kindLabel, type JobGraph } from "./spec";
 import type { Tone } from "./status";
+import { AppLink } from "./ui/AppLink";
+import { StatusBadge } from "./ui/StatusBadge";
 
 type Props = {
   graph: JobGraph;
@@ -18,18 +21,9 @@ type Props = {
 // GraphView draws a job's task graph and, below it, the same tasks as a list
 // (readable on a phone and by screen readers).
 export function GraphView({ graph, statusOf, linkFor }: Props) {
+  const { resolved } = useColorMode();
   const { nodes, edges } = useMemo(() => {
-    const pos = layout(graph);
-    const nodes: Node[] = graph.tasks.map((t) => {
-      const [label, tone] = statusOf?.(t.id) ?? ["", "neutral"];
-      return {
-        id: t.id,
-        position: pos.get(t.id) ?? { x: 0, y: 0 },
-        data: { label: `${t.id}${t.fanOut ? " ×n" : ""}${label ? ` · ${label}` : ""}` },
-        className: `node node-${tone}`,
-        connectable: false,
-      };
-    });
+    const nodes = graphNodes(graph, statusOf);
     const edges: Edge[] = graph.edges.map((e) => ({
       id: `${e.from}->${e.to}`,
       source: e.from,
@@ -42,14 +36,15 @@ export function GraphView({ graph, statusOf, linkFor }: Props) {
   }, [graph, statusOf]);
 
   if (graph.tasks.length === 0) {
-    return <p className="muted">This spec has no tasks.</p>;
+    return <Text color="fg.muted">This spec has no tasks.</Text>;
   }
   return (
     <div>
-      <div className="graph" aria-hidden="true">
+      <Box aria-hidden="true" h="360px" borderWidth="1px" rounded="md" mb="3" overflow="hidden">
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          colorMode={resolved}
           fitView
           nodesDraggable={false}
           nodesConnectable={false}
@@ -58,24 +53,28 @@ export function GraphView({ graph, statusOf, linkFor }: Props) {
           <Background />
           <Controls showInteractive={false} />
         </ReactFlow>
-      </div>
-      <ul className="task-list" aria-label="Tasks">
+      </Box>
+      <List.Root aria-label="Tasks" ps="5" gap="1">
         {graph.tasks.map((t) => {
           const deps = graph.edges.filter((e) => e.to === t.id).map((e) => e.from);
           const status = statusOf?.(t.id);
           return (
-            <li key={t.id}>
-              {linkFor ? <Link to={linkFor(t.id)}>{t.id}</Link> : <strong>{t.id}</strong>}{" "}
-              <span className="muted">
+            <List.Item key={t.id}>
+              {linkFor ? (
+                <AppLink to={linkFor(t.id)}>{t.id}</AppLink>
+              ) : (
+                <Text as="strong">{t.id}</Text>
+              )}{" "}
+              <Text as="span" color="fg.muted">
                 {kindLabel(t.kind)}
                 {t.fanOut ? ", fan-out" : ""}
                 {deps.length > 0 ? `, after ${deps.join(", ")}` : ""}
-              </span>{" "}
-              {status && <Badge label={status[0]} tone={status[1]} />}
-            </li>
+              </Text>{" "}
+              {status && <StatusBadge status={status[0]} />}
+            </List.Item>
           );
         })}
-      </ul>
+      </List.Root>
     </div>
   );
 }

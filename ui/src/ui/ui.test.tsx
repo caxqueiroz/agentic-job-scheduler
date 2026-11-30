@@ -1,0 +1,158 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { LuTriangleAlert } from "react-icons/lu";
+import { describe, expect, it, vi } from "vitest";
+
+import { iconPaths, unknownIcon } from "../test/icons";
+import { accent, rootToken } from "../test/style";
+import { colorModeKey } from "../colorMode";
+import { renderApp } from "../test/render";
+import { AppLink } from "./AppLink";
+import { DataTable, type DataColumn } from "./DataTable";
+import { PageHeader } from "./PageHeader";
+import { ErrorState, EmptyState, Loading } from "./States";
+import { StatusBadge } from "./StatusBadge";
+
+describe("StatusBadge", () => {
+  it.each(["succeeded", "failed", "running", "pending", "cancelling", "waiting for approval", "mystery"])(
+    "shows the label and an icon for %s",
+    (status) => {
+      renderApp(<StatusBadge status={status} />);
+      const badge = screen.getByText(status);
+      expect(badge).toHaveClass("badge");
+      expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    },
+  );
+
+  it("shows the unknown icon on an unknown status", () => {
+    renderApp(<StatusBadge status="mystery" />);
+    expect(screen.getByText("mystery").querySelector("svg")?.innerHTML).toBe(unknownIcon);
+  });
+
+  it.each(["timeout", "rate limit", "tool error", "model refusal", "reused"])(
+    "shows the given icon on %s, a label with its own palette, never the unknown one",
+    (label) => {
+      renderApp(<StatusBadge status={label} palette="red" icon={LuTriangleAlert} />);
+      const svg = screen.getByText(label).querySelector("svg");
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(svg?.innerHTML).not.toBe(unknownIcon);
+      expect(svg?.innerHTML).toBe(iconPaths(LuTriangleAlert));
+    },
+  );
+
+  it("shows no icon on a label with its own palette and icon null", () => {
+    renderApp(<StatusBadge status="unspecified" palette="red" icon={null} />);
+    expect(screen.getByText("unspecified")).toHaveClass("badge");
+    expect(screen.getByText("unspecified").querySelector("svg")).toBeNull();
+  });
+
+  it("adds the late text", () => {
+    renderApp(<StatusBadge status="running" late="late by 5 minutes" />);
+    expect(screen.getByText("running")).toBeInTheDocument();
+    expect(screen.getByText("late by 5 minutes")).toHaveClass("badge");
+  });
+});
+
+describe("PageHeader", () => {
+  it("renders the title as h1 with a badge and actions", () => {
+    renderApp(<PageHeader title="Runs" badge={<StatusBadge status="running" />} actions={<button type="button">Go</button>} />);
+    const h1 = screen.getByRole("heading", { level: 1, name: /Runs/ });
+    expect(within(h1).getByText("running")).toHaveClass("badge");
+    expect(screen.getByRole("button", { name: "Go" })).toBeInTheDocument();
+  });
+});
+
+type Row = { id: string; name: string };
+const columns: DataColumn<Row>[] = [
+  { id: "id", header: "Id", cell: (c) => c.row.original.id },
+  { id: "name", header: "Name", accessorFn: (r) => r.name, enableSorting: true },
+];
+
+describe("DataTable", () => {
+  it("renders the caption, rows and keeps a scroll container", () => {
+    renderApp(
+      <DataTable
+        columns={columns}
+        data={[
+          { id: "a", name: "zeta" },
+          { id: "b", name: "alpha" },
+        ]}
+        caption="Things"
+        empty="Nothing"
+        getRowId={(r) => r.id}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Things" });
+    expect(table.parentElement).toHaveAttribute("data-scroll");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByRole("columnheader", { name: "Id" })).toBeInTheDocument();
+    expect(within(table).getByText("zeta")).toBeInTheDocument();
+  });
+
+  it("shows the empty text and no table", () => {
+    renderApp(<DataTable columns={columns} data={[]} caption="Things" empty="Nothing here" getRowId={(r) => r.id} />);
+    expect(screen.getByText("Nothing here")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("sorts only the columns that enable it", async () => {
+    renderApp(
+      <DataTable
+        columns={columns}
+        data={[
+          { id: "a", name: "zeta" },
+          { id: "b", name: "alpha" },
+        ]}
+        caption="Things"
+        empty="Nothing"
+        getRowId={(r) => r.id}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Id/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Name/ }));
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).getByText("alpha")).toBeInTheDocument();
+  });
+});
+
+describe("States", () => {
+  it("ErrorState alerts and retries", async () => {
+    const onRetry = vi.fn();
+    renderApp(<ErrorState message="boom" onRetry={onRetry} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("ErrorState without onRetry has no button", () => {
+    renderApp(<ErrorState message="boom" />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("Loading and EmptyState render their text", () => {
+    renderApp(
+      <>
+        <Loading />
+        <EmptyState>No jobs yet.</EmptyState>
+      </>,
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText("No jobs yet.")).toBeInTheDocument();
+  });
+});
+
+describe("AppLink", () => {
+  it.each(["light", "dark"])("carries the blue accent token and an underline in %s mode", (mode) => {
+    localStorage.setItem(colorModeKey, mode);
+    renderApp(<p>Body text and <AppLink to="/runs">a link</AppLink>.</p>);
+    const link = screen.getByRole("link", { name: "a link" });
+    expect(document.documentElement).toHaveClass(mode);
+    const style = getComputedStyle(link);
+    expect(style.getPropertyValue("--chakra-colors-color-palette-fg")).toBe(
+      rootToken("--chakra-colors-blue-fg"),
+    );
+    expect(style.color).toBe(accent());
+    expect(style.color).not.toBe(getComputedStyle(link.parentElement!).color);
+    expect(style.textDecorationLine).toBe("underline");
+  });
+});

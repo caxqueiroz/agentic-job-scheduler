@@ -1,16 +1,22 @@
+import { Alert, Button, Heading, List, SimpleGrid, Text } from "@chakra-ui/react";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 
 import { errorMessage } from "../api";
-import { ErrorBox, Facts, Loading, Section } from "../components";
 import { formatInZone, formatTime } from "../format";
 import type { JobVersion } from "../gen/ajs/v1/job_pb";
 import type { JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { GraphView } from "../GraphView";
 import { useClients } from "../useSession";
 import { graphOf, parseSpec, scheduleOf } from "../spec";
+import { linkStyle } from "../theme";
 import { useQuery } from "../useQuery";
+import { AppLink } from "../ui/AppLink";
+import { Crumbs } from "../ui/Crumbs";
+import { PageHeader } from "../ui/PageHeader";
+import { Facts, Section } from "../ui/Section";
+import { ErrorState, Loading } from "../ui/States";
 import { RunsTable } from "./RunsTable";
 
 export function JobPage() {
@@ -41,14 +47,11 @@ export function JobPage() {
 
   return (
     <>
-      <p className="crumbs">
-        <Link to="/jobs">Jobs</Link> /
-      </p>
-      <h1>{name}</h1>
-      {spec?.description && <p>{spec.description}</p>}
-      <ErrorBox message={version.error} />
+      <Crumbs items={[{ label: "Jobs", to: "/jobs" }]} />
+      <PageHeader title={name}>{spec?.description && <Text mt="2">{spec.description}</Text>}</PageHeader>
+      {version.error && <ErrorState message={version.error} />}
 
-      <div className="grid">
+      <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
         <Section title="Versions">
           <VersionList
             key={name}
@@ -59,33 +62,35 @@ export function JobPage() {
         </Section>
 
         <Section title={v ? `Version ${v.version}` : "Version"}>
-          <Loading show={version.loading && !v} />
+          {version.loading && !v && <Loading />}
           {v && (
             <Facts
               items={[
                 ["Schedule", schedule ?? "manual"],
-                ["Code", <span className="mono">{v.codeRef}</span>],
-                ["Spec digest", <span className="mono">{v.specDigest.slice(0, 16)}</span>],
+                ["Code", <Text as="span" fontFamily="mono">{v.codeRef}</Text>],
+                ["Spec digest", <Text as="span" fontFamily="mono">{v.specDigest.slice(0, 16)}</Text>],
                 ["Deployed", formatTime(v.createdAt)],
               ]}
             />
           )}
         </Section>
-      </div>
+      </SimpleGrid>
 
       {current.data && <ScheduleSection schedule={current.data} />}
 
       <Section title="Graph">
-        {v && !spec && <p className="muted">The graph is unavailable: this version's spec could not be read.</p>}
+        {v && !spec && (
+          <Text color="fg.muted">The graph is unavailable: this version's spec could not be read.</Text>
+        )}
         {graph && <GraphView graph={graph} />}
       </Section>
 
       <Section title="Recent runs">
-        <ErrorBox message={recent.error} />
+        {recent.error && <ErrorState message={recent.error} />}
         {recent.data && <RunsTable runs={recent.data.runs} nowMs={Date.now()} showJob={false} />}
-        <p>
-          <Link to={`/runs?job=${encodeURIComponent(name)}`}>All runs of {name}</Link>
-        </p>
+        <Text mt="3">
+          <AppLink to={`/runs?job=${encodeURIComponent(name)}`}>All runs of {name}</AppLink>
+        </Text>
       </Section>
     </>
   );
@@ -96,25 +101,32 @@ export function JobPage() {
 function ScheduleSection({ schedule }: { schedule: JobSchedule }) {
   return (
     <Section title="Schedule">
-      <p>{schedule.description}</p>
-      {schedule.paused && <p className="muted">Paused{schedule.pauseNote ? `: ${schedule.pauseNote}` : ""}</p>}
+      <Text>{schedule.description}</Text>
+      {schedule.paused && (
+        <Text color="fg.muted">Paused{schedule.pauseNote ? `: ${schedule.pauseNote}` : ""}</Text>
+      )}
       {schedule.coverageWarning && (
-        <p className="warning" role="alert">
-          {schedule.coverageWarning}
-        </p>
+        <Alert.Root status="warning" role="alert" my="2">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{schedule.coverageWarning}</Alert.Description>
+          </Alert.Content>
+        </Alert.Root>
       )}
       {schedule.nextRunTimesUnavailable ? (
-        <p className="muted">Next runs unavailable: the scheduler could not be asked.</p>
+        <Text color="fg.muted">Next runs unavailable: the scheduler could not be asked.</Text>
       ) : schedule.nextRunTimes.length === 0 ? (
-        <p className="muted">No runs in the next 13 months.</p>
+        <Text color="fg.muted">No runs in the next 13 months.</Text>
       ) : (
         <>
-          <h3>Next runs ({schedule.timezone})</h3>
-          <ul>
+          <Heading as="h3" size="sm" mt="2" mb="1">
+            Next runs ({schedule.timezone})
+          </Heading>
+          <List.Root ps="5">
             {schedule.nextRunTimes.map((t, i) => (
-              <li key={i}>{formatInZone(t, schedule.timezone)}</li>
+              <List.Item key={i}>{formatInZone(t, schedule.timezone)}</List.Item>
             ))}
-          </ul>
+          </List.Root>
         </>
       )}
     </Section>
@@ -161,27 +173,34 @@ function VersionList({
 
   return (
     <>
-      <ErrorBox message={state.error} />
-      <ul className="versions">
+      {state.error && <ErrorState message={state.error} />}
+      <List.Root listStyle="none" gap="1">
         {state.versions.map((ver) => (
-          <li key={ver.version}>
-            <button
+          <List.Item key={ver.version}>
+            <Button
               type="button"
-              className={ver.version === selected ? "link active" : "link"}
+              variant="plain"
+              size="sm"
+              px="0"
+              // The selected version is the current one, in bold body text;
+              // the others look like links.
+              css={ver.version === selected ? { color: "fg", fontWeight: "bold" } : { ...linkStyle, fontWeight: "normal" }}
               aria-current={ver.version === selected ? "true" : undefined}
               onClick={() => onSelect(ver.version)}
             >
               v{ver.version}
-            </button>{" "}
-            <span className="muted">{formatTime(ver.createdAt)}</span>
-          </li>
+            </Button>{" "}
+            <Text as="span" color="fg.muted">
+              {formatTime(ver.createdAt)}
+            </Text>
+          </List.Item>
         ))}
-      </ul>
-      <Loading show={state.loading} />
+      </List.Root>
+      {state.loading && <Loading />}
       {state.next && !state.loading && (
-        <button type="button" onClick={() => void load(state.next)}>
+        <Button size="sm" variant="outline" mt="2" onClick={() => void load(state.next)}>
           Older versions
-        </button>
+        </Button>
       )}
     </>
   );

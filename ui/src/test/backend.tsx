@@ -1,8 +1,6 @@
 import { create, type JsonObject } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
-import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 
 import { App } from "../App";
@@ -40,6 +38,7 @@ import {
 } from "../gen/ajs/v1/run_pb";
 import { ScheduleService, type JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
+import { renderApp as renderWithProviders } from "./render";
 
 // Synthetic data only.
 export const validToken = "ajs_test-token";
@@ -189,6 +188,9 @@ export type Backend = {
   // The largest log page the fake serves, to exercise paging.
   logPageSize: number;
   listRuns: ReturnType<typeof vi.fn<(req: ListRunsRequest) => void>>;
+  // When set, ListRuns waits for the promise it returns before answering, so
+  // a test can hold a response in flight.
+  holdListRuns?: (req: ListRunsRequest) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<() => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
@@ -396,15 +398,18 @@ export function transportFor(b: Backend) {
           },
         });
         router.service(RunService, {
-          listRuns(req, ctx) {
+          async listRuns(req, ctx) {
             authed(ctx.requestHeader);
             b.listRuns(req);
+            // Answer from the data as of the request, then wait, so a held
+            // answer is the one its caller's namespace would have got.
             const runs = b.runs.filter(
               (r) =>
                 (!req.jobName || r.jobName === req.jobName) &&
                 (req.statuses.length === 0 || req.statuses.includes(r.status)) &&
                 (req.triggers.length === 0 || req.triggers.includes(r.trigger)),
             );
+            await b.holdListRuns?.(req);
             return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
           },
           getRun(req, ctx) {
@@ -484,9 +489,5 @@ export function renderApp(b: Backend, path: string, signedIn = true) {
   if (signedIn) {
     sessionStorage.setItem("ajs.token", validToken);
   }
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <App makeTransport={transportFor(b)} />
-    </MemoryRouter>,
-  );
+  return renderWithProviders(<App makeTransport={transportFor(b)} />, { initialEntries: [path] });
 }

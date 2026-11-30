@@ -1,47 +1,61 @@
-import { Link } from "react-router";
+import { Code, Text } from "@chakra-ui/react";
 
 import { formatCivilDate } from "../civilDate";
-import { ErrorBox, Loading } from "../components";
+import type { Calendar } from "../gen/ajs/v1/calendar_pb";
+import { AppLink } from "../ui/AppLink";
+import { DataTable, type DataColumn } from "../ui/DataTable";
+import { PageHeader } from "../ui/PageHeader";
+import { ErrorState, Loading } from "../ui/States";
 import { useClients } from "../useSession";
 import { useQuery } from "../useQuery";
 import { weekendText } from "./calendarText";
+
+const columns: DataColumn<Calendar>[] = [
+  {
+    id: "name",
+    header: "Name",
+    cell: ({ row }) => <AppLink to={`/calendars/${encodeURIComponent(row.original.name)}`}>{row.original.name}</AppLink>,
+  },
+  { id: "weekend", header: "Weekend", cell: ({ row }) => weekendText(row.original.weekendDays) },
+  {
+    id: "through",
+    header: "Holidays entered through",
+    cell: ({ row: { original: c } }) =>
+      c.holidaysThrough ? (
+        formatCivilDate(c.holidaysThrough)
+      ) : (
+        <Text as="span" color="fg.muted">
+          not entered
+        </Text>
+      ),
+  },
+];
 
 // CalendarsPage lists the namespace's business calendars. They are changed
 // with the CLI or the API (scope admin); the UI only shows them.
 export function CalendarsPage() {
   const { calendars } = useClients();
   const list = useQuery("calendars", () => calendars.listCalendars({ pageSize: 100 }));
-  const items = list.data?.calendars ?? [];
   return (
     <>
-      <h1>Calendars</h1>
-      <p className="muted">
-        Business calendars: weekend days and the holidays your team enters, with <span className="mono">ajs calendar</span>.
-      </p>
-      <ErrorBox message={list.error} />
-      <Loading show={list.loading && !list.data} />
-      {list.data && items.length === 0 && <p className="muted">No calendars yet.</p>}
-      {items.length > 0 && (
-        <table aria-label="Calendars">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Weekend</th>
-              <th>Holidays entered through</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map((c) => (
-              <tr key={c.name}>
-                <td>
-                  <Link to={`/calendars/${encodeURIComponent(c.name)}`}>{c.name}</Link>
-                </td>
-                <td>{weekendText(c.weekendDays)}</td>
-                <td>{c.holidaysThrough ? formatCivilDate(c.holidaysThrough) : <span className="muted">not entered</span>}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <PageHeader title="Calendars">
+        <Text color="fg.muted" mt="2">
+          Business calendars: weekend days and the holidays your team enters, with <Code>ajs calendar</Code>.
+        </Text>
+      </PageHeader>
+      {list.error && <ErrorState message={list.error} />}
+      {list.loading && !list.data ? (
+        <Loading />
+      ) : (
+        list.data && (
+          <DataTable
+            columns={columns}
+            data={list.data.calendars}
+            caption="Calendars"
+            empty="No calendars yet."
+            getRowId={(c) => c.name}
+          />
+        )
       )}
     </>
   );

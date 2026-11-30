@@ -20,6 +20,7 @@ import {
   version,
   type Backend,
 } from "./test/backend";
+import { accent } from "./test/style";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -43,7 +44,7 @@ describe("sign-in", () => {
     await user.type(screen.getByLabelText("API token"), validToken);
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("team-blue")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Jobs" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Jobs" })).toBeInTheDocument();
     expect(b.authHeaders).toContain(`Bearer ${validToken}`);
   });
 
@@ -59,6 +60,37 @@ describe("sign-in", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Sign out" }));
     expect(await screen.findByLabelText("API token")).toBeInTheDocument();
     expect(sessionStorage.getItem("ajs.token")).toBeNull();
+  });
+});
+
+describe("sign-out", () => {
+  it("does not show a held answer for one namespace to the next one signed in", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let calls = 0;
+    const b = backend({
+      namespace: "alpha",
+      jobs: [job("digest")],
+      runs: [run({ id: "aaaaaaaa-0000-0000-0000-000000000001", status: RunStatus.FAILED })],
+      holdListRuns: () => (calls++ === 0 ? held : undefined),
+    });
+    renderApp(b, "/jobs");
+    const user = userEvent.setup();
+    expect(await screen.findByText("alpha")).toBeInTheDocument();
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await user.type(await screen.findByLabelText("API token"), validToken);
+    b.namespace = "beta";
+    b.runs = [run({ id: "bbbbbbbb-0000-0000-0000-000000000002", status: RunStatus.SUCCEEDED })];
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("beta")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "digest" })).toBeInTheDocument();
+
+    act(() => release());
+    expect(await screen.findByText("succeeded")).toBeInTheDocument();
+    expect(screen.queryByText("failed")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "aaaaaaaa" })).not.toBeInTheDocument();
   });
 });
 
@@ -95,6 +127,17 @@ describe("job page", () => {
     expect(await screen.findByRole("link", { name: "11111111" })).toHaveAttribute("href", `/runs/${runID}`);
   });
 
+  it("styles the other versions as links and the selected one as the current version", async () => {
+    renderApp(backend(), "/jobs/digest");
+    const other = await screen.findByRole("button", { name: "v1" });
+    const selected = screen.getByRole("button", { name: "v2" });
+    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
+    expect(getComputedStyle(other).color).toBe(accent());
+    expect(getComputedStyle(other).textDecorationLine).toBe("underline");
+    expect(getComputedStyle(selected).color).not.toBe(accent());
+    expect(getComputedStyle(selected).fontWeight).toBe("700");
+  });
+
   it("says when a version's spec cannot be read", async () => {
     renderApp(backend({ versions: [version("digest", 2, { tasks: "broken" })] }), "/jobs/digest");
     expect(await screen.findByText(/graph is unavailable/)).toBeInTheDocument();
@@ -118,6 +161,46 @@ describe("runs page", () => {
     await waitFor(() =>
       expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ jobName: "digest", statuses: [RunStatus.FAILED] })),
     );
+    expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+  });
+
+  // Two runs: aaaaaaaa failed, bbbbbbbb succeeded.
+  const twoRuns = () => [
+    run({ id: "aaaaaaaa-0000-0000-0000-000000000001", status: RunStatus.FAILED }),
+    run({ id: "bbbbbbbb-0000-0000-0000-000000000002", status: RunStatus.SUCCEEDED }),
+  ];
+
+  it("shows the filtered runs when a filter is applied while the unfiltered list is loading", async () => {
+    let release = () => {};
+    const unfiltered = new Promise<void>((r) => (release = r));
+    const b = backend({ runs: twoRuns(), holdListRuns: (req) => (req.statuses.length === 0 ? unfiltered : undefined) });
+    renderApp(b, "/runs");
+    await screen.findByRole("button", { name: "Apply" });
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    act(() => release());
+    expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
+    expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] }));
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+  });
+
+  it("shows Loading, not the old filter's runs, while the filtered list loads", async () => {
+    let release = () => {};
+    const filtered = new Promise<void>((r) => (release = r));
+    const b = backend({ runs: twoRuns(), holdListRuns: (req) => (req.statuses.length > 0 ? filtered : undefined) });
+    renderApp(b, "/runs");
+    expect(await screen.findByRole("link", { name: "bbbbbbbb" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
+    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] })));
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
+
+    act(() => release());
     expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
   });
@@ -194,6 +277,15 @@ describe("runs page", () => {
 });
 
 describe("run page", () => {
+  it("keeps the spaces and wraps long values in the summary facts", async () => {
+    const retryOf = "1a2b3c4d-2222-3333-4444-555555555555";
+    renderApp(backend({ runs: [run({ retryOfRunId: retryOf, retryFromTaskId: "fetch" })] }), `/runs/${runID}`);
+    const value = (await screen.findByText("Retry of", { selector: "dt" })).nextSibling as HTMLElement;
+    expect(value.textContent).toBe("1a2b3c4d from task fetch");
+    expect(value.style.overflowWrap || getComputedStyle(value).overflowWrap).toBe("anywhere");
+    expect(getComputedStyle(value).display).toBe("block");
+  });
+
   it("shows task statuses, the timeline, redacted inputs, the trigger and no cost", async () => {
     renderApp(backend(), `/runs/${runID}`);
     expect(await screen.findByText("running", { selector: "h1 .badge" })).toBeInTheDocument();
@@ -770,5 +862,20 @@ describe("task logs", () => {
       "summarize[1] #1 line 0",
       "summarize[1] #1 line 1",
     ]);
+  });
+});
+
+describe("session expiry", () => {
+  it("unauthenticatedSignsOut: a revoked token mid-session returns to sign-in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderApp(backend(), `/runs/${runID}`);
+    await screen.findByRole("heading", { level: 1 });
+    // The token is revoked; the next poll fails with unauthenticated.
+    sessionStorage.setItem("ajs.token", "ajs_revoked");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(await screen.findByLabelText("API token")).toBeInTheDocument();
+    expect(sessionStorage.getItem("ajs.token")).toBeNull();
   });
 });

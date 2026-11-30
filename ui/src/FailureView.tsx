@@ -1,8 +1,9 @@
+import { Box, Button, Code, Heading, HStack, List, Text } from "@chakra-ui/react";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { LuTriangleAlert } from "react-icons/lu";
+import { useNavigate } from "react-router";
 
 import { errorMessage } from "./api";
-import { Badge, ErrorBox, JsonView, Loading } from "./components";
 import { formatTime } from "./format";
 import {
   FailureClass,
@@ -14,6 +15,11 @@ import {
 } from "./gen/ajs/v1/run_pb";
 import { redactText } from "./redact";
 import { baseTaskId, taskStatus, waitKind } from "./status";
+import { AppLink } from "./ui/AppLink";
+import { DataTable, type DataColumn } from "./ui/DataTable";
+import { JsonView } from "./ui/JsonView";
+import { ErrorState, Loading } from "./ui/States";
+import { StatusBadge } from "./ui/StatusBadge";
 import { useClients } from "./useSession";
 import { useQuery } from "./useQuery";
 
@@ -28,60 +34,69 @@ function taskLink(runId: string, rowId: string): string {
 
 type Waits = { approvals: readonly Approval[]; eventWaits: readonly EventWait[] };
 
+type HistoryRow = FailedTaskExplanation["history"][number];
+
+function historyColumns({ approvals, eventWaits }: Waits): DataColumn<HistoryRow>[] {
+  return [
+    { id: "attempt", header: "Attempt", cell: ({ row }) => row.original.attempt },
+    {
+      id: "status",
+      header: "Status",
+      cell: ({ row: { original: a } }) => (
+        <StatusBadge status={waitKind(taskStatus(a.status), baseTaskId(a.taskId), approvals, eventWaits)[0]} />
+      ),
+    },
+    { id: "finished", header: "Finished", cell: ({ row }) => formatTime(row.original.finishedAt) },
+    { id: "error", header: "Error", cell: ({ row }) => redactText(row.original.error) },
+  ];
+}
+
 function FailedTask({ runId, ft, approvals, eventWaits }: { runId: string; ft: FailedTaskExplanation } & Waits) {
   return (
-    <div className="failed-task">
-      <p>
+    <Box mt="4">
+      <Text>
         <strong>Failed task:</strong>{" "}
-        <Link to={taskLink(runId, ft.taskRowId)} className="mono">
+        <AppLink to={taskLink(runId, ft.taskRowId)} mono>
           {ft.taskRowId}
-        </Link>{" "}
-        <Badge label={classLabel(ft.classification)} tone="bad" /> after {ft.attempts} attempt(s) ·{" "}
-        <Link to={`${taskLink(runId, ft.taskRowId)}#logs`}>Logs</Link>
-      </p>
+        </AppLink>{" "}
+        <StatusBadge status={classLabel(ft.classification)} palette="red" icon={LuTriangleAlert} /> after {ft.attempts} attempt(s) ·{" "}
+        <AppLink to={`${taskLink(runId, ft.taskRowId)}#logs`}>Logs</AppLink>
+      </Text>
       {ft.error && (
-        <p className="error-text">
-          {ft.errorType && <span className="mono">{ft.errorType}: </span>}
+        <Text color="fg.error" my="2">
+          {ft.errorType && (
+            <Text as="span" fontFamily="mono">
+              {ft.errorType}:{" "}
+            </Text>
+          )}
           {redactText(ft.error)}
-        </p>
+        </Text>
       )}
-      <h3>Retry history</h3>
-      <table className="table" aria-label="Retry history">
-        <thead>
-          <tr>
-            <th>Attempt</th>
-            <th>Status</th>
-            <th>Finished</th>
-            <th>Error</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ft.history.map((a) => {
-            const [label, tone] = waitKind(taskStatus(a.status), baseTaskId(a.taskId), approvals, eventWaits);
-            return (
-              <tr key={a.attempt}>
-                <td>{a.attempt}</td>
-                <td>
-                  <Badge label={label} tone={tone} />
-                </td>
-                <td>{formatTime(a.finishedAt)}</td>
-                <td className="error-text">{redactText(a.error)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <h3>Last log lines</h3>
+      <Heading as="h3" size="sm" mt="3" mb="2">
+        Retry history
+      </Heading>
+      <DataTable
+        columns={historyColumns({ approvals, eventWaits })}
+        data={ft.history}
+        caption="Retry history"
+        empty="No attempts were recorded."
+        getRowId={(a) => String(a.attempt)}
+      />
+      <Heading as="h3" size="sm" mt="3" mb="2">
+        Last log lines
+      </Heading>
       {ft.lastLogs.length === 0 ? (
-        <p className="muted">No log lines were recorded for the last attempt.</p>
+        <Text color="fg.muted">No log lines were recorded for the last attempt.</Text>
       ) : (
-        <pre className="logs" aria-label="Last log lines">
+        <Code as="pre" display="block" p="3" overflow="auto" maxH="16rem" aria-label="Last log lines">
           {ft.lastLogs.map((l) => redactText(l.message)).join("\n")}
-        </pre>
+        </Code>
       )}
-      <h3>Inputs</h3>
-      {ft.inputs ? <JsonView value={ft.inputs} /> : <p className="muted">The task's inputs were not recorded.</p>}
-    </div>
+      <Heading as="h3" size="sm" mt="3" mb="2">
+        Inputs
+      </Heading>
+      {ft.inputs ? <JsonView value={ft.inputs} /> : <Text color="fg.muted">The task's inputs were not recorded.</Text>}
+    </Box>
   );
 }
 
@@ -115,83 +130,94 @@ export function FailureView({
     }
   };
 
+  const panel = { as: "section", "aria-label": "Failure explanation", borderWidth: "1px", borderColor: "status.red.border", rounded: "md", p: "4", mb: "4" } as const;
   if (!e) {
     return (
-      <section className="card failure" aria-label="Failure explanation">
-        <h2>Why it failed</h2>
-        <ErrorBox message={res.error} />
-        <Loading show={res.loading} />
-      </section>
+      <Box {...panel}>
+        <Heading as="h2" size="md" mb="3">
+          Why it failed
+        </Heading>
+        {res.error && <ErrorState message={res.error} />}
+        {res.loading && <Loading />}
+      </Box>
     );
   }
   const ft = e.failedTask;
   return (
-    <section className="card failure" aria-label="Failure explanation">
-      <h2>
-        Why it failed <Badge label={classLabel(e.classification)} tone="bad" />
-      </h2>
-      <p className="failure-summary">{redactText(e.summary)}</p>
+    <Box {...panel}>
+      <Heading as="h2" size="md" mb="3">
+        Why it failed <StatusBadge status={classLabel(e.classification)} palette="red" icon={LuTriangleAlert} />
+      </Heading>
+      <Text fontWeight="medium" mb="2">
+        {redactText(e.summary)}
+      </Text>
       {e.llmSummaryStatus === LlmSummaryStatus.OK && e.llmSummary && (
-        <blockquote className="llm-summary" aria-label="Model summary">
-          {redactText(e.llmSummary)} <span className="muted">(written by a language model)</span>
-        </blockquote>
+        <Box as="blockquote" aria-label="Model summary" borderStartWidth="3px" ps="3" my="2">
+          {redactText(e.llmSummary)}{" "}
+          <Text as="span" color="fg.muted">
+            (written by a language model)
+          </Text>
+        </Box>
       )}
       {e.path.length > 1 && (
-        <p>
+        <Text>
           <strong>Path:</strong>{" "}
           {e.path.map((t, i) => (
             <span key={t}>
               {i > 0 && " → "}
-              <Link to={taskLink(runId, t)} className="mono">
+              <AppLink to={taskLink(runId, t)} mono>
                 {t}
-              </Link>
+              </AppLink>
             </span>
           ))}
-        </p>
+        </Text>
       )}
       {e.suggestedSteps.length > 0 && (
         <>
-          <h3>Next steps</h3>
-          <ul aria-label="Next steps">
+          <Heading as="h3" size="sm" mt="3" mb="2">
+            Next steps
+          </Heading>
+          <List.Root aria-label="Next steps" ps="5">
             {e.suggestedSteps.map((s) => (
-              <li key={s}>{s}</li>
+              <List.Item key={s}>{s}</List.Item>
             ))}
-          </ul>
+          </List.Root>
         </>
       )}
       {mayRetry && (
-        <div className="actions">
-          <button type="button" onClick={() => void retry("")} disabled={retrying}>
+        <HStack gap="2" mt="3">
+          <Button size="sm" onClick={() => void retry("")} disabled={retrying}>
             Retry run
-          </button>
+          </Button>
           {ft && (
-            <button
-              type="button"
+            <Button
+              size="sm"
+              variant="outline"
               onClick={() => void retry(ft.taskId)}
               disabled={retrying}
               title={`Run ${ft.taskId} and what follows again, reusing the outputs of the tasks before it`}
             >
               Retry from failed task
-            </button>
+            </Button>
           )}
-        </div>
+        </HStack>
       )}
-      <ErrorBox message={retryError} />
+      {retryError && <ErrorState message={retryError} />}
       {ft && <FailedTask runId={runId} ft={ft} approvals={approvals} eventWaits={eventWaits} />}
       {e.otherFailedTasks.length > 0 && (
-        <p>
+        <Text mt="3">
           <strong>Other failed tasks:</strong>{" "}
           {e.otherFailedTasks.map((o, i) => (
             <span key={o.taskRowId}>
               {i > 0 && ", "}
-              <Link to={taskLink(runId, o.taskRowId)} className="mono">
+              <AppLink to={taskLink(runId, o.taskRowId)} mono>
                 {o.taskRowId}
-              </Link>{" "}
+              </AppLink>{" "}
               ({classLabel(o.classification)})
             </span>
           ))}
-        </p>
+        </Text>
       )}
-    </section>
+    </Box>
   );
 }
