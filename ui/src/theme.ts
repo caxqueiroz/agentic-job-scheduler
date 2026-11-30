@@ -63,6 +63,8 @@ const statusStyles: Record<string, Omit<StatusStyle, "label">> = {
   skipped: { palette: "gray", icon: LuSkipForward },
   cancelling: { palette: "orange", icon: LuOctagonAlert },
   late: { palette: "orange", icon: LuCircleAlert },
+  "not started": { palette: "gray", icon: LuClock },
+  failing: { palette: "red", icon: LuCircleX },
   "timed out": { palette: "orange", icon: LuTimerOff },
   waiting: { palette: "purple", icon: LuHourglass },
   "waiting for event": { palette: "purple", icon: LuHourglass },
@@ -74,6 +76,9 @@ const neutral: Omit<StatusStyle, "label"> = { palette: "gray", icon: LuCircleHel
 // statusStyle returns the palette, icon and label of a status; an unknown
 // status gets a neutral style.
 export function statusStyle(status: string): StatusStyle {
-  const s = Object.hasOwn(statusStyles, status) ? statusStyles[status] : neutral;
-  return { ...s, label: status };
+  // Dynamic labels such as "failing (3 done so far)" or "succeeded (3/3)"
+  // follow their leading word; "succeeded (no items)" is a plain success.
+  const lead = status.split(" (")[0];
+  const key = [status, lead].find((k) => Object.hasOwn(statusStyles, k));
+  return { ...(key === undefined ? neutral : statusStyles[key]), label: status };
 }
