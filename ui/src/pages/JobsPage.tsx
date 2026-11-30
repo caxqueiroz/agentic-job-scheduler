@@ -13,6 +13,7 @@ import { Scope } from "../gen/ajs/v1/token_pb";
 import { filterableRunStatuses, runStatus } from "../status";
 import { utcTitle, zoneTime } from "../time";
 import { AppLink } from "../ui/AppLink";
+import { linkStyle } from "../theme";
 import { DataTable, type DataColumn } from "../ui/DataTable";
 import { usePageChrome } from "../shell/pageChrome";
 import { isMac } from "../shell/shortcut";
@@ -356,7 +357,6 @@ function TriggerAction({ name, canRun, onTrigger }: { name: string; canRun: bool
   );
 }
 
-const linkStyle = { color: "var(--chakra-colors-link)" };
 const truncate = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 
 // JobCard is one job as an Airflow Dag card: a grey header strip with the name,
@@ -369,8 +369,8 @@ function JobCard({ j, canRun, toggle, onTrigger }: { j: JobSummary; canRun: bool
   return (
     <Box role="listitem" data-job-card={j.name} bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" overflow="hidden">
       <Flex align="center" gap="3" px="3" py="2" bg="bg.muted" borderBottomWidth="1px" borderColor="card.border">
-        <Link asChild fontWeight="semibold" fontSize="14px" minW="0" flex="1" _hover={{ textDecoration: "underline" }} css={{ textDecoration: "none" }}>
-          <RouterLink to={to} title={j.name} style={{ ...linkStyle, ...truncate }}>
+        <Link asChild fontWeight="semibold" fontSize="14px" minW="0" flex="1" css={linkStyle}>
+          <RouterLink to={to} title={j.name} style={truncate}>
             {j.name}
           </RouterLink>
         </Link>
@@ -394,8 +394,8 @@ function JobCard({ j, canRun, toggle, onTrigger }: { j: JobSummary; canRun: bool
         <CardField label="Latest run">
           {latest && latestAt ? (
             <Flex gap="2" align="center">
-              <Link asChild css={{ textDecoration: "none" }} _hover={{ textDecoration: "underline" }}>
-                <RouterLink to={`/runs/${latest.id}`} title={utcTitle(latestAt)} style={linkStyle}>
+              <Link asChild css={linkStyle}>
+                <RouterLink to={`/runs/${latest.id}`} title={utcTitle(latestAt)}>
                   {stamp(latestAt)}
                 </RouterLink>
               </Link>

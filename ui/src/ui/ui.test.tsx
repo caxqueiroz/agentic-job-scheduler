@@ -109,7 +109,8 @@ describe("PageHeader", () => {
     expect(getComputedStyle(h).fontSize).toBe("18px");
     expect(getComputedStyle(h).fontWeight).toBe("600");
     unmount();
-    renderApp(<PageHeader title="Jobs" hideTitle />);
+    renderApp(<PageHeader title="Jobs" hideTitle badge={<span>beta</span>} />);
+    expect(screen.getByText("beta")).toBeVisible();
     const hidden = screen.getByRole("heading", { level: 1, name: "Jobs" });
     expect(getComputedStyle(hidden.parentElement!).position).toBe("absolute");
   });

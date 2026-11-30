@@ -106,6 +106,13 @@ describe("JobsPage cards", () => {
     expect(within(n).getByRole("button", { name: "Trigger" })).toBeEnabled();
   });
 
+  it("styles the job name with the shared link style: brand blue, no underline at rest", async () => {
+    open(backend({ jobSummaries: threeJobs() }));
+    const link = await screen.findByRole("link", { name: "nightly" });
+    expect(getComputedStyle(link).color).toBe("rgb(29, 78, 216)");
+    expect(getComputedStyle(link).textDecorationLine).toBe("none");
+  });
+
   it("a job with nothing shows dashes and No runs yet", async () => {
     open(backend({ jobSummaries: [summary("idle")] }));
     await screen.findByRole("link", { name: "idle" });

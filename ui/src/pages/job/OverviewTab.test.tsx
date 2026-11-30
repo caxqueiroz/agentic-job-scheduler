@@ -195,6 +195,15 @@ describe("OverviewTab", () => {
     expect(await screen.findByText("No failures.")).toBeInTheDocument();
   });
 
+  it("right-aligns the number columns of Slowest tasks", async () => {
+    show(backend({ taskStats: { tasks: [taskStats("slow", { durationP50: durationFromMs(20_000) })] } }));
+    const table = await screen.findByRole("table", { name: "Slowest tasks" });
+    for (const name of ["p50", "p95", "Failure rate", "Cost"]) {
+      expect(getComputedStyle(within(table).getByRole("columnheader", { name })).textAlign).toBe("right");
+    }
+    expect(getComputedStyle(within(table).getByRole("columnheader", { name: "Task" })).textAlign).toBe("left");
+  });
+
   it("reads the trend of the slowest tasks as text", async () => {
     show(
       backend({

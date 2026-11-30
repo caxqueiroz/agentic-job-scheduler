@@ -111,11 +111,13 @@ function costColumns(linkFor: (rowId: string) => string): DataColumn<CostRow>[] 
     {
       id: "tokens",
       header: "Tokens",
+      meta: { align: "end" },
       cell: ({ row }) => formatTokens(sumUsage(row.original.attempts.map((a) => a.usage))) ?? none,
     },
     {
       id: "cost",
       header: "Cost",
+      meta: { align: "end" },
       cell: ({ row }) => formatCost(sumUsage(row.original.attempts.map((a) => a.usage))) ?? none,
     },
   ];

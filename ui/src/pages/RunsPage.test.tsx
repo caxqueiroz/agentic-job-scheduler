@@ -30,6 +30,12 @@ describe("RunsPage", () => {
     expect(screen.getByRole("tab", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
   });
 
+  it("hides the Runs heading visually under the tab bar but keeps it for readers", async () => {
+    renderApp(backend(), "/runs");
+    const h1 = await screen.findByRole("heading", { level: 1, name: "Runs" });
+    expect(getComputedStyle(h1.parentElement!).position).toBe("absolute");
+  });
+
   it("has no Apply button; filters apply at once and Clear filters resets", async () => {
     const b = backend({ runs: [run({ status: RunStatus.FAILED }), run({ id: id(4), status: RunStatus.SUCCEEDED })] });
     renderApp(b, "/runs");

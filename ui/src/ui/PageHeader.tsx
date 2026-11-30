@@ -15,11 +15,14 @@ type Props = {
 // right, and content (facts, notes) below.
 export function PageHeader({ title, badge, actions, hideTitle, children }: Props) {
   return (
-    <Box mb={hideTitle && !actions && !children ? "0" : "3"}>
+    <Box mb={hideTitle && !actions && !children && !badge ? "0" : "3"}>
       {hideTitle ? (
-        <VisuallyHidden>
-          <Heading as="h1">{title}</Heading>
-        </VisuallyHidden>
+        <>
+          <VisuallyHidden>
+            <Heading as="h1">{title}</Heading>
+          </VisuallyHidden>
+          {badge && <Box mb="2">{badge}</Box>}
+        </>
       ) : (
         <Flex align="center" justify="space-between" gap="3" wrap="wrap">
           <Heading as="h1" fontSize="18px" lineHeight="24px" fontWeight="600">

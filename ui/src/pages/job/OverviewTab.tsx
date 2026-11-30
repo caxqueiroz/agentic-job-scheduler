@@ -217,17 +217,19 @@ const optDuration = (d: Duration | undefined) => {
 
 const taskColumns: DataColumn<TaskStats>[] = [
   { id: "task", header: "Task", cell: ({ row: { original: t } }) => t.taskId },
-  { id: "p50", header: "p50", cell: ({ row: { original: t } }) => optDuration(t.durationP50) },
-  { id: "p95", header: "p95", cell: ({ row: { original: t } }) => optDuration(t.durationP95) },
+  { id: "p50", header: "p50", cell: ({ row: { original: t } }) => optDuration(t.durationP50), meta: { align: "end" } },
+  { id: "p95", header: "p95", cell: ({ row: { original: t } }) => optDuration(t.durationP95), meta: { align: "end" } },
   {
     id: "failureRate",
     header: "Failure rate",
+    meta: { align: "end" },
     cell: ({ row: { original: t } }) => (t.runs > 0 ? `${Math.round((t.failed / t.runs) * 100)}%` : none),
   },
   { id: "trend", header: "Trend", cell: ({ row: { original: t } }) => trend(ms(t.durationP50), ms(t.previousP50)) },
   {
     id: "cost",
     header: "Cost",
+    meta: { align: "end" },
     cell: ({ row: { original: t } }) =>
       t.costPusd > 0n ? `$${pusdToUsd(t.costPusd)}${t.costIncomplete ? " (incomplete)" : ""}` : none,
   },

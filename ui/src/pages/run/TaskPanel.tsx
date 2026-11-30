@@ -349,7 +349,7 @@ function attemptColumns(ctx: RunContext, taskId: string, fanOut: boolean, nowMs:
     { id: "started", header: "Start", cell: ({ row }) => <When at={row.original.startedAt} /> },
     { id: "finished", header: "End", cell: ({ row }) => <When at={row.original.finishedAt} /> },
     { id: "duration", header: "Duration", cell: ({ row: { original: a } }) => durationBetween(a.startedAt, a.finishedAt, nowMs) },
-    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none },
+    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none, meta: { align: "end" } },
     { id: "error", header: "Error", cell: ({ row: { original: a } }) => (a.error ? redactText(a.error) : none) },
   ];
 }
@@ -405,8 +405,8 @@ function TaskUsage({ attempts, fanOut }: { attempts: TaskRun[]; fanOut: boolean 
   const columns: DataColumn<TaskRun>[] = [
     { id: "attempt", header: "Attempt", cell: ({ row: { original: a } }) => (fanOut ? `${a.taskId} ` : "") + `#${a.attempt}` },
     { id: "model", header: "Model", cell: ({ row: { original: a } }) => [a.provider, a.model].filter(Boolean).join(" ") || none },
-    { id: "tokens", header: "Tokens", cell: ({ row }) => formatTokens(row.original.usage) ?? none },
-    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none },
+    { id: "tokens", header: "Tokens", cell: ({ row }) => formatTokens(row.original.usage) ?? none, meta: { align: "end" } },
+    { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none, meta: { align: "end" } },
   ];
   return (
     <>

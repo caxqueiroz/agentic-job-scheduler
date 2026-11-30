@@ -64,7 +64,7 @@ export function RunsPage() {
   return (
     <>
       <ListTabs current="Runs" />
-      <PageHeader title="Runs" />
+      <PageHeader title="Runs" hideTitle />
       <RunsBrowser />
     </>
   );
