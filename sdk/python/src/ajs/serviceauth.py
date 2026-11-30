@@ -303,14 +303,15 @@ def signer(
 ) -> Signer:
     """A signer for one tool call: reads the signing key and the client
     certificate's SPIFFE ID (files are read for every call, so rotated
-    secrets are picked up)."""
+    secrets are picked up). A file that cannot be read is an
+    :class:`AgentConfigError` that names no path."""
     if not crypto_available():
         raise AgentConfigError(task, EXTRA_HINT)
     root = clienttls.secrets_root(task, env)
     key = load_signing_key(
-        clienttls.secret_path(assertion.signing_key, root, task, "assertion").read_bytes(), task
+        clienttls.read_secret(assertion.signing_key, root, task, "assertion"), task
     )
-    sub = spiffe_id(clienttls.secret_path(tls.cert, root, task).read_bytes(), task)
+    sub = spiffe_id(clienttls.read_secret(tls.cert, root, task), task)
     claims = {
         "iss": assertion.issuer,
         "aud": assertion.audience,

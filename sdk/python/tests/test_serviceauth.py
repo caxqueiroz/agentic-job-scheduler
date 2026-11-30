@@ -7,8 +7,11 @@ synthetic.
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import io
 import json
+import logging
 import subprocess
 import sys
 import time
@@ -26,9 +29,11 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.x509.oid import ExtendedKeyUsageOID
 from fakehttp import FakeServer, Reply, Seen
 from pki import CA, server_context
+from temporalio.exceptions import ApplicationError
+from temporalio.testing import ActivityEnvironment
 
 import ajs
-from ajs import agent, clienttls, runtime, serviceauth, tools
+from ajs import agent, clienttls, runtime, serviceauth, tools, worker
 from ajs.errors import AgentConfigError, ToolError
 
 SPIFFE_ID = "spiffe://example.test/ns/ajs/sa/worker"
@@ -461,6 +466,108 @@ def test_the_client_certificate_needs_exactly_one_spiffe_id(env: Env, uris: list
         with pytest.raises(AgentConfigError, match="exactly one SPIFFE ID"):
             call(signed_task())
     assert srv.seen == []
+
+
+UNREADABLE = [
+    ("signing key", PermissionError),
+    ("signing key", FileNotFoundError),
+    ("client certificate", PermissionError),
+    ("client certificate", FileNotFoundError),
+]
+
+
+def _fail_reading(
+    env: Env, which: str, error: type[OSError], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Make reading one secret file fail as the OS would, with the file's
+    path in the error: not readable, or removed after it was resolved."""
+    target = (env.root / (SIGNER_NAME if which == "signing key" else TLS.cert)).resolve()
+    real = Path.read_bytes
+
+    def read_bytes(self: Path) -> bytes:
+        if self.resolve() == target:
+            raise error(13 if error is PermissionError else 2, "synthetic read failure", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+
+
+def _texts(exc: BaseException | None) -> list[str]:
+    """Every text of an exception and of its whole cause/context chain."""
+    out: list[str] = []
+    while exc is not None:
+        out += [str(exc), repr(exc), repr(exc.args)]
+        exc = exc.__cause__ or exc.__context__
+    return out
+
+
+@pytest.mark.parametrize(("which", "error"), UNREADABLE)
+def test_secret_files_that_cannot_be_read_are_config_errors_without_paths(
+    env: Env, monkeypatch: pytest.MonkeyPatch, which: str, error: type[OSError]
+) -> None:
+    _fail_reading(env, which, error, monkeypatch)
+    with env.server() as srv:
+        tools.configure(http_tool(srv.url))
+        task = signed_task()
+        with captured_logs() as logs, running(task) as ctx:
+            with pytest.raises(AgentConfigError, match="cannot be read") as e:
+                agent.finish({"items": ["a"]}, task, ctx)
+            f = agent.failure(e.value, ctx)
+    assert srv.seen == []
+    assert f.safe and f.non_retryable
+    assert e.value.__cause__ is None and e.value.__context__ is None
+    for text in (*_texts(e.value), f.message, json.dumps(f.details), logs.getvalue()):
+        assert str(env.root) not in text and str(env.root.resolve()) not in text
+    assert_safe_exception(e.value)
+
+
+@pytest.mark.parametrize(("which", "error"), UNREADABLE)
+def test_the_worker_logs_unreadable_secrets_without_paths_or_tracebacks(
+    env: Env, monkeypatch: pytest.MonkeyPatch, which: str, error: type[OSError]
+) -> None:
+    _fail_reading(env, which, error, monkeypatch)
+    payload = {
+        "namespace_id": "ns-1",
+        "run_id": "run-1",
+        "job_version_id": "v-1",
+        "task_id": "rank",
+        "item_index": None,
+        "attempt": 1,
+        "kind": "tool",
+        "function": "tests:rank",
+        "args": {},
+        "config": signed_task().config,
+        "idempotency_mode": "idempotent",
+        "output_schema": None,
+    }
+    buf = io.StringIO()
+    handler = logging.StreamHandler(buf)
+    root = logging.getLogger()
+    old = root.level
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    try:
+        with env.server() as srv:
+            tools.configure(http_tool(srv.url))
+            act = worker.make_activity(
+                "tests:rank",
+                lambda: {"items": ["a"]},
+                worker.Config(module="tests", task_queue="q"),
+                None,
+            )
+            with pytest.raises(ApplicationError) as info:
+                asyncio.run(ActivityEnvironment().run(act, payload))
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(old)
+    err = info.value
+    assert srv.seen == []
+    assert err.type == "AgentConfigError" and err.non_retryable and err.__cause__ is None
+    assert "cannot be read" in err.message
+    logged = buf.getvalue()
+    assert "Traceback" not in logged and "cannot be read" in logged
+    for text in (err.message, repr(err.details), logged):
+        assert str(env.root) not in text and str(env.root.resolve()) not in text
 
 
 def test_tokens_and_claims_stay_out_of_errors_and_logs(env: Env) -> None:

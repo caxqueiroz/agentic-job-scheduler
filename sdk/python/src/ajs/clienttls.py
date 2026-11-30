@@ -162,6 +162,23 @@ def secret_path(name: str, root: Path, task: str, setting: str = "tls") -> Path:
     return path
 
 
+def read_secret(name: str, root: Path, task: str, setting: str = "tls") -> bytes:
+    """The contents of the file a secret name stands for. A file that cannot
+    be read (gone since it was resolved, not readable, a read error) is an
+    :class:`AgentConfigError` whose message names no path; it is raised
+    outside the ``except`` block, so the OS error and its path are not in
+    the exception's context either."""
+    path = secret_path(name, root, task, setting)
+    data: bytes | None = None
+    try:
+        data = path.read_bytes()
+    except OSError:
+        data = None
+    if data is None:
+        raise AgentConfigError(task, f"a file named in {setting} cannot be read")
+    return data
+
+
 def _no_password() -> bytes:
     # Without a callback OpenSSL would prompt on the terminal for the
     # password of an encrypted key and block the worker.
