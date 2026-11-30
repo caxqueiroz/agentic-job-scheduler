@@ -55,7 +55,7 @@ describe("calendar cards", () => {
     expect(await pill("none")).toHaveAttribute("data-tone", "red");
   });
 
-  it("shows weekend chips, the holiday count, the next holiday and the jobs that use it", async () => {
+  it("links the whole card and shows a micro heatmap, the year's stats and the jobs that use it", async () => {
     today("2026-12-01");
     const b = backend({
       calendars: [calendar("br")],
@@ -64,13 +64,25 @@ describe("calendar cards", () => {
     renderApp(b, "/calendars");
     const card = await screen.findByRole("article", { name: "br" });
     expect(within(card).getByRole("link", { name: "br" })).toHaveAttribute("href", "/calendars/br");
-    expect(within(card).getByText("Sat")).toBeInTheDocument();
-    expect(within(card).getByText("Sun")).toBeInTheDocument();
-    expect(await within(card).findByText("Dec 25 · Synthetic Winter Day")).toBeInTheDocument();
-    expect(within(card).getByLabelText("Holidays this year")).toHaveTextContent("2");
-    expect(await within(card).findByText("2 jobs")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
+    const map = await within(card).findByRole("img", { name: /^Year 2026/ });
+    expect(map.querySelector('[data-date="2026-12-25"]')).toHaveAttribute("data-kind", "holiday");
+    expect(map.querySelector('[data-date="2026-12-05"]')).toHaveAttribute("data-kind", "weekend");
+    expect(map.querySelector('[data-date="2026-12-01"]')).toHaveAttribute("data-today", "true");
+    expect(within(card).getByTestId("stats")).toHaveTextContent(
+      "259 business days in 2026 · 2 holidays · Next: Synthetic Winter Day, in 24 days",
+    );
+    const used = within(card).getByRole("group", { name: "Used by" });
+    expect(await within(used).findByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
+    expect(within(used).getByRole("link", { name: "report" })).toBeInTheDocument();
     expect(within(card).queryByRole("link", { name: "other" })).not.toBeInTheDocument();
+  });
+
+  it("says when no holiday is ahead and no job uses the calendar", async () => {
+    today("2026-12-26");
+    renderApp(backend({ calendars: [calendar("br")] }), "/calendars");
+    const card = await screen.findByRole("article", { name: "br" });
+    await waitFor(() => expect(within(card).getByTestId("stats")).toHaveTextContent("259 business days in 2026 · 2 holidays · No holiday ahead"));
+    expect(await within(card).findByText("No job uses it yet")).toBeInTheDocument();
   });
 
   it("asks for a 31-day window of schedules", async () => {
@@ -122,31 +134,75 @@ describe("calendar cards", () => {
 });
 
 describe("calendar page", () => {
-  it("shades weekends, fills holidays with their name and outlines today", async () => {
+  it("draws a year heatmap: weekends grey, holidays with their name, today ringed", async () => {
     today("2026-12-10");
-    const { container } = renderApp(backend({ calendars: [calendar("br")] }), "/calendars/br");
+    renderApp(backend({ calendars: [calendar("br")] }), "/calendars/br");
     await screen.findByRole("table", { name: "Holidays in 2026" });
-    const cell = (d: string) => container.querySelector(`[data-date="${d}"]`)!;
+    const map = screen.getByRole("img", { name: /^Year 2026/ });
+    const cell = (d: string) => map.querySelector(`[data-date="${d}"]`)!;
     expect(cell("2026-12-25")).toHaveAttribute("data-kind", "holiday");
-    expect(cell("2026-12-25")).toHaveAttribute("title", expect.stringContaining("Synthetic Winter Day"));
+    expect(cell("2026-12-25").querySelector("title")).toHaveTextContent("Fri, Dec 25, 2026 · Synthetic Winter Day");
     expect(cell("2026-12-05")).toHaveAttribute("data-kind", "weekend"); // a Saturday
     expect(cell("2026-12-07")).toHaveAttribute("data-kind", "business");
     expect(cell("2026-12-10")).toHaveAttribute("data-today", "true");
     expect(cell("2026-12-11")).not.toHaveAttribute("data-today");
-    expect(container.querySelectorAll("[data-month]")).toHaveLength(12);
+    expect(map.querySelectorAll("[data-date]")).toHaveLength(365);
+    expect(map.querySelectorAll("[data-month]")).toHaveLength(12);
+    expect(map).toHaveTextContent("Mon");
+    expect(map).toHaveTextContent("Wed");
+    expect(map).toHaveTextContent("Fri");
     const legend = screen.getByRole("list", { name: "Legend" });
     expect(legend).toHaveTextContent("Business day");
     expect(legend).toHaveTextContent("Weekend");
     expect(legend).toHaveTextContent("Holiday");
+    expect(legend).toHaveTextContent("Today");
   });
 
-  it("has crumbs, dates and the coverage pill in the header card", async () => {
+  it("lists upcoming holidays across the year's end with a date badge and the days to go", async () => {
+    today("2026-12-01");
+    const holidays = [
+      create(HolidaySchema, { date: "2026-01-01", name: "Synthetic New Year" }),
+      create(HolidaySchema, { date: "2026-12-25", name: "Synthetic Winter Day" }),
+      create(HolidaySchema, { date: "2027-01-01", name: "Synthetic New Year 2027" }),
+    ];
+    renderApp(backend({ calendars: [calendar("br", { holidays, holidaysThrough: "2027-12-31" })] }), "/calendars/br");
+    const list = await screen.findByRole("list", { name: "Upcoming holidays" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items).toHaveLength(2);
+    expect(items[0]).toHaveTextContent("Dec25");
+    expect(items[0]).toHaveTextContent("Synthetic Winter Day");
+    expect(items[0]).toHaveTextContent("Friday");
+    expect(items[0]).toHaveTextContent("in 24 days");
+    expect(items[1]).toHaveTextContent("Jan1");
+    expect(items[1]).toHaveTextContent("Synthetic New Year 2027");
+    expect(items[1]).toHaveTextContent("in 31 days");
+  });
+
+  it("says when no holiday is ahead", async () => {
+    today("2026-12-01");
+    renderApp(backend({ calendars: [calendar("br", { holidays: [], holidaysThrough: "" })] }), "/calendars/br");
+    expect(await screen.findByText("No upcoming holidays entered.")).toBeInTheDocument();
+  });
+
+  it("has crumbs, the coverage pill and the year's numbers in the header card", async () => {
     today("2026-12-01");
     renderApp(backend({ calendars: [calendar("br")] }), "/calendars/br");
     const header = await screen.findByRole("region", { name: "Calendar br" });
     expect(within(header).getByTestId("coverage")).toHaveTextContent("Ends in 30 days");
-    expect(within(header).getByText(/Created/)).toBeInTheDocument();
-    expect(within(header).getByText(/Updated/)).toBeInTheDocument();
+    expect(within(header).getByRole("group", { name: "Business days in 2026" })).toHaveTextContent("259");
+    expect(within(header).getByRole("group", { name: "Holidays in 2026" })).toHaveTextContent("2");
+    expect(within(header).getByRole("group", { name: "Weekend" })).toHaveTextContent("Sat, Sun");
+    expect(within(header).getByRole("group", { name: "Holidays entered through" })).toHaveTextContent("Thu, Dec 31, 2026");
+  });
+
+  it("opens the holiday editor in the Holidays tab", async () => {
+    today("2026-06-01");
+    const user = userEvent.setup();
+    renderApp(backend({ scopes: admin, calendars: [calendar("br")] }), "/calendars/br");
+    await user.click(await screen.findByRole("tab", { name: "Jobs" }));
+    await user.click(screen.getByRole("button", { name: "Edit holidays" }));
+    const panel = await screen.findByRole("tabpanel", { name: "Holidays" });
+    expect(within(panel).getByRole("region", { name: "Edit holidays" })).toBeInTheDocument();
   });
 
   it("changes the year with the selector and the arrows", async () => {
@@ -164,6 +220,7 @@ describe("calendar page", () => {
     expect(within(t27).getByText("Synthetic New Year 2027")).toBeInTheDocument();
     expect(within(t27).getByText("Friday")).toBeInTheDocument();
     expect(screen.getByLabelText("Year")).toHaveValue("2027");
+    expect(screen.getByRole("group", { name: "Holidays in 2027" })).toHaveTextContent("1");
     await user.selectOptions(screen.getByLabelText("Year"), "2026");
     expect(await screen.findByRole("table", { name: "Holidays in 2026" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Previous year" }));
