@@ -1,5 +1,6 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
 import { Box, Code, Heading, SimpleGrid, Text } from "@chakra-ui/react";
+import { LuRecycle } from "react-icons/lu";
 import { useParams } from "react-router";
 
 import { hasScope } from "../api";
@@ -256,7 +257,7 @@ function attemptColumns({ fanOut, runId, taskId, allApprovals, allEventWaits, no
               {" "}
               <AppLink to={`/runs/${a.reusedFromRunId}`}>
                 <span title="Outputs reused from the retried run">
-                  <StatusBadge status="reused" palette="blue" />
+                  <StatusBadge status="reused" palette="blue" icon={LuRecycle} />
                 </span>
               </AppLink>
             </>

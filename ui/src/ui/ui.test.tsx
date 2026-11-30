@@ -1,7 +1,9 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { LuTriangleAlert } from "react-icons/lu";
 import { describe, expect, it, vi } from "vitest";
 
+import { iconPaths, unknownIcon } from "../test/icons";
 import { renderApp } from "../test/render";
 import { DataTable, type DataColumn } from "./DataTable";
 import { PageHeader } from "./PageHeader";
@@ -18,6 +20,28 @@ describe("StatusBadge", () => {
       expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     },
   );
+
+  it("shows the unknown icon on an unknown status", () => {
+    renderApp(<StatusBadge status="mystery" />);
+    expect(screen.getByText("mystery").querySelector("svg")?.innerHTML).toBe(unknownIcon);
+  });
+
+  it.each(["timeout", "rate limit", "tool error", "model refusal", "reused"])(
+    "shows the given icon on %s, a label with its own palette, never the unknown one",
+    (label) => {
+      renderApp(<StatusBadge status={label} palette="red" icon={LuTriangleAlert} />);
+      const svg = screen.getByText(label).querySelector("svg");
+      expect(svg).toHaveAttribute("aria-hidden", "true");
+      expect(svg?.innerHTML).not.toBe(unknownIcon);
+      expect(svg?.innerHTML).toBe(iconPaths(LuTriangleAlert));
+    },
+  );
+
+  it("shows no icon on a label with its own palette and icon null", () => {
+    renderApp(<StatusBadge status="unspecified" palette="red" icon={null} />);
+    expect(screen.getByText("unspecified")).toHaveClass("badge");
+    expect(screen.getByText("unspecified").querySelector("svg")).toBeNull();
+  });
 
   it("adds the late text", () => {
     renderApp(<StatusBadge status="running" late="late by 5 minutes" />);

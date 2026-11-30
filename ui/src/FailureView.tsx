@@ -1,5 +1,6 @@
 import { Box, Button, Code, Heading, HStack, List, Text } from "@chakra-ui/react";
 import { useState } from "react";
+import { LuTriangleAlert } from "react-icons/lu";
 import { useNavigate } from "react-router";
 
 import { errorMessage } from "./api";
@@ -58,7 +59,7 @@ function FailedTask({ runId, ft, approvals, eventWaits }: { runId: string; ft: F
         <AppLink to={taskLink(runId, ft.taskRowId)} mono>
           {ft.taskRowId}
         </AppLink>{" "}
-        <StatusBadge status={classLabel(ft.classification)} palette="red" /> after {ft.attempts} attempt(s) ·{" "}
+        <StatusBadge status={classLabel(ft.classification)} palette="red" icon={LuTriangleAlert} /> after {ft.attempts} attempt(s) ·{" "}
         <AppLink to={`${taskLink(runId, ft.taskRowId)}#logs`}>Logs</AppLink>
       </Text>
       {ft.error && (
@@ -145,7 +146,7 @@ export function FailureView({
   return (
     <Box {...panel}>
       <Heading as="h2" size="md" mb="3">
-        Why it failed <StatusBadge status={classLabel(e.classification)} palette="red" />
+        Why it failed <StatusBadge status={classLabel(e.classification)} palette="red" icon={LuTriangleAlert} />
       </Heading>
       <Text fontWeight="medium" mb="2">
         {redactText(e.summary)}
