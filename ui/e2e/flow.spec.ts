@@ -32,6 +32,26 @@ async function deployAndStart(request: APIRequestContext, jobName: string): Prom
   return started.run.id;
 }
 
+// deployScheduled deploys a one-task job with a weekly schedule, so the
+// Schedules page has a row for it. The run it starts stays pending too.
+async function deployScheduled(request: APIRequestContext, jobName: string) {
+  await call(request, "ajs.v1.JobService/DeployJobVersion", {
+    jobName,
+    codeRef: "registry.example/e2e-digest:1",
+    spec: {
+      specFormat: 1,
+      name: jobName,
+      tasks: [{ id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" }],
+      schedule: { cron: "0 9 * * 1", timezone: "UTC" },
+    },
+  });
+}
+
+// section finds a page section by its heading.
+function section(page: Page, title: string) {
+  return page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+}
+
 async function signIn(page: Page) {
   await page.goto("/");
   await page.getByLabel("API token").fill(token);
@@ -51,7 +71,13 @@ function contrastOf(el: Element): number {
     return 0.2126 * r + 0.7152 * g + 0.0722 * b;
   };
   const style = getComputedStyle(el);
-  const [hi, lo] = [luminance(style.color), luminance(style.backgroundColor)].sort((a, b) => b - a);
+  // The text sits on the nearest ancestor with an opaque background.
+  let bg: Element | null = el;
+  while (bg && /rgba\(.*,\s*0\)$|transparent/.test(getComputedStyle(bg).backgroundColor)) {
+    bg = bg.parentElement;
+  }
+  const back = bg ? getComputedStyle(bg).backgroundColor : "rgb(255, 255, 255)";
+  const [hi, lo] = [luminance(style.color), luminance(back)].sort((a, b) => b - a);
   return (hi + 0.05) / (lo + 0.05);
 }
 
@@ -85,6 +111,15 @@ test("dark mode: the page is dark and the run's status badge is readable", async
   expect(scheme.dark || scheme.colorScheme === "dark", JSON.stringify(scheme)).toBe(true);
   const ratio = await badge.evaluate(contrastOf);
   expect(ratio, `badge contrast ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+
+  // Home is dark too, and a health tile's state is readable.
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  const health = section(page, "Health");
+  const apiState = health.getByText("OK", { exact: true }).first();
+  await expect(apiState).toBeVisible();
+  const tileRatio = await apiState.evaluate(contrastOf);
+  expect(tileRatio, `health tile contrast ${tileRatio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
 });
 
 test("phone: navigate with the menu; no page scrolls sideways", async ({ page, request }, info) => {
@@ -100,6 +135,13 @@ test("phone: navigate with the menu; no page scrolls sideways", async ({ page, r
   };
 
   await signIn(page);
+  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(section(page, "Health")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await viaMenu("Schedules");
+  await expect(page.getByRole("heading", { name: "Schedules", level: 1 })).toBeVisible();
+  await expect(section(page, "All schedules")).toBeVisible();
+  await expectNoSidewaysScroll(page);
   await viaMenu("Runs");
   await expect(page.getByRole("heading", { name: "Runs", level: 1 })).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -168,6 +210,7 @@ test("sign in, see a job's graph, open a run and cancel it", async ({ page, requ
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Namespace:")).toContainText("e2e");
 
+  await page.goto("/jobs");
   await page.getByLabel("Search", { exact: true }).fill(jobName);
   await page.getByRole("link", { name: jobName }).click();
   await expect(page.getByRole("heading", { name: jobName })).toBeVisible();
@@ -254,6 +297,50 @@ test("follow a waiting approval's logs live and approve it", async ({ page, requ
     await expect(page.getByText("Trigger", { exact: true }).locator("..")).toContainText("manual");
   } finally {
     // publish waits for a Python worker that this namespace does not have.
+    await call(request, "ajs.v1.RunService/CancelRun", { runId: runID });
+  }
+});
+
+test("home, jobs and schedules show the stack's state", async ({ page, request }, info) => {
+  test.skip(token === "", "AJS_E2E_TOKEN is not set: run through deploy/smoke.sh e2e");
+  const jobName = `e2e-pages-${info.project.name}-${Date.now()}`;
+  await deployScheduled(request, jobName);
+  const started = await call<{ run: { id: string } }>(request, "ajs.v1.RunService/StartRun", { jobName });
+  const runID = started.run.id;
+
+  try {
+    await signIn(page);
+    // Sign-in lands on Home.
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+
+    const health = section(page, "Health");
+    await expect(health).toContainText(/API\s*OK/);
+
+    const last24 = section(page, "Last 24 hours");
+    await expect(last24).toContainText(/Pending\s*\d+/);
+    await expect(last24.getByRole("link", { name: /^Failed\s*\d+$/ })).toHaveAttribute("href", /^\/runs\?.*status=/);
+
+    // Jobs: a row for the job, a bar for its run, and the run's page.
+    await page.goto("/jobs");
+    await page.getByLabel("Search", { exact: true }).fill(jobName);
+    const row = page.getByRole("row").filter({ hasText: jobName });
+    await expect(row).toHaveCount(1);
+    const bars = row.getByRole("list", { name: "Recent runs" }).getByRole("link");
+    await expect(bars.first()).toBeVisible();
+    await bars.first().click();
+    await expect(page).toHaveURL(/\/runs\/[0-9a-f-]+$/);
+    await expect(page.locator("h1 .badge")).toHaveText(/pending|running/);
+
+    // Schedules: the month, and the job's schedule in the table.
+    await page.goto("/schedules");
+    await expect(page.getByRole("heading", { name: "Schedules", level: 1 })).toBeVisible();
+    const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date());
+    await expect(page.getByRole("heading", { name: month, level: 2 })).toBeVisible();
+    const table = section(page, "All schedules");
+    await expect(table.getByRole("row").filter({ hasText: jobName })).toHaveCount(1);
+  } finally {
+    // The run waits for a Python worker that this namespace does not have.
     await call(request, "ajs.v1.RunService/CancelRun", { runId: runID });
   }
 });

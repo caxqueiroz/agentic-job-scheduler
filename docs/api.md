@@ -56,7 +56,36 @@ AJS_TOKEN=ajs_... ajs token create --api http://127.0.0.1:8080 \
 ## Services
 
 **AuthService.** `WhoAmI` returns the namespace, scopes and ID of the
-caller's token. The UI calls it to sign in and to show the namespace.
+caller's token, and `token_name`, the token's name. The UI calls it to
+sign in and to show the namespace and the token name.
+
+**InsightsService.** The read-side views behind the UI's Home, Jobs and
+Schedules pages. Every RPC needs scope `read` and is scoped to the token's
+namespace. The aggregate RPCs take an IANA `time_zone`, and their buckets
+start at local midnight or hour in that zone.
+
+- `GetSystemHealth` returns the state of each part (`ok`, `degraded`, `down`,
+  `unknown` or `off`) with a short detail that never carries a URL or a
+  secret: API, Postgres, Temporal, orchestrator, the run reconciler, the
+  schedule reconciler, the Slack sender, and the workers. A job counts
+  against worker health only when it has a pending or running run, or a
+  scheduled run due within 1 hour; the API caches Temporal's answer about
+  pollers for 30 seconds. With Temporal down the call still answers, with
+  the Temporal, orchestrator and workers parts `unknown` or `down`.
+- `ListJobSummaries` returns one row per job: latest version, schedule,
+  next run, the most recent runs and the counts of succeeded, failed and
+  cancelled runs over the range. At most 100 recent runs per job
+  (`recent_runs`). It filters by name, latest status and whether the job
+  has a schedule, and pages with `page_token`.
+- `GetRunStats` returns run counts, duration percentiles, tokens and cost per
+  bucket (hour, day or week) over a range, for one job or the namespace. A
+  range is at most 400 days and at most 400 buckets.
+- `ListSchedules` returns every schedule of the namespace with its run times
+  in a window. The window is at most 32 days (768 hours, so a local month
+  with a fall-back hour fits) and each schedule gets at most 200 times; when
+  there are more, `truncated` is set and `run_dates` lists each local date
+  with a run, so a dense schedule such as `* * * * *` still shows on every
+  day.
 
 **JobService.** `DeployJobVersion` stores a job spec (JSON, from the Python
 SDK) and a code reference (a container image or package version) as a new,
@@ -73,8 +102,10 @@ input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on
 the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
-`ListRuns` filters by job, statuses, triggers, creation time and `late`
-(only runs that went past their job's `late_after`), newest first.
+`ListRuns` filters by job, statuses, triggers, creation time, `late`
+(only runs that went past their job's `late_after`), `waiting_for_approval`
+(runs with an approval still waiting) and `waiting_for_event` (runs waiting
+for an event), newest first.
 A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
 late it is: until it ends, now minus `late_at`; after, `finished_at` minus
 `late_at`.
@@ -297,9 +328,10 @@ skipped:
   re-applies a schedule 30 days before its 13 months run out.
 - `GetSchedule` (and the deploy response) show the `calendar`,
   `businessDay`, the rule in words (`description`, e.g. "1st business day of
-  the month at 10:00, America/Sao_Paulo, calendar br") and the next 5 run
-  times as Temporal reports them (`next_run_times`;
-  `next_run_times_unavailable` when Temporal can't be asked).
+  the month at 10:00, America/Sao_Paulo, calendar br") and the next 20 run
+  times (`next_run_times`). The API computes them from the schedule and its
+  calendar, so they are there when Temporal is down and they skip holidays
+  the same way the Temporal Schedule does.
 - After the calendar's `holidays_through`, runs skip weekend days only.
   From 60 days before, the schedule carries a `coverage_warning`: "calendar
   br has holidays only through 2026-12-31; runs after that ignore holidays".

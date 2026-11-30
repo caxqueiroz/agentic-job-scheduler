@@ -77,10 +77,31 @@ Sign in to the UI at http://127.0.0.1:3000 with a token that has scope
 ### The UI
 
 The UI is a React app on Chakra UI v3 with an Airflow-style layout: a
-sidebar for Jobs, Runs and Calendars, and a header with the namespace, the
-search and the theme toggle. On a phone the sidebar becomes a drawer behind
+sidebar for Home, Jobs, Runs, Schedules and Calendars, and a header with the
+namespace, the token's name, the search and the theme toggle. On a phone the sidebar becomes a drawer behind
 the "Menu" button.
 
+- **Home** (`/`, where sign-in lands) is the state of the system at a
+  glance. Health tiles show one part each as an icon and a word:
+  - *API* and *Postgres* answer this page's own calls.
+  - *Temporal* is the server the workflows run on; *Orchestrator* is the
+    process that runs them.
+  - *Workers* is OK when every active job (one with a pending or running run,
+    or a run scheduled within 1 hour) has a Python worker polling its task
+    queue; the jobs without one are listed. Down means none do.
+  - *Run reconciler*, *Schedule reconciler* and *Slack alerts* show the time
+    of their last good pass; they turn amber when it is late and red when it
+    is very late (see [deploying.md](deploying.md#component-heartbeats)).
+  Below the tiles: *Last 24 hours* (run counts, each linking to the filtered
+  Runs list), *Failing now* (jobs whose latest run failed), *Late runs*,
+  runs *Waiting for approval* or *for an event*, and *Next runs*.
+- **Jobs** (`/jobs`) lists every job with its schedule, next run, latest
+  status, a strip of recent runs (each bar links to its run) and the success
+  rate over 30 days. A job that never ran shows "No runs yet". With scope
+  `run` you can pause or resume a schedule with the Active switch.
+- **Schedules** (`/schedules`) shows when jobs will run, in a Week or Month
+  calendar (holidays marked), above an "All schedules" table. Times show in
+  your browser's zone; a schedule's rule text stays in its own zone.
 - **Theme:** it follows your system setting. The header toggle switches
   between light, dark and system; the choice is kept in `localStorage`
   under `ajs.colorMode`.

@@ -41,10 +41,10 @@ export function Header({ namespace, tokenName, scopes, onSignOut, onOpenMenu, on
       <Text title="Namespace of your token" fontSize="sm" color="fg.muted" truncate>
         Namespace: <strong>{namespace}</strong>
       </Text>
-      <Text title="Name of your token" fontSize="sm" truncate>
+      <Text title="Name of your token" fontSize="sm" truncate display={{ base: "none", md: "block" }}>
         {tokenName}
       </Text>
-      <Flex gap="1" wrap="wrap" aria-label="Token scopes">
+      <Flex gap="1" wrap="wrap" aria-label="Token scopes" display={{ base: "none", md: "flex" }}>
         {scopes.map((s) => (
           <Badge key={s} size="sm" variant="subtle">
             {scopeNames[s] ?? "unknown"}
