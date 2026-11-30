@@ -141,14 +141,19 @@ export function JobsPage() {
   const loadMore = async (token: string) => {
     setMore({ key: filterKey, rows: extra?.rows ?? [], next: token, busy: true, error: null, pages: extra?.pages ?? 0 });
     const key = filterKey;
+    // A stale answer is dropped, but its page is no longer loading: coming
+    // back to that filter offers Load more again instead of a stuck spinner.
+    const settle = () => setMore((m) => (m.key === key ? { ...m, busy: false } : m));
     try {
       const res = await request(token);
       if (keyNow.current !== key) {
+        settle();
         return;
       }
       setMore((m) => ({ key: filterKey, rows: [...(m.key === filterKey ? m.rows : []), ...res.jobs], next: res.nextPageToken, busy: false, error: null, pages: (m.key === filterKey ? m.pages : 0) + 1 }));
     } catch (err) {
       if (keyNow.current !== key) {
+        settle();
         return;
       }
       setMore((m) => ({ ...m, busy: false, error: errorMessage(err) }));

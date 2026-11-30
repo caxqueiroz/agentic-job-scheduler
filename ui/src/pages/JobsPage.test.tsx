@@ -190,6 +190,25 @@ describe("JobsPage cards", () => {
     expect(await screen.findByRole("link", { name: "idle" })).toBeInTheDocument();
     expect(b.listJobSummaries).toHaveBeenLastCalledWith(expect.objectContaining({ pageToken: "2" }));
   });
+
+  it("is not stuck loading after a Load more answer arrives for a filter left behind", async () => {
+    const b = backend({ jobSummaries: threeJobs(), summaryPageSize: 2 });
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    open(b);
+    await screen.findByRole("link", { name: "nightly" });
+    b.holdListJobSummaries = (req) => (req.pageToken && req.latestStatuses.length === 0 ? gate : undefined);
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await waitFor(() => expect(b.listJobSummaries).toHaveBeenLastCalledWith(expect.objectContaining({ pageToken: "2" })));
+    // Leave for another filter while the page is on its way, let it land, come back.
+    await userEvent.click(screen.getByRole("button", { name: "Failed" }));
+    await waitFor(() => expect(url()).toBe("/jobs?status=failed"));
+    release();
+    await new Promise((r) => setTimeout(r, 50));
+    await userEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(await screen.findByRole("button", { name: "Load more" })).toBeInTheDocument();
+    expect(screen.queryByText("Loading more…")).not.toBeInTheDocument();
+  });
 });
 
 describe("JobsPage filters, sort and view", () => {

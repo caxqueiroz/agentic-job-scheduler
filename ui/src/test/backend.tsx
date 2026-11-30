@@ -14,6 +14,7 @@
 //                   (PermissionDenied unless scopes holds ADMIN, but the
 //                   spy still records the call: assert not.toHaveBeenCalled())
 //   holdListJobEvents  holds a ListJobEvents answer until its promise settles.
+//   holdListJobSummaries  likewise for ListJobSummaries.
 //   insightsError   fails the three Insights RPCs; eventsError the two event
 //                   RPCs; webhooksError ListWebhooks.
 // Builders: runBrief, taskCell, gridRow, taskStats, jobFailure, jobEvent,
@@ -372,6 +373,7 @@ export type Backend = {
   holdListRuns?: (req: ListRunsRequest) => Promise<void> | undefined;
   // Likewise for ListJobEvents: the answer waits for the returned promise.
   holdListJobEvents?: (req: ListJobEventsRequest) => Promise<void> | undefined;
+  holdListJobSummaries?: (req: ListJobSummariesRequest) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<(runId: string) => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
@@ -556,9 +558,10 @@ export function transportFor(b: Backend) {
             if (b.insightsError) throw b.insightsError;
             return create(GetSystemHealthResponseSchema, b.health);
           },
-          listJobSummaries(req, ctx) {
+          async listJobSummaries(req, ctx) {
             authed(ctx.requestHeader);
             b.listJobSummaries(req);
+            await b.holdListJobSummaries?.(req);
             if (b.insightsError) throw b.insightsError;
             // Filters like the API; the latest run is recentRuns[0].
             const all = b.jobSummaries.filter(
