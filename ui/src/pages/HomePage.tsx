@@ -5,6 +5,7 @@ import type { IconType } from "react-icons";
 import { LuActivity, LuCalendarClock, LuChartColumn, LuChartPie, LuCircleCheck, LuTriangleAlert, LuX } from "react-icons/lu";
 import { Link as RouterLink } from "react-router";
 
+import { StatsBucket, type JobSummary } from "../gen/ajs/v1/insights_pb";
 import { usePageChrome } from "../shell/pageChrome";
 import { statusStyle } from "../theme";
 import { CountBadge } from "../ui/CountBadge";
@@ -13,13 +14,13 @@ import { StateIcon } from "../ui/StateIcon";
 import { useQuery, type Query } from "../useQuery";
 import { useClients } from "../useSession";
 import { Health } from "./home/Health";
-import { jobCounts, type JobCounts } from "./home/jobCounts";
+import { jobList, type JobListKind } from "./home/jobCounts";
 import { NeedsAttention, Upcoming } from "./home/Lists";
 import { panelOf } from "./home/panel";
 import { HomeCard, HomeLink, InlineError } from "./home/parts";
 import { splitPercent } from "./home/percent";
 import { defaultRange, rangeText, ranges, type RangeKey } from "./home/range";
-import { Sparkline } from "./home/Sparkline";
+import { HourBars } from "./home/Sparkline";
 import { browserZone, chartRows, statsBucket, successRate, useRunStats } from "./home/stats";
 
 // The chart (and recharts) loads in its own chunk after the page shows.
@@ -42,29 +43,31 @@ function useUpcoming() {
   );
 }
 
-function useJobCounts() {
+// useJobList is one card's own listing; a failing one breaks only that card.
+function useJobList(kind: JobListKind) {
   const { insights } = useClients();
-  return useQuery("home:job-counts", () => jobCounts(insights), { pollMs });
+  return useQuery(`home:jobs:${kind}`, () => jobList(insights, kind), { pollMs });
 }
 
 export function HomePage() {
   usePageChrome({ crumbs: [{ value: "Home" }] });
   const [range, setRange] = useState<RangeKey>(defaultRange);
-  const counts = useJobCounts();
+  // Failed jobs feed both their card and Needs attention.
+  const failed = useJobList("failed");
   const upcoming = useUpcoming();
   return (
     <>
       <PageHeader title="Home" />
       <Stack gap="4">
         <Coverage q={upcoming} />
-        <Kpis counts={counts} />
+        <Kpis failed={failed} />
         <RunsOverTime range={range} setRange={setRange} />
         <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }} gap="4" alignItems="stretch">
           <RunStates range={range} />
           <Health />
         </Grid>
         <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }} gap="4" alignItems="stretch">
-          <NeedsAttention counts={counts} />
+          <NeedsAttention failedJobs={failed} />
           <Upcoming q={upcoming} />
         </Grid>
       </Stack>
@@ -118,7 +121,9 @@ type KpiProps = {
   color: string;
   value: ReactNode;
   caption: ReactNode;
-  extra?: ReactNode;
+  // A full-width strip along the bottom (the hourly bars); the caption then
+  // sits beside the number.
+  footer?: ReactNode;
   error?: string | null;
   onRetry?: () => void;
 };
@@ -142,7 +147,13 @@ const kpiBox = {
 // Kpi is a stat card: label, a 28 px number and a caption, with an icon
 // chip. It opens the list behind the number; on error it is not a link and
 // holds its own Retry.
-function Kpi({ to, label, icon, color, value, caption, extra, error, onRetry }: KpiProps) {
+function Kpi({ to, label, icon, color, value, caption, footer, error, onRetry }: KpiProps) {
+  const captionText = (
+    <Text as="span" fontSize="12px" color="fg.muted" truncate title={typeof caption === "string" ? caption : undefined}>
+      {caption}
+    </Text>
+  );
+  const strip = !error && footer;
   const body = (
     <>
       <Flex align="center" justify="space-between" gap="2">
@@ -153,20 +164,15 @@ function Kpi({ to, label, icon, color, value, caption, extra, error, onRetry }: 
           <Icon as={icon} boxSize="3.5" />
         </Flex>
       </Flex>
-      <Flex align="flex-end" justify="space-between" gap="2" minW="0">
-        <Text as="span" fontSize="28px" fontWeight="semibold" lineHeight="34px" color={error ? "fg.muted" : color} fontVariantNumeric="tabular-nums">
+      <Flex align="baseline" gap="2" minW="0">
+        <Text as="span" fontSize="28px" fontWeight="semibold" lineHeight="34px" color={error ? "fg.muted" : color} fontVariantNumeric="tabular-nums" flexShrink={0}>
           {error ? "—" : value}
         </Text>
-        {!error && extra}
+        {strip && captionText}
       </Flex>
-      <Flex align="center" gap="2" minH="24px" minW="0">
-        {error && onRetry ? (
-          <InlineError message={error} onRetry={onRetry} />
-        ) : (
-          <Text as="span" fontSize="12px" color="fg.muted" truncate title={typeof caption === "string" ? caption : undefined}>
-            {caption}
-          </Text>
-        )}
+      {/* The bottom row is 32 px in every card, so the cards line up. */}
+      <Flex align="flex-end" gap="2" h="32px" minW="0">
+        {error && onRetry ? <InlineError message={error} onRetry={onRetry} /> : strip ? footer : captionText}
       </Flex>
     </>
   );
@@ -187,11 +193,14 @@ function localInput(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-function Kpis({ counts }: { counts: Query<JobCounts> }) {
+function Kpis({ failed }: { failed: Query<JobSummary[]> }) {
+  const running = useJobList("running");
+  const scheduled = useJobList("scheduled");
   const stats = useRunStats("24h");
-  const c = counts.data;
-  const n = (v: number | undefined) => (v === undefined ? "…" : v);
+  const n = (q: Query<JobSummary[]>) => (q.data === undefined ? "…" : q.data.length);
+  const paused = scheduled.data?.filter((j) => j.schedule?.paused).length ?? 0;
   const rate = successRate(stats.data?.total, stats.data?.buckets ?? []);
+  const hours = chartRows(stats.data?.buckets ?? [], StatsBucket.HOUR, browserZone()).map((r) => ({ label: r.time, succeeded: r.succeeded, failed: r.failed }));
   const after = new URLSearchParams({ after: localInput(new Date(Date.now() - day)) });
   return (
     <Box as="section" aria-labelledby="home-stats">
@@ -201,26 +210,28 @@ function Kpis({ counts }: { counts: Query<JobCounts> }) {
         </Heading>
       </VisuallyHidden>
       <Grid templateColumns={{ base: "repeat(2, minmax(0, 1fr))", xl: "repeat(4, minmax(0, 1fr))" }} gap={{ base: "3", md: "4" }}>
-        <Kpi to="/jobs?status=failed" label="Failed jobs" icon={LuX} color="state.failed.solid" value={n(c?.failed)} caption="Latest run failed" error={counts.error} onRetry={counts.reload} />
+        <Kpi to="/jobs?status=failed" label="Failed jobs" icon={LuX} color="state.failed.solid" value={n(failed)} caption="Latest run failed" error={failed.error} onRetry={failed.reload} />
         <Kpi
           to="/jobs?status=running"
           label="Running now"
           icon={LuActivity}
           color="state.running.solid"
-          value={n(c?.running)}
+          value={n(running)}
           caption="Latest run in progress"
-          error={counts.error}
-          onRetry={counts.reload}
+          error={running.error}
+          onRetry={running.reload}
         />
+        {/* The number is what the link lists: every scheduled job, paused
+            ones included; the caption splits it. */}
         <Kpi
           to="/jobs?scheduled=1"
-          label="Active schedules"
+          label="Scheduled jobs"
           icon={LuCalendarClock}
           color="brand.solid"
-          value={n(c?.active)}
-          caption="Schedules not paused"
-          error={counts.error}
-          onRetry={counts.reload}
+          value={n(scheduled)}
+          caption={scheduled.data === undefined ? "" : `${scheduled.data.length - paused} active · ${paused} paused`}
+          error={scheduled.error}
+          onRetry={scheduled.reload}
         />
         <Kpi
           to={`/runs?${after}`}
@@ -228,8 +239,8 @@ function Kpis({ counts }: { counts: Query<JobCounts> }) {
           icon={LuCircleCheck}
           color="state.succeeded.solid"
           value={stats.data === undefined ? "…" : rate.percent === null ? "—" : `${rate.percent}%`}
-          caption={rate.finished === 0 ? "No finished runs" : `${rate.finished} finished runs`}
-          extra={stats.data && <Sparkline points={rate.points} label="Hourly success rate" color="state.succeeded.solid" />}
+          caption={rate.finished === 0 ? "No finished runs" : `of ${rate.finished} finished runs`}
+          footer={stats.data && <HourBars bars={hours} label="Hourly runs, succeeded and failed" />}
           error={stats.error}
           onRetry={stats.reload}
         />
