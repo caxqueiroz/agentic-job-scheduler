@@ -207,16 +207,6 @@ logs or errors, and the webhook URL is never logged.
 
 ## Operating it
 
-### Component heartbeats
-
-The run reconciler, the schedule reconciler and the Slack sender each record
-their last good pass in the `component_heartbeats` table (one row per
-component and replica; it is system data, with no namespace). Home's health
-tiles show the newest pass across replicas: amber when it is older than 3
-loop intervals and red when it is older than 10. A replica that dies leaves
-its rows behind; rows older than 1 day are pruned. A component with no row yet shows as unknown ("no pass yet"), and the Slack
-sender shows as off when `AJS_SECRET_KEY` is not set.
-
 - **Metrics:** Prometheus `/metrics` on the API (`METRICS_PORT`, 9090: RPCs)
   and the orchestrator (`METRICS_PORT`, 9091: runs, task attempts, tokens,
   cost and Temporal's worker metrics;
@@ -232,3 +222,14 @@ sender shows as off when `AJS_SECRET_KEY` is not set.
   `AJS_EXPLAIN_LLM_SUMMARY=true` and the explainer runs.
 - **Schedules:** pause one with `ScheduleService/PauseSchedule` (scope
   `run`); it stays paused across deploys.
+
+### Component heartbeats
+
+The run reconciler, the schedule reconciler and the Slack sender each record
+their last good pass in the `component_heartbeats` table (one row per
+component and replica; it is system data, with no namespace). Home's health
+tiles show the newest pass across replicas: amber when it is older than 3
+loop intervals and red when it is older than 10. A replica that dies leaves
+its rows behind; rows older than 1 day are pruned. A component with no row
+yet shows as unknown ("no pass yet"), and the Slack sender shows as off when
+`AJS_SECRET_KEY` is not set.
