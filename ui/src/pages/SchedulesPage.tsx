@@ -180,7 +180,7 @@ function ScheduleCard({ s }: { s: ScheduledJob }) {
   const next = nextRuns(s, now, nextShown);
   return (
     <Box as="article" aria-label={sc.jobName} bg="card.bg" borderWidth="1px" borderColor="card.border" rounded="md" p="3" minW="0" colorPalette={jobHue(sc.jobName)}>
-      <Flex align="center" gap="2" minW="0" mb="1">
+      <Flex data-card-header align="center" gap="2" minW="0" mb="1">
         <Box w="10px" h="10px" rounded="full" bg={sc.paused ? "fg.subtle" : "colorPalette.solid"} flexShrink={0} aria-hidden="true" />
         <Box flex="1" minW="0" fontSize="14px" fontWeight="semibold" truncate title={sc.jobName}>
           <Box asChild color="link" textDecoration="none" _hover={{ textDecoration: "underline" }}>
@@ -188,7 +188,7 @@ function ScheduleCard({ s }: { s: ScheduledJob }) {
           </Box>
         </Box>
         {sc.paused ? (
-          <PausedBadge note={sc.pauseNote} />
+          <PausedBadge />
         ) : (
           <Flex as="span" align="center" gap="1" rounded="full" px="2" fontSize="12px" lineHeight="20px" bg="green.subtle" color="green.fg" flexShrink={0}>
             <LuCircleCheck aria-hidden="true" size={12} />
@@ -199,6 +199,11 @@ function ScheduleCard({ s }: { s: ScheduledJob }) {
       <Text fontSize="13px" color="fg.muted" mb="2">
         {sc.description}
       </Text>
+      {sc.paused && sc.pauseNote && (
+        <Text fontSize="13px" fontStyle="italic" color="fg.muted" mb="2" lineClamp={2} overflowWrap="anywhere" title={sc.pauseNote}>
+          {sc.pauseNote}
+        </Text>
+      )}
       {(sc.calendar || sc.coverageWarning) && (
         <Flex gap="2" wrap="wrap" align="center" mb="2" fontSize="12px">
           {sc.calendar && (
@@ -208,7 +213,7 @@ function ScheduleCard({ s }: { s: ScheduledJob }) {
             </Flex>
           )}
           {sc.coverageWarning && (
-            <Flex align="flex-start" gap="1" color="fg.warning" title={sc.coverageWarning} minW="0">
+            <Flex align="flex-start" gap="1" color="orange.fg" title={sc.coverageWarning} minW="0">
               <Box as="span" mt="3px" flexShrink={0}>
                 <LuTriangleAlert aria-hidden="true" size={12} />
               </Box>

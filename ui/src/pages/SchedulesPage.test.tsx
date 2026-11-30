@@ -278,7 +278,8 @@ describe("SchedulesPage", () => {
       expect(within(within(nightly).getByRole("list", { name: "Next runs" })).getAllByRole("listitem")).toHaveLength(3);
       expect(within(nightly).getByText(/^in /)).toBeInTheDocument();
       const weekly = within(section).getByRole("article", { name: "weekly" });
-      expect(within(weekly).getByText(/Paused/)).toHaveTextContent("holiday freeze");
+      expect(within(weekly).getByText("Paused")).toBeInTheDocument();
+      expect(within(weekly).getByText("holiday freeze")).toBeInTheDocument();
       expect(within(weekly).queryByRole("list", { name: "Next runs" })).not.toBeInTheDocument();
     });
 
@@ -286,6 +287,17 @@ describe("SchedulesPage", () => {
       const next = new Date(Date.now() + 3 * 86_400_000 + 3_600_000);
       open(backend({ scheduledJobs: [sj("nightly", { times: [local(2027, 2, 10, 10)], next })] }), "/schedules?view=month&date=2027-02-15");
       expect(within(await card("nightly")).getByText(/^in 3d/)).toBeInTheDocument();
+    });
+
+    it("keep a long pause note out of the header, so the name keeps its room", async () => {
+      const note = "frozen until the quarter-end audit finishes ".repeat(4).trim();
+      open(backend({ scheduledJobs: [sj("weekly", { paused: true, pauseNote: note })] }));
+      const c = await card("weekly");
+      const badge = within(c).getByText("Paused");
+      expect(badge).not.toHaveTextContent("audit");
+      const shown = within(c).getByText(note);
+      expect(shown).toHaveAttribute("title", note);
+      expect(badge.closest("[data-card-header]")).not.toContainElement(shown);
     });
 
     it("show no next run without one", async () => {

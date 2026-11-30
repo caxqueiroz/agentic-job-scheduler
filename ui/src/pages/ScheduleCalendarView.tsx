@@ -107,7 +107,7 @@ function DateNumber({ date, today, muted }: { date: number; today: boolean; mute
       fontSize="12px"
       fontWeight="semibold"
       bg={today ? "brand.solid" : undefined}
-      color={today ? "white" : muted ? "fg.subtle" : "fg.muted"}
+      color={today ? "white" : muted ? "fg.muted" : "fg"}
     >
       {date}
     </Flex>
@@ -477,14 +477,13 @@ function CalendarChip({ name }: { name: string }) {
   );
 }
 
-export function PausedBadge({ note }: { note?: string }) {
-  const text = note ? `Paused: ${note}` : "Paused";
+// PausedBadge says a schedule is paused; its note, which can be long, goes
+// elsewhere so the badge never crowds the job name.
+export function PausedBadge() {
   return (
-    <Flex as="span" align="center" gap="1" bg="bg.emphasized" color="fg" rounded="full" px="2" fontSize="12px" lineHeight="20px" minW="0" title={text}>
-      <LuPause aria-hidden="true" size={12} style={{ flexShrink: 0 }} />
-      <Text as="span" truncate>
-        {text}
-      </Text>
+    <Flex as="span" align="center" gap="1" bg="bg.emphasized" color="fg" rounded="full" px="2" fontSize="12px" lineHeight="20px" flexShrink={0}>
+      <LuPause aria-hidden="true" size={12} />
+      Paused
     </Flex>
   );
 }
@@ -527,7 +526,7 @@ export function ScheduleTimeline({ rows, days, todayKey }: TimelineProps) {
                 borderColor="card.border"
                 bg={today ? "brand.tint" : isWeekend(key) ? weekendBg : undefined}
               >
-                <Text fontSize="11px" lineHeight="14px" color={today ? "brand.solid" : "fg.muted"} fontWeight={today ? "semibold" : "medium"}>
+                <Text fontSize="11px" lineHeight="14px" color={today ? "link" : "fg.muted"} fontWeight={today ? "semibold" : "medium"}>
                   {i === 0 || d.getDate() === 1 ? `${weekdays[(d.getDay() + 6) % 7]} · ${shortMonth.format(d)}` : weekdays[(d.getDay() + 6) % 7]}
                 </Text>
                 <DateNumber date={d.getDate()} today={today} />
