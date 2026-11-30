@@ -541,7 +541,7 @@ type EventWait struct {
 	ReceivedAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=received_at,json=receivedAt,proto3" json:"received_at,omitempty"`
 	// The event that ended the wait. Empty unless received.
 	EventId string `protobuf:"bytes,8,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
-	// The run the wait belongs to. Set by ListJobEventWaits.
+	// The run the wait belongs to. Set by ListJobEventWaits and GetRun.
 	RunId         string `protobuf:"bytes,9,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

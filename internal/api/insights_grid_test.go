@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 )
 
@@ -307,5 +308,25 @@ func TestTaskGridNoRuns(t *testing.T) {
 	}
 	if len(r.GetRuns()) != 0 {
 		t.Errorf("runs = %v", r.GetRuns())
+	}
+}
+
+func TestTaskGridRunningDurationUsesInjectedClock(t *testing.T) {
+	clock := &lateClock{now: time.Date(2026, 3, 2, 10, 0, 0, 0, time.UTC)}
+	h := newHarness(t, func(d *api.Deps) { d.Now = clock.Now })
+	c := h.clients(h.token("team-a", auth.ScopeRead))
+	jobID, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"a"}, nil))
+	started := clock.now.Add(-90 * time.Second)
+	id := h.seedGridRun("team-a", jobID, vs[0], started)
+	if _, err := h.pool.Exec(context.Background(),
+		"UPDATE runs SET status = 'running', finished_at = NULL WHERE id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+	r, err := taskGrid(t, c, &ajsv1.GetTaskGridRequest{JobName: "etl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := r.GetRuns()[0].GetDuration().AsDuration(); got != 90*time.Second {
+		t.Fatalf("running duration = %v, want 1m30s", got)
 	}
 }

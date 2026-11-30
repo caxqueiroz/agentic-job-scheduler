@@ -79,7 +79,7 @@ message EventWait {
   google.protobuf.Timestamp received_at = 7;
   // The event that ended the wait. Empty unless received.
   string event_id = 8;
-  // The run the wait belongs to. Set by ListJobEventWaits.
+  // The run the wait belongs to. Set by ListJobEventWaits and GetRun.
   string run_id = 9;
 }
 

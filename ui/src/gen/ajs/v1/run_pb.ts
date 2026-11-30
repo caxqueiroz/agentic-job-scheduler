@@ -69,7 +69,7 @@ export type EventWait = Message<"ajs.v1.EventWait"> & {
   eventId: string;
 
   /**
-   * The run the wait belongs to. Set by ListJobEventWaits.
+   * The run the wait belongs to. Set by ListJobEventWaits and GetRun.
    *
    * @generated from field: string run_id = 9;
    */

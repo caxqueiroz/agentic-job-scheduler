@@ -82,7 +82,7 @@ func (s *InsightsServer) GetTaskGrid(ctx context.Context, req *connect.Request[a
 	if len(rows) == 0 {
 		return connect.NewResponse(resp), nil
 	}
-	now := time.Now()
+	now := s.now()
 	runIdx := make(map[uuid.UUID]int, len(rows))
 	ids := make([]uuid.UUID, len(rows))
 	for i, r := range rows {

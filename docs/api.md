@@ -96,7 +96,8 @@ The job page's tabs use these RPCs (all `read`, all scoped to the namespace):
   under their base task: pending or running wins, then failed, then
   cancelled, else succeeded.
 - `GetTaskStats` returns, per task, run counts, duration percentiles, tokens
-  and cost over a range of at most 400 days.
+  and cost over a range of at most 400 days. The previous period's p50 is
+  reported only when both periods have at least 5 runs of the task.
 - `ListJobFailures` lists a job's recent failed runs with a one-line,
   redacted summary (default 5, at most 20). It never calls the language
   model summarizer.
