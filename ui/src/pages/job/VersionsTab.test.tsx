@@ -99,4 +99,35 @@ describe("VersionsTab", () => {
       screen.queryByRole("combobox", { name: "Compare" }),
     ).not.toBeInTheDocument();
   });
+
+  it("keeps the pickers on every version when an older one is selected", async () => {
+    const b = backend({ versions: [3, 2, 1].map((n) => version("digest", n)) });
+    show(b, "?version=1");
+    const compare = await screen.findByRole("combobox", { name: "Compare" });
+    expect(
+      screen.queryByText("Only one version so far."),
+    ).not.toBeInTheDocument();
+    const options = within(compare)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(options).toEqual(["3", "2", "1"]);
+  });
+
+  it("defaults to the version before the selected one, not the latest", async () => {
+    const b = backend({
+      versions: [5, 4, 3, 2, 1].map((n) => version("digest", n)),
+    });
+    show(b, "?version=2");
+    expect(
+      await screen.findByRole("table", {
+        name: "Differences between version 1 and version 2",
+      }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "with" })).toHaveValue("2");
+    expect(
+      within(screen.getByRole("combobox", { name: "with" })).getAllByRole(
+        "option",
+      ),
+    ).toHaveLength(5);
+  });
 });

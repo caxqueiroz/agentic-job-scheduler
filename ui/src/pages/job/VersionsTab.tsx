@@ -218,13 +218,20 @@ function num(s: string): number {
 // the selected one against the selected one.
 export function VersionsTab() {
   const { name = "" } = useParams();
-  const { version, selected, error } = useJobVersion(name);
+  const { selected, error } = useJobVersion(name);
+  const { jobs } = useClients();
+  // The newest version, whatever is selected (version 0 means the latest;
+  // the key is shared with useJobVersion when nothing is selected).
+  const newest = useQuery(`version:${name}:0`, () =>
+    jobs.getJobVersion({ jobName: name, version: 0 }),
+  );
   const [, setParams] = useSearchParams();
   const [pair, setPair] = useSearchState({ from: "", to: "" });
 
-  if (error) return <ErrorState message={error} />;
-  const latest = version?.version ?? 0;
-  const to = num(pair.to) || latest;
+  if (error ?? newest.error)
+    return <ErrorState message={(error ?? newest.error) as string} />;
+  const latest = newest.data?.version?.version ?? 0;
+  const to = num(pair.to) || selected || latest;
   const from = num(pair.from) || Math.max(1, to - 1);
   const select = (n: number) =>
     setParams((prev) => {
@@ -240,12 +247,12 @@ export function VersionsTab() {
       <Section title="Versions">
         <VersionList
           name={name}
-          selected={selected || version?.version}
+          selected={selected || latest || undefined}
           onSelect={select}
         />
       </Section>
       <Section title="Compare">
-        {!version ? (
+        {!newest.data ? (
           <Loading />
         ) : latest < 2 ? (
           <Text color="fg.muted">Only one version so far.</Text>

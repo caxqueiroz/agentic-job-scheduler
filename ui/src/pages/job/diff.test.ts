@@ -54,6 +54,37 @@ describe("diffLines", () => {
     ]);
   });
 
+  it("handles repeated lines with a minimal diff", () => {
+    const rows = diffLines(["a", "a", "b"], ["a", "b", "a"]) ?? [];
+    expect(rows.filter((r) => r.kind === "same")).toHaveLength(2);
+    expect(rows.filter((r) => r.kind !== "same")).toHaveLength(2);
+    expect(rows.flatMap((r) => (r.left ? [r.left.text] : []))).toEqual([
+      "a",
+      "a",
+      "b",
+    ]);
+    expect(rows.flatMap((r) => (r.right ? [r.right.text] : []))).toEqual([
+      "a",
+      "b",
+      "a",
+    ]);
+  });
+
+  it("reports everything removed", () => {
+    expect(diffLines(["a"], [])).toEqual([
+      { kind: "removed", left: { n: 1, text: "a" } },
+    ]);
+  });
+
+  it("keeps two separate changed runs apart", () => {
+    expect(
+      kinds(
+        ["a", "b", "c", "d", "e", "f"],
+        ["a", "x", "c", "d", "y", "z", "f"],
+      ),
+    ).toEqual(["same", "changed", "same", "same", "changed", "added", "same"]);
+  });
+
   it("numbers lines on each side", () => {
     const rows = diffLines(["a", "b"], ["a", "x", "y"]) ?? [];
     expect(rows[1]).toEqual({
