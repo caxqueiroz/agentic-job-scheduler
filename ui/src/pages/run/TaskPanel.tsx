@@ -1,13 +1,14 @@
 import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { Box, Button, Code, Field, Flex, Heading, HStack, IconButton, SimpleGrid, Tabs, Text, Textarea } from "@chakra-ui/react";
+import { Box, Button, Code, Flex, Heading, HStack, IconButton, SimpleGrid, Tabs, Text } from "@chakra-ui/react";
 import { useState } from "react";
 import { LuRecycle, LuRotateCw, LuSend, LuTriangleAlert, LuX } from "react-icons/lu";
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { errorMessage, hasScope } from "../../api";
+import { Approvals } from "../../Approvals";
 import { classLabel } from "../../failureClass";
 import { durationBetween, formatCost, formatDuration, formatTokens, none, sumUsage } from "../../format";
-import { ApprovalStatus, EventWaitStatus, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "../../gen/ajs/v1/run_pb";
+import { EventWaitStatus, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { redactText } from "../../redact";
 import { graphOf, kindLabel } from "../../spec";
@@ -139,7 +140,7 @@ export function TaskPanel() {
             Instance {only} of a fan-out. <AppLink to={ctx.taskHref(taskId)}>All instances</AppLink>
           </Text>
         )}
-        <TaskActions ctx={ctx} taskId={taskId} />
+        <TaskActions key={param} ctx={ctx} taskId={taskId} />
         <FactsRow
           items={[
             ["Kind", task ? kindLabel(task.kind) : none],
@@ -156,7 +157,7 @@ export function TaskPanel() {
       </Box>
 
       <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value)} lazyMount unmountOnExit size="sm">
-        <Tabs.List>
+        <Tabs.List overflowX="auto" overflowY="hidden">
           {tabs.map((t) => (
             <Tabs.Trigger key={t.id} value={t.id}>
               {t.label}
@@ -233,90 +234,73 @@ export function TaskPanel() {
 }
 
 // TaskActions are the task's actions: retry the run from this task once it
-// finished without succeeding, decide a waiting approval, send a waited-for
-// event. Each shows only when it applies and is disabled, with the reason,
-// without its scope.
+// finished without succeeding, decide its approval (with a comment), send a
+// waited-for event. Each shows only when it applies and is disabled, with the
+// reason, without its scope. The page keys it by task row, so a comment or an
+// error never carries over to another task.
 function TaskActions({ ctx, taskId }: { ctx: RunContext; taskId: string }) {
   const { runs } = useClients();
   const { session } = useSession();
   const navigate = useNavigate();
-  const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { run } = ctx;
   const scopes = session?.scopes ?? [];
   const mayRun = hasScope(scopes, Scope.RUN);
-  const mayApprove = hasScope(scopes, Scope.APPROVE);
   const canRetry = isTerminal(run.status) && run.status !== RunStatus.SUCCEEDED;
-  const approval = ctx.approvals.find((a) => a.taskId === taskId && a.status === ApprovalStatus.WAITING);
+  const approvals = ctx.approvals.filter((a) => a.taskId === taskId);
   const eventWait = ctx.eventWaits.find((w) => w.taskId === taskId && w.status === EventWaitStatus.WAITING);
-  if (!canRetry && !approval && !eventWait) {
+  if (!canRetry && approvals.length === 0 && !eventWait) {
     return null;
   }
 
-  const act = async (f: () => Promise<void>) => {
+  const retry = async () => {
     setBusy(true);
     setError(null);
     try {
-      await f();
+      // A fan-out instance retries its whole spec task.
+      const out = await runs.retryRun({ runId: run.id, fromTaskId: taskId, trigger: RunTrigger.MANUAL });
+      if (out.run) navigate(`/runs/${out.run.id}`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
-  const retry = () =>
-    void act(async () => {
-      // A fan-out instance retries its whole spec task.
-      const out = await runs.retryRun({ runId: run.id, fromTaskId: taskId, trigger: RunTrigger.MANUAL });
-      if (out.run) navigate(`/runs/${out.run.id}`);
-    });
-  const decide = (approve: boolean) =>
-    void act(async () => {
-      const req = { runId: run.id, taskId, comment };
-      await (approve ? runs.approve(req) : runs.reject(req));
-      setComment("");
-      ctx.reload();
-    });
 
   return (
     <Box mt="2">
-      {approval && (
-        <Box mb="2">
-          {approval.message && (
-            <Text fontSize="13px" mb="1">
-              {approval.message}
-            </Text>
+      {(canRetry || eventWait) && (
+        <HStack gap="2" wrap="wrap" mb="2">
+          {canRetry && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void retry()}
+              disabled={!mayRun || busy}
+              title={mayRun ? `Run ${taskId} and what follows again` : needsRun}
+            >
+              <LuRotateCw aria-hidden="true" /> Retry from this task
+            </Button>
           )}
-          <Field.Root maxW="md" disabled={!mayApprove}>
-            <Field.Label fontSize="12px">Comment</Field.Label>
-            <Textarea size="sm" value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
-          </Field.Root>
-        </Box>
+          {eventWait && (
+            // Task 8 opens SendEventDialog here, with eventWait.name prefilled.
+            <Button size="sm" variant="outline" disabled title={mayRun ? sendEventSoon : needsRun}>
+              <LuSend aria-hidden="true" /> Send event
+            </Button>
+          )}
+        </HStack>
       )}
-      <HStack gap="2" wrap="wrap">
-        {canRetry && (
-          <Button size="sm" variant="outline" onClick={retry} disabled={!mayRun || busy} title={mayRun ? `Run ${taskId} and what follows again` : needsRun}>
-            <LuRotateCw aria-hidden="true" /> Retry from this task
-          </Button>
-        )}
-        {approval && (
-          <>
-            <Button size="sm" onClick={() => decide(true)} disabled={!mayApprove || busy} title={mayApprove ? undefined : needsApprove}>
-              Approve
-            </Button>
-            <Button size="sm" variant="outline" colorPalette="red" onClick={() => decide(false)} disabled={!mayApprove || busy} title={mayApprove ? undefined : needsApprove}>
-              Reject
-            </Button>
-          </>
-        )}
-        {eventWait && (
-          // Task 8 opens SendEventDialog here, with eventWait.name prefilled.
-          <Button size="sm" variant="outline" disabled title={mayRun ? sendEventSoon : needsRun}>
-            <LuSend aria-hidden="true" /> Send event
-          </Button>
-        )}
-      </HStack>
+      {approvals.length > 0 && (
+        <Approvals
+          runId={run.id}
+          approvals={approvals}
+          canDecide={hasScope(scopes, Scope.APPROVE)}
+          onDecided={ctx.reload}
+          linkTasks={false}
+          disabledReason={needsApprove}
+        />
+      )}
       {error && <ErrorState message={error} />}
     </Box>
   );

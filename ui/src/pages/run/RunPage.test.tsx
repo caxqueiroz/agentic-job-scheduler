@@ -312,6 +312,16 @@ describe("run tabs", () => {
     expect(await within(task).findByRole("heading", { level: 1, name: /^summarize/ })).toBeInTheDocument();
   });
 
+  it("leaves a modified click on a row to the browser", async () => {
+    renderApp(backend(), base);
+    const pane = await runPane();
+    const table = await within(pane).findByRole("table", { name: "Task runs" });
+    const row = await waitFor(() => within(table).getAllByRole("row")[1]);
+    fireEvent.click(within(row).getAllByRole("cell")[1], { ctrlKey: true });
+    expect(screen.getByRole("region", { name: "Run details" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Task details" })).not.toBeInTheDocument();
+  });
+
   it("shows approvals and event waits under Events", async () => {
     renderApp(backend({ approvals: [approval("summarize")], scopes: [Scope.APPROVE] }), base);
     const pane = await runPane();

@@ -166,6 +166,19 @@ async function taskLine(name: string) {
   return within(tasks).getByRole("link", { name }).closest("li")!;
 }
 
+describe("long names", () => {
+  const long = "summarize_every_document_in_the_quarterly_archive_and_more";
+
+  it("truncates a long task ID with a title, keeping the close button", async () => {
+    renderApp(backend({ taskRuns: [taskRun(long, 1, TaskRunStatus.RUNNING, 0)] }), taskPath(long, "?pane=grid"));
+    const h = await heading(new RegExp(`^${long}`));
+    expect(within(h).getByText(long)).toHaveAttribute("title", long);
+    expect(within(await pane()).getByRole("link", { name: "Close task" })).toBeInTheDocument();
+    const grid = await screen.findByRole("table", { name: "Task grid" });
+    expect(within(grid).getByRole("link", { name: long }).closest("td")).toHaveAttribute("title", long);
+  });
+});
+
 describe("fan-out tasks", () => {
   it("does not claim a total while instances are still being dispatched", async () => {
     renderApp(
@@ -318,6 +331,17 @@ describe("task actions", () => {
     await waitFor(() => expect(b.approve).toHaveBeenCalledWith(runID, "review", "ok"));
     expect(await heading(/^review.*waiting for approval/)).toBeInTheDocument();
     await waitFor(() => expect(within(p).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument());
+  });
+
+  it("does not carry a typed comment over to another task", async () => {
+    const b = actionBackend({ scopes: [Scope.APPROVE], approvals: [approval("review"), approval("close")] });
+    renderApp(b, taskPath("review"));
+    await heading(/^review/);
+    await userEvent.type(within(await pane()).getByLabelText("Comment"), "draft");
+    const tasks = await screen.findByRole("list", { name: "Tasks" });
+    await userEvent.click(within(tasks).getByRole("link", { name: "close" }));
+    await heading(/^close/);
+    expect(within(await pane()).getByLabelText("Comment")).toHaveValue("");
   });
 
   it("rejects", async () => {

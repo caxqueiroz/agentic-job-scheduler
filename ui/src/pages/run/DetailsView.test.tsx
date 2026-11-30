@@ -13,9 +13,10 @@ const eventsPath = `/runs/${runID}?tab=events`;
 
 // details waits for the run's pane and returns the open tab's panel, once
 // the run has loaded (its h1 shows the state), so later queries never race
-// the GetRun answer.
+// the GetRun answer. The first wait covers the page's chunk and GetRun, which
+// can pass the default 1 s while the whole suite runs, so it has longer.
 async function details() {
-  const pane = await screen.findByRole("region", { name: "Run details" });
+  const pane = await screen.findByRole("region", { name: "Run details" }, { timeout: 5000 });
   await within(pane).findByText(/./, { selector: "h1 .badge" });
   return within(pane).findByRole("tabpanel");
 }

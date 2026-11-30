@@ -60,7 +60,7 @@ export function RunOverview() {
         run.error && <ErrorState message={redactText(run.error)} />
       )}
       <Tabs.Root value={tab} onValueChange={(e) => select(e.value)} lazyMount unmountOnExit size="sm">
-        <Tabs.List>
+        <Tabs.List overflowX="auto" overflowY="hidden">
           {tabs.map((t) => (
             <Tabs.Trigger key={t.id} value={t.id}>
               {t.label}
@@ -109,7 +109,16 @@ function TaskRunsTable({ ctx }: { ctx: RunContext }) {
             const href = ctx.taskHref(tr.taskId);
             const [label] = waitKind(taskStatus(tr.status), baseTaskId(tr.taskId), ctx.approvals, ctx.eventWaits);
             return (
-              <Table.Row key={tr.taskId} cursor="pointer" h="40px" onClick={() => navigate(href)}>
+              <Table.Row
+                key={tr.taskId}
+                cursor="pointer"
+                h="40px"
+                onClick={(e) => {
+                  // The Task ID link navigates itself (and opens new tabs).
+                  if ((e.target as Element).closest("a") || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  navigate(href);
+                }}
+              >
                 <Table.Cell maxW="14rem" overflow="hidden" textOverflow="ellipsis" whiteSpace="nowrap" title={tr.taskId}>
                   <AppLink to={href} mono>
                     {tr.taskId}

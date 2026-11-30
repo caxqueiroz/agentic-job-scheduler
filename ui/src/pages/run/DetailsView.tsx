@@ -2,12 +2,13 @@ import { IconButton, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 import { LuCopy } from "react-icons/lu";
 
-import { formatCost, formatTime, formatTokens, hasUsage, none, sumUsage } from "../../format";
+import { formatCost, formatTokens, hasUsage, none, sumUsage } from "../../format";
 import type { TaskRun } from "../../gen/ajs/v1/run_pb";
 import { AppLink } from "../../ui/AppLink";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { JsonView } from "../../ui/JsonView";
 import { Facts, Section } from "../../ui/Section";
+import { When } from "./facts";
 import { useRunContext } from "./runContext";
 
 // DetailsView is the Details tab of the run's pane: its IDs, its cost by
@@ -39,8 +40,8 @@ export function DetailsView() {
                 {run.jobName} v{run.jobVersion}
               </AppLink>,
             ],
-            ["Created", formatTime(run.createdAt)],
-            ["Cancel requested", run.cancelRequestedAt ? formatTime(run.cancelRequestedAt) : none],
+            ["Created", <When at={run.createdAt} />],
+            ["Cancel requested", <When at={run.cancelRequestedAt} />],
             ...(run.retryOfRunId
               ? ([
                   [
