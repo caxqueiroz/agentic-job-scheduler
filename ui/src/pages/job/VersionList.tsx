@@ -2,10 +2,10 @@ import { Button, List, Text } from "@chakra-ui/react";
 import { useCallback, useEffect, useState } from "react";
 
 import { errorMessage } from "../../api";
-import { formatTime } from "../../format";
 import type { JobVersion } from "../../gen/ajs/v1/job_pb";
 import { linkStyle } from "../../theme";
 import { ErrorState, Loading } from "../../ui/States";
+import { When } from "../../ui/When";
 import { useClients } from "../../useSession";
 
 const versionPageSize = 50;
@@ -66,7 +66,7 @@ export function VersionList({
               v{ver.version}
             </Button>{" "}
             <Text as="span" color="fg.muted">
-              {formatTime(ver.createdAt)}
+              <When at={ver.createdAt} />
             </Text>
           </List.Item>
         ))}

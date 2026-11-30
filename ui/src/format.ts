@@ -57,13 +57,6 @@ export function formatTokens(u: Usage | UsageTotal | undefined): string | null {
   return `${n(u.inputTokens)} in / ${n(u.outputTokens)} out`;
 }
 
-export function formatTime(t: Timestamp | undefined): string {
-  if (!t) {
-    return none;
-  }
-  return new Date(timestampMs(t)).toLocaleString();
-}
-
 // formatInZone renders a time as wall-clock time in an IANA time zone, e.g.
 // "Tue, Dec 1, 2026, 10:00", whatever the browser's zone.
 export function formatInZone(t: Timestamp | undefined, timeZone: string): string {

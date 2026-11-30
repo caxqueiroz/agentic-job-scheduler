@@ -1,15 +1,17 @@
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate, ValueSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { Button, Code, HStack, Input, Text } from "@chakra-ui/react";
+import { Button, Code, Flex, HStack, Input, Text } from "@chakra-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LuSend } from "react-icons/lu";
 import { useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../../api";
-import { formatTime, none } from "../../format";
+import { none } from "../../format";
 import { EventWaitStatus, type EventWait, type JobEvent } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import type { Webhook } from "../../gen/ajs/v1/webhook_pb";
 import { relativeTime, utcTitle } from "../../time";
+import { SendEventDialog } from "../../SendEventDialog";
 import { useSearchState } from "../../useSearchState";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
@@ -19,14 +21,25 @@ import { JsonView } from "../../ui/JsonView";
 import { Panel } from "../../ui/Panel";
 import { Section } from "../../ui/Section";
 import { ErrorState } from "../../ui/States";
+import { When } from "../../ui/When";
 
 const pageSize = 50;
 
-// When renders an instant as relative time, with the UTC time on hover.
-function When({ at, now }: { at: Timestamp | undefined; now: Date }) {
+// Ago renders an instant as relative time, with the UTC time on hover.
+function Ago({ at, now }: { at: Timestamp | undefined; now: Date }) {
   if (!at) return <>{none}</>;
   const d = timestampDate(at);
   return <span title={utcTitle(d)}>{relativeTime(d, now)}</span>;
+}
+
+// useReloadOn calls reload each time version changes after the first render.
+function useReloadOn(version: number, reload: () => void) {
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    reload();
+  }, [version, reload]);
 }
 
 // EventsTab shows the job's open event waits, its recent events, and (to
@@ -35,10 +48,20 @@ export function EventsTab() {
   const name = useParams().name ?? "";
   const { session } = useSession();
   const admin = hasScope(session?.scopes ?? [], Scope.ADMIN);
+  const mayRun = hasScope(session?.scopes ?? [], Scope.RUN);
+  const [sending, setSending] = useState(false);
+  // Bumped after an event was sent, so the waits and events reload.
+  const [version, setVersion] = useState(0);
   return (
     <>
-      <WaitsSection name={name} />
-      <EventsSection name={name} />
+      <Flex justify="flex-end" mb="3">
+        <Button size="sm" colorPalette="blue" disabled={!mayRun} title={mayRun ? undefined : "Needs a token with the run scope"} onClick={() => setSending(true)}>
+          <LuSend aria-hidden /> Send event
+        </Button>
+      </Flex>
+      <SendEventDialog jobName={name} open={sending} onClose={() => setSending(false)} onSent={() => setVersion((v) => v + 1)} />
+      <WaitsSection name={name} version={version} />
+      <EventsSection name={name} version={version} />
       {admin ? (
         <WebhooksSection name={name} />
       ) : (
@@ -63,18 +86,19 @@ function waitColumns(now: Date): DataColumn<EventWait>[] {
     },
     { id: "task", header: "Task", cell: ({ row }) => row.original.taskId },
     { id: "event", header: "Event", cell: ({ row }) => row.original.name },
-    { id: "since", header: "Since", cell: ({ row }) => <When at={row.original.since} now={now} /> },
-    { id: "deadline", header: "Deadline", cell: ({ row }) => <When at={row.original.deadline} now={now} /> },
+    { id: "since", header: "Since", cell: ({ row }) => <Ago at={row.original.since} now={now} /> },
+    { id: "deadline", header: "Deadline", cell: ({ row }) => <Ago at={row.original.deadline} now={now} /> },
   ];
 }
 
-function WaitsSection({ name }: { name: string }) {
+function WaitsSection({ name, version }: { name: string; version: number }) {
   const { runs } = useClients();
   const q = useQuery(
     `event-waits:${name}`,
     () => runs.listJobEventWaits({ jobName: name, openOnly: true, pageSize }),
     { pollMs: () => 30_000 },
   );
+  useReloadOn(version, q.reload);
   return (
     <Panel title="Open event waits" q={q}>
       {(data) => (
@@ -121,19 +145,20 @@ function BodyCell({ e }: { e: JobEvent }) {
 
 function eventColumns(now: Date): DataColumn<JobEvent>[] {
   return [
-    { id: "received", header: "Received", cell: ({ row }) => <When at={row.original.receivedAt} now={now} /> },
+    { id: "received", header: "Received", cell: ({ row }) => <Ago at={row.original.receivedAt} now={now} /> },
     { id: "name", header: "Name", cell: ({ row }) => row.original.name },
     { id: "source", header: "Source", cell: ({ row }) => row.original.source || none },
     { id: "body", header: "Body", cell: ({ row }) => <BodyCell e={row.original} /> },
   ];
 }
 
-function EventsSection({ name }: { name: string }) {
+function EventsSection({ name, version }: { name: string; version: number }) {
   const { runs } = useClients();
   const [{ event: filter }, setState] = useSearchState({ event: "" });
   const first = useQuery(`events:${name}:${filter}`, () =>
     runs.listJobEvents({ jobName: name, name: filter, pageSize }),
   );
+  useReloadOn(version, first.reload);
   // Pages after the first, fetched by Load more; dropped whenever the first
   // page is (re)loaded.
   const [more, setMore] = useState<{ items: JobEvent[]; token: string | null }>({ items: [], token: null });
@@ -250,8 +275,8 @@ function webhookColumns(now: Date): DataColumn<Webhook>[] {
         </HStack>
       ),
     },
-    { id: "created", header: "Created", cell: ({ row }) => formatTime(row.original.createdAt) },
-    { id: "lastUsed", header: "Last used", cell: ({ row }) => <When at={row.original.lastUsedAt} now={now} /> },
+    { id: "created", header: "Created", cell: ({ row }) => <When at={row.original.createdAt} /> },
+    { id: "lastUsed", header: "Last used", cell: ({ row }) => <Ago at={row.original.lastUsedAt} now={now} /> },
   ];
 }
 

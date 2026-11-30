@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { backend, job, renderPage, version } from "../../test/backend";
-import { accent } from "../../test/style";
+import { rgb } from "../../test/style";
 import { VersionList } from "./VersionList";
 
 describe("VersionList", () => {
@@ -12,10 +12,11 @@ describe("VersionList", () => {
     const other = await screen.findByRole("button", { name: "v1" });
     const selected = screen.getByRole("button", { name: "v2" });
     await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
-    expect(getComputedStyle(other).color).toBe(accent());
-    expect(getComputedStyle(other).textDecorationLine).toBe("underline");
-    expect(getComputedStyle(selected).color).not.toBe(accent());
+    expect(getComputedStyle(other).color).toBe(rgb("#1D4ED8"));
+    expect(getComputedStyle(other).textDecorationLine).toBe("none");
+    expect(getComputedStyle(selected).color).not.toBe(rgb("#1D4ED8"));
     expect(getComputedStyle(selected).fontWeight).toBe("700");
+    expect(selected.parentElement).toHaveTextContent("v2 2026-01-02 06:00:00");
   });
 
   it("pages through more versions than fit on one page and selects one", async () => {

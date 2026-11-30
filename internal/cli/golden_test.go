@@ -91,7 +91,7 @@ var (
 	goldenSchedule = &ajsv1.JobSchedule{
 		JobName: "digest", JobVersion: 3, Timezone: "America/Sao_Paulo", Calendar: "br",
 		BusinessDay: &ajsv1.BusinessDay{N: 1, At: "10:00"},
-		Description: "1st business day of the month at 10:00, America/Sao_Paulo, calendar br",
+		Description: "1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)",
 		NextRunTimes: []*timestamppb.Timestamp{
 			timestamppb.New(time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)),
 			timestamppb.New(time.Date(2027, 1, 4, 13, 0, 0, 0, time.UTC)),
@@ -129,7 +129,7 @@ func TestGoldenOutput(t *testing.T) {
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
 	deploy := deployFromProto(goldenVersion, nil)
 	deploySched := deployFromProto(goldenVersion, goldenSchedule)
-	unavailable := deployFromProto(goldenVersion, &ajsv1.JobSchedule{Timezone: "UTC", Description: "0 5 * * *, UTC", NextRunTimesUnavailable: true})
+	unavailable := deployFromProto(goldenVersion, &ajsv1.JobSchedule{Timezone: "UTC", Description: "Every day at 05:00 (UTC)", NextRunTimesUnavailable: true})
 	var logs []logView
 	for _, l := range goldenLogs {
 		logs = append(logs, logFromProto(l))

@@ -1,6 +1,8 @@
 import { Alert, Button, Text } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 
+import { PageHeader } from "./PageHeader";
+
 export function Loading() {
   return (
     <Text color="fg.muted" role="status">
@@ -31,4 +33,9 @@ export function EmptyState({ children }: { children: ReactNode }) {
       {children}
     </Text>
   );
+}
+
+// NotFound is the page for a URL that is no page: its h1 says so.
+export function NotFound() {
+  return <PageHeader title="Page not found." />;
 }

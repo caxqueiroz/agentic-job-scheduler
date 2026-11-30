@@ -418,7 +418,7 @@ func TestDescribeJobSchedule(t *testing.T) {
 		} `json:"schedule"`
 	}
 	mustOK(t, call(t, cs, mcpserver.ToolDescribeJob, map[string]any{"job_name": "reports"}, &out), "describe_job")
-	if out.Schedule == nil || out.Schedule.Description != "1st business day of the month at 10:00, America/Sao_Paulo, calendar br" ||
+	if out.Schedule == nil || out.Schedule.Description != "1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)" ||
 		out.Schedule.CoverageWarning != "calendar br has no holidays entered; runs ignore holidays" {
 		t.Fatalf("describe_job schedule = %+v", out.Schedule)
 	}

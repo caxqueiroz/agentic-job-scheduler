@@ -343,7 +343,7 @@ skipped:
   re-applies a schedule 30 days before its 13 months run out.
 - `GetSchedule` (and the deploy response) show the `calendar`,
   `businessDay`, the rule in words (`description`, e.g. "1st business day of
-  the month at 10:00, America/Sao_Paulo, calendar br") and the next 20 run
+  the month at 10:00 (America/Sao_Paulo, calendar br)") and the next 20 run
   times (`next_run_times`). The API computes them from the schedule and its
   calendar, so they are there when Temporal is down and they skip holidays
   the same way the Temporal Schedule does.

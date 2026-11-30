@@ -30,14 +30,16 @@ describe("civil dates", () => {
 });
 
 describe("calendars pages", () => {
-  it("lists calendars with their weekend and coverage", async () => {
+  it("lists calendars as cards with their weekend and coverage", async () => {
+    today("2026-06-01");
     renderApp(backend({ calendars: [calendar("br"), calendar("gulf", { weekendDays: [Weekday.FRIDAY, Weekday.SATURDAY], holidaysThrough: "" })] }), "/calendars");
-    const row = (await screen.findByRole("link", { name: "br" })).closest("tr")!;
-    expect(row).toHaveTextContent("Sat, Sun");
-    expect(row).toHaveTextContent("Thu, Dec 31, 2026");
-    const gulf = screen.getByRole("link", { name: "gulf" }).closest("tr")!;
-    expect(gulf).toHaveTextContent("Fri, Sat");
-    expect(gulf).toHaveTextContent("not entered");
+    const br = await screen.findByRole("article", { name: "br" });
+    expect(br).toHaveTextContent("Sat");
+    expect(br).toHaveTextContent("Sun");
+    expect(br).toHaveTextContent("Holidays through 2026-12-31");
+    const gulf = screen.getByRole("article", { name: "gulf" });
+    expect(gulf).toHaveTextContent("Fri");
+    expect(gulf).toHaveTextContent("No holidays entered");
   });
 
   it("shows a calendar's holidays on the day they fall", async () => {

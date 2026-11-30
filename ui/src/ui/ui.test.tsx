@@ -6,18 +6,21 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { iconPaths, unknownIcon } from "../test/icons";
-import { accent, rootToken } from "../test/style";
+import { rgb } from "../test/style";
 import { colorModeKey } from "../colorMode";
 import { renderApp } from "../test/render";
 import { AppLink } from "./AppLink";
 import { HealthState, RunBriefSchema, type RunBrief } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { statusStyle } from "../theme";
 import { HealthTile } from "./HealthTile";
 import { RunBars } from "./RunBars";
 import { DataTable, type DataColumn } from "./DataTable";
 import { PageHeader } from "./PageHeader";
 import { ErrorState, EmptyState, Loading } from "./States";
 import { StatusBadge } from "./StatusBadge";
+import { StateIcon } from "./StateIcon";
+import { CountBadge } from "./CountBadge";
 
 describe("StatusBadge", () => {
   it.each(["succeeded", "failed", "running", "pending", "cancelling", "waiting for approval", "mystery"])(
@@ -59,7 +62,59 @@ describe("StatusBadge", () => {
   });
 });
 
+describe("StatusBadge as a solid pill", () => {
+  it("fills with the state colour, white text, pill radius", () => {
+    renderApp(<StatusBadge status="failed" />);
+    const badge = screen.getByText("failed");
+    const st = getComputedStyle(badge);
+    expect(st.backgroundColor).toBe(rgb("#DC2626"));
+    expect(st.color).toBe("rgb(255, 255, 255)");
+    expect(badge.querySelector("svg")?.innerHTML).toBe(iconPaths(statusStyle("failed").icon));
+  });
+
+  it("states without a Chakra palette share the same fill", () => {
+    renderApp(<StatusBadge status="upstream failed" />);
+    expect(screen.getByText("upstream failed").querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("StateIcon", () => {
+  it("is an image named by the status", () => {
+    renderApp(<StateIcon status="failed" />);
+    const img = screen.getByRole("img", { name: "failed" });
+    expect(img.querySelector("svg")?.innerHTML).toBe(iconPaths(statusStyle("failed").icon));
+    expect(getComputedStyle(img).backgroundColor).toBe(rgb("#DC2626"));
+  });
+
+  it("shows an outline circle without an icon for unknown", () => {
+    renderApp(<StateIcon status="unknown" />);
+    expect(screen.getByRole("img", { name: "unknown" }).querySelector("svg")).toBeNull();
+  });
+});
+
+describe("CountBadge", () => {
+  it("shows the number with the state icon and names both", () => {
+    renderApp(<CountBadge status="failed" count={9} />);
+    const badge = screen.getByRole("img", { name: "9 failed" });
+    expect(badge).toHaveTextContent("9");
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(getComputedStyle(badge).backgroundColor).toBe(rgb("#DC2626"));
+  });
+});
+
 describe("PageHeader", () => {
+  it("is an 18 px semibold title, and can hide the heading visually but keep it for readers", () => {
+    const { unmount } = renderApp(<PageHeader title="Runs" />);
+    const h = screen.getByRole("heading", { level: 1, name: "Runs" });
+    expect(getComputedStyle(h).fontSize).toBe("18px");
+    expect(getComputedStyle(h).fontWeight).toBe("600");
+    unmount();
+    renderApp(<PageHeader title="Jobs" hideTitle badge={<span>beta</span>} />);
+    expect(screen.getByText("beta")).toBeVisible();
+    const hidden = screen.getByRole("heading", { level: 1, name: "Jobs" });
+    expect(getComputedStyle(hidden.parentElement!).position).toBe("absolute");
+  });
+
   it("renders the title as h1 with a badge and actions", () => {
     renderApp(<PageHeader title="Runs" badge={<StatusBadge status="running" />} actions={<button type="button">Go</button>} />);
     const h1 = screen.getByRole("heading", { level: 1, name: /Runs/ });
@@ -93,6 +148,20 @@ describe("DataTable", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(3);
     expect(within(table).getByRole("columnheader", { name: "Id" })).toBeInTheDocument();
     expect(within(table).getByText("zeta")).toBeInTheDocument();
+  });
+
+  it("styles the header 12 px muted semibold, rows 40 px, and right-aligns number columns", () => {
+    const cols: DataColumn<Row>[] = [
+      { id: "id", header: "Id", cell: (c) => c.row.original.id },
+      { id: "n", header: "Count", cell: () => "7", meta: { align: "end" } },
+    ];
+    renderApp(<DataTable columns={cols} data={[{ id: "a", name: "x" }]} caption="Things" empty="Nothing" getRowId={(r) => r.id} />);
+    const head = screen.getByRole("columnheader", { name: "Count" });
+    expect(getComputedStyle(head).fontSize).toBe("12px");
+    expect(getComputedStyle(head).textAlign).toBe("right");
+    expect(getComputedStyle(screen.getByRole("columnheader", { name: "Id" })).textAlign).toBe("left");
+    expect(getComputedStyle(screen.getByRole("cell", { name: "7" })).textAlign).toBe("right");
+    expect(getComputedStyle(screen.getByRole("cell", { name: "a" })).height).toBe("40px");
   });
 
   it("shows the empty text and no table", () => {
@@ -148,18 +217,15 @@ describe("States", () => {
 });
 
 describe("AppLink", () => {
-  it.each(["light", "dark"])("carries the blue accent token and an underline in %s mode", (mode) => {
+  it.each(["light", "dark"])("is brand blue with no underline at rest in %s mode", (mode) => {
     localStorage.setItem(colorModeKey, mode);
     renderApp(<p>Body text and <AppLink to="/runs">a link</AppLink>.</p>);
     const link = screen.getByRole("link", { name: "a link" });
     expect(document.documentElement).toHaveClass(mode);
     const style = getComputedStyle(link);
-    expect(style.getPropertyValue("--chakra-colors-color-palette-fg")).toBe(
-      rootToken("--chakra-colors-blue-fg"),
-    );
-    expect(style.color).toBe(accent());
+    expect(style.color).toBe(rgb(mode === "light" ? "#1D4ED8" : "#60A5FA"));
     expect(style.color).not.toBe(getComputedStyle(link.parentElement!).color);
-    expect(style.textDecorationLine).toBe("underline");
+    expect(style.textDecorationLine).toBe("none");
   });
 });
 
@@ -197,9 +263,18 @@ describe("RunBars", () => {
   it("labels each bar with status, duration and local time", () => {
     renderApp(<RunBars runs={runs} />);
     const [none, failed] = screen.getAllByRole("link");
-    expect(failed.getAttribute("aria-label")).toMatch(/^Failed · 1\.0s · /);
+    expect(failed.getAttribute("aria-label")).toBe("Failed · 1.0s · 2026-12-01 09:00:00");
     expect(failed).toHaveAttribute("title", failed.getAttribute("aria-label"));
     expect(none.getAttribute("aria-label")).toMatch(/^Pending · not started · /);
+  });
+
+  it("draws 4 px bars with a 3 px gap in a 40 px box, filled with the state solid", () => {
+    renderApp(<RunBars runs={runs} />);
+    const list = screen.getByRole("list", { name: "Recent runs" });
+    expect(list).toHaveStyle({ height: "40px", gap: "3px" });
+    const [, failed] = screen.getAllByRole("link");
+    expect(failed.firstElementChild).toHaveAttribute("data-status", "failed");
+    expect(failed.parentElement).toHaveStyle({ width: "4px" });
   });
 
   it("says so when there are no runs", () => {

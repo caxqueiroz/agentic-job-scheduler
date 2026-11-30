@@ -1,5 +1,5 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,7 @@ function show(b: ReturnType<typeof backend>, search = "") {
     b,
     <Routes>
       <Route path="/jobs/:name/graph" element={<GraphTab />} />
+      <Route path="/runs/:id/tasks/:task" element={<p>task page</p>} />
     </Routes>,
     `/jobs/digest/graph${search}`,
   );
@@ -69,6 +70,14 @@ describe("GraphTab", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items.find((i) => i.textContent?.startsWith("fetch"))).toHaveTextContent("succeeded");
     expect(items.find((i) => i.textContent?.startsWith("summarize"))).toHaveTextContent("failed");
+  });
+
+  it("opens the task of the picked run when its node is clicked", async () => {
+    show(backend({ runs: [newest, older] }));
+    await waitFor(() => expect(screen.getByLabelText("Run")).toHaveValue(newest.id));
+    const node = await screen.findByText("fetch", { selector: "p" });
+    fireEvent.click(node);
+    expect(await screen.findByText("task page")).toBeInTheDocument();
   });
 
   it("selects the run named in ?run=", async () => {

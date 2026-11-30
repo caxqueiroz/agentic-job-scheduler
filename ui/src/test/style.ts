@@ -13,3 +13,14 @@ export function rootToken(name: string): string {
 export function accent(): string {
   return rgb(rootToken("--chakra-colors-blue-fg"));
 }
+
+// underlinesOnFocus reports whether one of el's classes has a keyboard-focus
+// rule that underlines it (the shared linkStyle does).
+export function underlinesOnFocus(el: Element): boolean {
+  const css = Array.from(document.styleSheets)
+    .flatMap((s) => Array.from(s.cssRules).map((r) => r.cssText))
+    .join("\n");
+  return [...el.classList].some((c) =>
+    new RegExp(`\\.${c}:is\\(:focus-visible[^{]*\\{[^}]*text-decoration: underline`).test(css),
+  );
+}

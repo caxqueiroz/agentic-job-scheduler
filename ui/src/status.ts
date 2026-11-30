@@ -7,17 +7,12 @@ import {
   TaskRunStatus,
   type Approval,
   type EventWait,
-  type GetRunResponse,
   type TaskRun,
 } from "./gen/ajs/v1/run_pb";
 
-// A run page refreshes every runPollMs until the run finishes.
+// Task logs refresh every runPollMs while their run goes on (the run itself
+// refreshes more slowly: see runRefreshMs in pages/run/useRun.ts).
 export const runPollMs = 2000;
-
-export function pollWhileRunning(res: GetRunResponse | undefined): number | null {
-  const s = res?.run?.status;
-  return s === undefined || !isTerminal(s) ? runPollMs : null;
-}
 
 export type Tone = "neutral" | "info" | "ok" | "bad" | "warn";
 
@@ -188,10 +183,14 @@ export type TaskSummary = {
   task?: TaskRunStatus;
   // Latest attempt of each fan-out instance recorded so far ("id[i]").
   instances: TaskRunStatus[];
+  // How many of those latest attempts failed with a retry to follow (see
+  // retryPending). Unset for none.
+  retrying?: number;
 };
 
 // summarizeTasks groups the latest attempt of every row by spec task.
-export function summarizeTasks(taskRuns: readonly TaskRun[]): Map<string, TaskSummary> {
+// pending says whether a failed latest attempt will be retried.
+export function summarizeTasks(taskRuns: readonly TaskRun[], pending?: (tr: TaskRun) => boolean): Map<string, TaskSummary> {
   const out = new Map<string, TaskSummary>();
   for (const tr of latestAttempts(taskRuns).values()) {
     const id = baseTaskId(tr.taskId);
@@ -201,9 +200,46 @@ export function summarizeTasks(taskRuns: readonly TaskRun[]): Map<string, TaskSu
     } else {
       s.instances.push(tr.status);
     }
+    if (pending?.(tr)) {
+      s.retrying = (s.retrying ?? 0) + 1;
+    }
     out.set(id, s);
   }
   return out;
+}
+
+// RetryRule is what the UI knows of a task's retry policy, as policyFor in
+// internal/orchestrator/retry.go reads it: maxAttempts counts the first
+// attempt and 0 means unlimited.
+export type RetryRule = { maxAttempts: number; nonRetryable: readonly string[] };
+
+// Error types the orchestrator fails a task with that are never retried,
+// whatever the policy (internal/orchestrator: workflow.go, approval.go,
+// event.go). A worker can also mark an error non-retryable; the UI cannot see
+// that flag, so such an attempt reads "retrying" until the run moves on.
+const neverRetried = [
+  "UnsupportedTaskKind",
+  "InputBindingError",
+  "IdempotencyKeyError",
+  "InvalidTaskResult",
+  "UnsupportedFanOut",
+  "InvalidApprovalConfig",
+  "EventNotReceived",
+  "EventWaitUnavailable",
+  "InvalidEventConfig",
+];
+
+// retryPending reports whether a failed attempt will be followed by another:
+// the run is still going, the task has attempts left and the error is one
+// its policy retries. Without the policy (no spec) it says no.
+export function retryPending(tr: TaskRun, rule: RetryRule | undefined, run: RunStatus | undefined): boolean {
+  if (!rule || tr.status !== TaskRunStatus.FAILED || (run !== RunStatus.RUNNING && run !== RunStatus.PENDING)) {
+    return false;
+  }
+  if (rule.maxAttempts > 0 && tr.attempt >= rule.maxAttempts) {
+    return false;
+  }
+  return !rule.nonRetryable.includes(tr.errorType) && !neverRetried.includes(tr.errorType);
 }
 
 function isDone(s: TaskRunStatus): boolean {
@@ -219,6 +255,13 @@ export type Completion = {
   runSucceeded: boolean;
   // A task downstream of this one has started, which needs this one done.
   downstreamStarted: boolean;
+  // A task upstream of this one, directly or through tasks that never ran,
+  // failed: this one never runs because of it.
+  upstreamFailed: boolean;
+  // Likewise one was cancelled. A cancel skips nothing downstream; only the
+  // run's shutdown does, so a skip row below a cancelled task is a task the
+  // run stopped before, not one a false condition skipped.
+  upstreamCancelled: boolean;
 };
 
 // fanOutFinished reports whether the evidence shows a fan-out task has
@@ -232,30 +275,87 @@ export function fanOutFinished(s: TaskSummary | undefined, c: Completion | undef
   return (s?.instances.length ?? 0) > 0 ? (c?.runFinished ?? false) : (c?.runSucceeded ?? false);
 }
 
+const upstreamFailedLabel: [string, Tone] = ["upstream failed", "warn"];
+
+// neverRan describes a task with no attempt: on a finished run it never will
+// run, because an upstream task failed or for another reason (the run was
+// cancelled or failed elsewhere); before that it has not started yet.
+function neverRan(c: Completion | undefined): [string, Tone] {
+  if (!c?.runFinished) {
+    return ["not started", "neutral"];
+  }
+  return c.upstreamFailed ? upstreamFailedLabel : ["did not run", "neutral"];
+}
+
 // summaryLabel describes a task's status. A fan-out records its instances as
 // they are dispatched (at most max_parallel at a time) and never records how
 // many items it has, so its total is shown only once something proves the
 // task finished; until then it is "running" with the instances done so far.
+// A failed attempt with a retry to follow is "retrying"; a task that never
+// started below a failed task is "upstream failed".
 export function summaryLabel(s: TaskSummary | undefined, fanOut: boolean, c?: Completion): [string, Tone] {
+  const retrying = s?.retrying ?? 0;
   if (s?.task !== undefined && (!fanOut || s.instances.length === 0)) {
+    // A skipped row has no attempt that started (the orchestrator records it
+    // without a start time).
+    if (s.task === TaskRunStatus.SKIPPED && c?.upstreamFailed) return upstreamFailedLabel;
+    if (s.task === TaskRunStatus.SKIPPED && c?.upstreamCancelled) return ["did not run", "neutral"];
+    if (retrying > 0) return ["retrying", "warn"];
     return taskStatus(s.task);
   }
   const instances = s?.instances ?? [];
   if (!fanOut) {
-    return instances.length > 0 ? taskStatus(aggregateStatus(instances) ?? TaskRunStatus.UNSPECIFIED) : ["not started", "neutral"];
+    if (instances.length === 0) return neverRan(c);
+    return retrying > 0 ? ["retrying", "warn"] : taskStatus(aggregateStatus(instances) ?? TaskRunStatus.UNSPECIFIED);
   }
   const finished = fanOutFinished(s, c);
   if (instances.length === 0) {
-    return finished ? ["succeeded (no items)", "ok"] : ["not started", "neutral"];
+    return finished ? ["succeeded (no items)", "ok"] : neverRan(c);
   }
   const done = instances.filter(isDone).length;
   if (finished) {
     const [label, tone] = taskStatus(s?.task ?? aggregateStatus(instances) ?? TaskRunStatus.UNSPECIFIED);
     return [`${label} (${done}/${instances.length})`, tone];
   }
-  // Still dispatching: more items may follow. A failed instance fails the task.
-  const failing = instances.includes(TaskRunStatus.FAILED);
-  return [`${failing ? "failing" : "running"} (${done} done so far)`, failing ? "bad" : "info"];
+  // Still dispatching: more items may follow. A failed instance fails the
+  // task, unless it is waiting for its retry (then it is not done either).
+  const failing = instances.filter((st) => st === TaskRunStatus.FAILED).length > retrying;
+  return [`${failing ? "failing" : "running"} (${done - retrying} done so far)`, failing ? "bad" : "info"];
+}
+
+// failedIn reports whether a task's latest attempts include a failure that
+// stands (not one waiting for its retry).
+function failedIn(s: TaskSummary | undefined): boolean {
+  const failed = [s?.task, ...(s?.instances ?? [])].filter((st) => st === TaskRunStatus.FAILED).length;
+  return failed > (s?.retrying ?? 0);
+}
+
+// cancelledIn reports whether a task, or one of its instances, was cancelled.
+function cancelledIn(s: TaskSummary | undefined): boolean {
+  return [s?.task, ...(s?.instances ?? [])].includes(TaskRunStatus.CANCELLED);
+}
+
+// noAttemptStarted reports whether a task has no attempt that started: no
+// row at all, or only the start-less row of a skip.
+function noAttemptStarted(s: TaskSummary | undefined): boolean {
+  return s === undefined || (s.instances.length === 0 && s.task === TaskRunStatus.SKIPPED);
+}
+
+// upstreamIs reports whether a task upstream of id is one hit says, directly
+// or through tasks that never started themselves.
+function upstreamIs(
+  hit: (s: TaskSummary | undefined) => boolean,
+  id: string,
+  edges: readonly { from: string; to: string }[],
+  summaries: ReadonlyMap<string, TaskSummary>,
+  seen = new Set<string>(),
+): boolean {
+  seen.add(id);
+  return edges.some((e) => {
+    if (e.to !== id || seen.has(e.from)) return false;
+    const u = summaries.get(e.from);
+    return hit(u) || (noAttemptStarted(u) && upstreamIs(hit, e.from, edges, summaries, seen));
+  });
 }
 
 // completionOf collects the evidence for task id from its graph and the run.
@@ -275,6 +375,8 @@ export function completionOf(
       const started = [...(d?.instances ?? []), ...(d?.task !== undefined ? [d.task] : [])];
       return started.some((st) => st !== TaskRunStatus.SKIPPED);
     }),
+    upstreamFailed: upstreamIs(failedIn, id, edges, summaries),
+    upstreamCancelled: upstreamIs(cancelledIn, id, edges, summaries),
   };
 }
 

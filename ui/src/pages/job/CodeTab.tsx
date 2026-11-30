@@ -2,10 +2,10 @@ import { Box, Button, HStack, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router";
 
-import { formatTime } from "../../format";
 import { scheduleOf } from "../../spec";
 import { ErrorState, Loading } from "../../ui/States";
 import { Facts, Section } from "../../ui/Section";
+import { When } from "../../ui/When";
 import { formatSpec } from "./diff";
 import { useJobVersion } from "./useJobVersion";
 
@@ -50,7 +50,7 @@ export function CodeTab() {
                 {version.specDigest}
               </Text>,
             ],
-            ["Deployed", formatTime(version.createdAt)],
+            ["Deployed", <When key="t" at={version.createdAt} />],
             ["Schedule", scheduleOf(spec) ?? "Runs when triggered"],
           ]}
         />

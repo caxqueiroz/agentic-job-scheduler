@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { backend, renderApp, renderPage, specJSON, version } from "../../test/backend";
 import { useJobVersion } from "./useJobVersion";
 
-const tabs = ["Overview", "Grid", "Graph", "Runs", "Schedule", "Code", "Versions", "Events"];
+const tabs = ["Overview", "Runs", "Schedule", "Events", "Code", "Versions", "Details"];
 
 describe("job page shell", () => {
   it("redirects /jobs/:name to the overview", async () => {
@@ -16,12 +16,12 @@ describe("job page shell", () => {
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/jobs/digest/overview");
   });
 
-  it("lists the eight tabs in order and marks the active one", async () => {
-    renderApp(backend(), "/jobs/digest/grid");
+  it("lists the seven tabs in order and marks the active one", async () => {
+    renderApp(backend(), "/jobs/digest/events");
     const nav = await screen.findByRole("navigation", { name: "Job pages" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((l) => l.textContent)).toEqual(tabs);
-    expect(links.filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent)).toEqual(["Grid"]);
+    expect(links.filter((l) => l.getAttribute("aria-current") === "page").map((l) => l.textContent)).toEqual(["Events"]);
   });
 
   it("shows the crumbs, the job name and the description of its spec", async () => {
@@ -29,7 +29,11 @@ describe("job page shell", () => {
     expect(await screen.findByRole("heading", { name: "digest" })).toBeInTheDocument();
     expect(await screen.findByText("Fetch, summarise and publish a digest.")).toBeInTheDocument();
     const crumbs = screen.getByRole("navigation", { name: "breadcrumb" });
-    expect(within(crumbs).getByRole("link", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
+    // Label over value: "Job" above the job's name.
+    const link = within(crumbs).getByRole("link", { name: "digest" });
+    expect(link).toHaveAttribute("href", "/jobs/digest");
+    expect(within(crumbs).getByText("Job")).toBeInTheDocument();
+    expect(link.closest("li")).toHaveTextContent("Jobdigest");
   });
 
   it("keeps ?version=2 across the redirect and in the tab links", async () => {
@@ -37,12 +41,12 @@ describe("job page shell", () => {
     const nav = await screen.findByRole("navigation", { name: "Job pages" });
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Overview" })).toHaveAttribute("href", "/jobs/digest/overview?version=2");
-    expect(within(nav).getByRole("link", { name: "Graph" })).toHaveAttribute("href", "/jobs/digest/graph?version=2");
+    expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("href", "/jobs/digest/runs?version=2");
   });
 
   it("shows page not found for an unknown tab", async () => {
     renderApp(backend(), "/jobs/digest/nope");
-    expect(await screen.findByText("Page not found.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Page not found." })).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Job pages" })).not.toBeInTheDocument();
   });
 

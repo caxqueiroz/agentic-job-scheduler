@@ -1,3 +1,7 @@
+import { timestampMs, type Timestamp } from "@bufbuild/protobuf/wkt";
+
+import { none } from "./format";
+
 const minute = 60_000;
 const hour = 60 * minute;
 const day = 24 * hour;
@@ -32,6 +36,20 @@ export function utcTitle(at: Date): string {
 export function zoneTime(at: Date, timeZone: string): string {
   const t = new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(at);
   return `${t} ${timeZone}`;
+}
+
+// stamp writes an instant as the app shows every time: YYYY-MM-DD HH:mm:ss
+// in the browser's zone, as Airflow does ("2026-01-02 06:00:00"). Pair it
+// with utcTitle for the UTC hover. Without seconds it stops at the minute.
+export function stamp(at: Date | number, opts: { seconds?: boolean } = {}): string {
+  const d = typeof at === "number" ? new Date(at) : at;
+  const minutes = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return opts.seconds === false ? minutes : `${minutes}:${pad(d.getSeconds())}`;
+}
+
+// stampOf is the stamp of a timestamp, or a dash when it is unset.
+export function stampOf(t: Timestamp | undefined): string {
+  return t ? stamp(timestampMs(t)) : none;
 }
 
 // localDayKey is the date of an instant in the browser's zone, as YYYY-MM-DD.
