@@ -47,37 +47,30 @@ func (h *handlers) schedule(ctx context.Context, j db.Job) (*ajsv1.JobSchedule, 
 	if err != nil {
 		return nil, h.internalError(ctx, "get scheduled version failed", err)
 	}
-	out := &ajsv1.JobSchedule{
-		JobName:            j.Name,
-		JobVersion:         v.Version,
-		Cron:               row.Cron,
-		Timezone:           row.Timezone,
-		Overlap:            schedules.OverlapToProto(row.Overlap),
-		Paused:             row.Paused,
-		PauseNote:          row.PauseNote,
-		SyncPending:        row.SyncedGeneration < row.Generation,
-		TemporalScheduleId: row.TemporalScheduleID,
-		UpdatedAt:          ts(row.UpdatedAt),
-	}
-	spec := schedules.Spec{Cron: row.Cron, Timezone: row.Timezone}
+	var cal *db.Calendar
+	var data *schedules.CalendarData
 	if row.CalendarID != nil {
-		cal, err := h.q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: j.NamespaceID, ID: *row.CalendarID})
+		c, err := h.q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: j.NamespaceID, ID: *row.CalendarID})
 		if err != nil {
 			return nil, h.internalError(ctx, "get schedule calendar failed", err)
 		}
-		spec.Calendar, out.Calendar = cal.Name, cal.Name
-		if row.BusinessDayN.Valid {
-			hour, minute, err := schedules.ParseAt(row.BusinessDayAt.String)
-			if err != nil {
-				return nil, h.internalError(ctx, "read schedule failed", err)
-			}
-			spec.BusinessDay = &schedules.BusinessDay{N: int(row.BusinessDayN.Int16), Hour: hour, Minute: minute}
-			out.BusinessDay = &ajsv1.BusinessDay{N: int32(row.BusinessDayN.Int16), At: row.BusinessDayAt.String}
-		}
-		out.CoverageWarning = coverageWarning(cal, row.Timezone)
+		cal = &c
+		data = h.loadCalendarData(ctx, j.NamespaceID, c.ID)
 	}
-	out.Description = schedules.Describe(spec)
-	h.nextRunTimes(ctx, row, out)
+	out, w, err := h.scheduleView(ctx, row, j.Name, v.Version, cal, data)
+	if err != nil {
+		return nil, err
+	}
+	if !row.Paused && !out.NextRunTimesUnavailable {
+		next, err := h.upcomingRuns(w, maxNextRunTimes)
+		if err != nil {
+			h.logger.WarnContext(ctx, "next run times unavailable", "schedule_id", row.TemporalScheduleID, "error", err)
+			out.NextRunTimesUnavailable = true
+		}
+		for _, t := range next {
+			out.NextRunTimes = append(out.NextRunTimes, timestamppb.New(t))
+		}
+	}
 	return out, nil
 }
 
@@ -87,29 +80,6 @@ const (
 	// nextRunWindow is how far ahead they are looked for.
 	nextRunWindow = 400 * 24 * time.Hour
 )
-
-// nextRunTimes fills in the schedule's next run times, computed from the
-// row and its calendar. A paused schedule has none. A failure doesn't fail
-// the call: the schedule says the times are unavailable.
-func (h *handlers) nextRunTimes(ctx context.Context, row db.JobSchedule, out *ajsv1.JobSchedule) {
-	if row.Paused {
-		return
-	}
-	now := h.now()
-	w, _, err := schedules.WantedAt(ctx, h.q, row, now)
-	var next []time.Time
-	if err == nil {
-		next, _, err = schedules.RunTimes(w, now, now.Add(nextRunWindow), maxNextRunTimes)
-	}
-	if err != nil {
-		h.logger.WarnContext(ctx, "next run times unavailable", "schedule_id", row.TemporalScheduleID, "error", err)
-		out.NextRunTimesUnavailable = true
-		return
-	}
-	for _, t := range next {
-		out.NextRunTimes = append(out.NextRunTimes, timestamppb.New(t))
-	}
-}
 
 // coverageWarning is the schedule's warning about cal's holiday list,
 // with today taken in the schedule's time zone.

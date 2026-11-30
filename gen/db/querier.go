@@ -37,6 +37,8 @@ type Querier interface {
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
 	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
+	// Finished runs created since from, by outcome, per job.
+	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
 	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
 	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
@@ -124,6 +126,9 @@ type Querier interface {
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
+	// One page of the namespace's jobs for the Jobs list: the live schedule (if
+	// any) and the latest run's status, filtered and cut after a name.
+	ListJobsForSummary(ctx context.Context, arg ListJobsForSummaryParams) ([]ListJobsForSummaryRow, error)
 	// Names of the jobs that have a pending, running or cancelling run.
 	ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error)
 	// The last @row_limit lines of one task attempt (a fan-out item when
@@ -140,6 +145,8 @@ type Querier interface {
 	// The waits an event of this job and name can reach: waiting, on a run that
 	// is not finished.
 	ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaitsParams) ([]ListOpenEventWaitsRow, error)
+	// The newest per_job runs of each of the jobs.
+	ListRecentRunsForJobs(ctx context.Context, arg ListRecentRunsForJobsParams) ([]ListRecentRunsForJobsRow, error)
 	// Synced tombstones deleted since @since, least recently checked first. The
 	// reconciler checks that Temporal has no schedule for them, in case a create
 	// whose outcome was unknown landed after the delete, and marks each one
@@ -148,6 +155,8 @@ type Querier interface {
 	// A run's waits with the receipt time of the event that ended each one.
 	ListRunEventWaits(ctx context.Context, arg ListRunEventWaitsParams) ([]ListRunEventWaitsRow, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
+	// The live schedules of the jobs, with the scheduled version number.
+	ListSchedulesForJobs(ctx context.Context, arg ListSchedulesForJobsParams) ([]ListSchedulesForJobsRow, error)
 	// Log lines of a run in (task, item, attempt, seq) order, optionally for
 	// one task, fan-out item or attempt.
 	ListTaskLogs(ctx context.Context, arg ListTaskLogsParams) ([]TaskLog, error)

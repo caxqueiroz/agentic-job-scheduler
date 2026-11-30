@@ -36,6 +36,9 @@ const (
 	// InsightsServiceGetSystemHealthProcedure is the fully-qualified name of the InsightsService's
 	// GetSystemHealth RPC.
 	InsightsServiceGetSystemHealthProcedure = "/ajs.v1.InsightsService/GetSystemHealth"
+	// InsightsServiceListJobSummariesProcedure is the fully-qualified name of the InsightsService's
+	// ListJobSummaries RPC.
+	InsightsServiceListJobSummariesProcedure = "/ajs.v1.InsightsService/ListJobSummaries"
 )
 
 // InsightsServiceClient is a client for the ajs.v1.InsightsService service.
@@ -43,6 +46,9 @@ type InsightsServiceClient interface {
 	// GetSystemHealth reports the state of the API's parts and of the workers.
 	// A part that cannot be checked is UNKNOWN or DOWN; the call still succeeds.
 	GetSystemHealth(context.Context, *connect.Request[v1.GetSystemHealthRequest]) (*connect.Response[v1.GetSystemHealthResponse], error)
+	// ListJobSummaries returns one page of the namespace's jobs with their
+	// schedule, next run, recent runs and outcome counts, by name.
+	ListJobSummaries(context.Context, *connect.Request[v1.ListJobSummariesRequest]) (*connect.Response[v1.ListJobSummariesResponse], error)
 }
 
 // NewInsightsServiceClient constructs a client for the ajs.v1.InsightsService service. By default,
@@ -62,12 +68,19 @@ func NewInsightsServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(insightsServiceMethods.ByName("GetSystemHealth")),
 			connect.WithClientOptions(opts...),
 		),
+		listJobSummaries: connect.NewClient[v1.ListJobSummariesRequest, v1.ListJobSummariesResponse](
+			httpClient,
+			baseURL+InsightsServiceListJobSummariesProcedure,
+			connect.WithSchema(insightsServiceMethods.ByName("ListJobSummaries")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // insightsServiceClient implements InsightsServiceClient.
 type insightsServiceClient struct {
-	getSystemHealth *connect.Client[v1.GetSystemHealthRequest, v1.GetSystemHealthResponse]
+	getSystemHealth  *connect.Client[v1.GetSystemHealthRequest, v1.GetSystemHealthResponse]
+	listJobSummaries *connect.Client[v1.ListJobSummariesRequest, v1.ListJobSummariesResponse]
 }
 
 // GetSystemHealth calls ajs.v1.InsightsService.GetSystemHealth.
@@ -75,11 +88,19 @@ func (c *insightsServiceClient) GetSystemHealth(ctx context.Context, req *connec
 	return c.getSystemHealth.CallUnary(ctx, req)
 }
 
+// ListJobSummaries calls ajs.v1.InsightsService.ListJobSummaries.
+func (c *insightsServiceClient) ListJobSummaries(ctx context.Context, req *connect.Request[v1.ListJobSummariesRequest]) (*connect.Response[v1.ListJobSummariesResponse], error) {
+	return c.listJobSummaries.CallUnary(ctx, req)
+}
+
 // InsightsServiceHandler is an implementation of the ajs.v1.InsightsService service.
 type InsightsServiceHandler interface {
 	// GetSystemHealth reports the state of the API's parts and of the workers.
 	// A part that cannot be checked is UNKNOWN or DOWN; the call still succeeds.
 	GetSystemHealth(context.Context, *connect.Request[v1.GetSystemHealthRequest]) (*connect.Response[v1.GetSystemHealthResponse], error)
+	// ListJobSummaries returns one page of the namespace's jobs with their
+	// schedule, next run, recent runs and outcome counts, by name.
+	ListJobSummaries(context.Context, *connect.Request[v1.ListJobSummariesRequest]) (*connect.Response[v1.ListJobSummariesResponse], error)
 }
 
 // NewInsightsServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -95,10 +116,18 @@ func NewInsightsServiceHandler(svc InsightsServiceHandler, opts ...connect.Handl
 		connect.WithSchema(insightsServiceMethods.ByName("GetSystemHealth")),
 		connect.WithHandlerOptions(opts...),
 	)
+	insightsServiceListJobSummariesHandler := connect.NewUnaryHandler(
+		InsightsServiceListJobSummariesProcedure,
+		svc.ListJobSummaries,
+		connect.WithSchema(insightsServiceMethods.ByName("ListJobSummaries")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.InsightsService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case InsightsServiceGetSystemHealthProcedure:
 			insightsServiceGetSystemHealthHandler.ServeHTTP(w, r)
+		case InsightsServiceListJobSummariesProcedure:
+			insightsServiceListJobSummariesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -110,4 +139,8 @@ type UnimplementedInsightsServiceHandler struct{}
 
 func (UnimplementedInsightsServiceHandler) GetSystemHealth(context.Context, *connect.Request[v1.GetSystemHealthRequest]) (*connect.Response[v1.GetSystemHealthResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.GetSystemHealth is not implemented"))
+}
+
+func (UnimplementedInsightsServiceHandler) ListJobSummaries(context.Context, *connect.Request[v1.ListJobSummariesRequest]) (*connect.Response[v1.ListJobSummariesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.InsightsService.ListJobSummaries is not implemented"))
 }

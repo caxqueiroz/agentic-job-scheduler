@@ -4,6 +4,8 @@ package ajs.v1;
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
+import "ajs/v1/run.proto";
+import "ajs/v1/schedule.proto";
 
 option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
 
@@ -13,6 +15,10 @@ service InsightsService {
   // GetSystemHealth reports the state of the API's parts and of the workers.
   // A part that cannot be checked is UNKNOWN or DOWN; the call still succeeds.
   rpc GetSystemHealth(GetSystemHealthRequest) returns (GetSystemHealthResponse) {}
+
+  // ListJobSummaries returns one page of the namespace's jobs with their
+  // schedule, next run, recent runs and outcome counts, by name.
+  rpc ListJobSummaries(ListJobSummariesRequest) returns (ListJobSummariesResponse) {}
 }
 
 enum HealthState {
@@ -52,4 +58,54 @@ message GetSystemHealthResponse {
   repeated ComponentHealth components = 2;
   WorkerHealth workers = 3;
   google.protobuf.Timestamp checked_at = 4;
+}
+
+message RunBrief {
+  string id = 1;
+  RunStatus status = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  // finished_at - started_at; for a run still going, now - started_at;
+  // unset before the run starts.
+  google.protobuf.Duration duration = 6;
+  // The run went past its job's late_after.
+  bool late = 7;
+}
+
+message JobSummary {
+  string name = 1;
+  int32 latest_version = 2;
+  // Unset when the job has no schedule. Its next_run_times is left empty.
+  JobSchedule schedule = 3;
+  // Unset without a schedule, when paused, or when no run falls in the next 400 days.
+  google.protobuf.Timestamp next_run_at = 4;
+  // Newest first, at most recent_runs. The latest run is recent_runs[0].
+  repeated RunBrief recent_runs = 5;
+  // Runs created since range_from that finished with each outcome.
+  int32 succeeded = 6;
+  int32 failed = 7;
+  int32 cancelled = 8;
+}
+
+message ListJobSummariesRequest {
+  // Default 25, at most 100.
+  int32 recent_runs = 1;
+  // Default 30 days ago.
+  google.protobuf.Timestamp range_from = 2;
+  // Case-insensitive substring of the job name; % and _ match themselves.
+  string name_contains = 3;
+  // Only jobs whose latest run has one of these statuses (jobs with no runs never match).
+  repeated RunStatus latest_statuses = 4;
+  // Only jobs with (true) or without (false) a schedule.
+  optional bool has_schedule = 5;
+  // Default 100, at most 500.
+  int32 page_size = 6;
+  string page_token = 7;
+}
+
+message ListJobSummariesResponse {
+  // By name.
+  repeated JobSummary jobs = 1;
+  string next_page_token = 2;
 }

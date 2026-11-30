@@ -6,13 +6,17 @@ import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobu
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Duration, Timestamp } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_duration, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { RunStatus } from "./run_pb";
+import { file_ajs_v1_run } from "./run_pb";
+import type { JobSchedule } from "./schedule_pb";
+import { file_ajs_v1_schedule } from "./schedule_pb";
 import type { Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file ajs/v1/insights.proto.
  */
 export const file_ajs_v1_insights: GenFile = /*@__PURE__*/
-  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCqiAQoLSGVhbHRoU3RhdGUSHAoYSEVBTFRIX1NUQVRFX1VOU1BFQ0lGSUVEEAASEwoPSEVBTFRIX1NUQVRFX09LEAESGQoVSEVBTFRIX1NUQVRFX0RFR1JBREVEEAISFQoRSEVBTFRIX1NUQVRFX0RPV04QAxIYChRIRUFMVEhfU1RBVEVfVU5LTk9XThAEEhQKEEhFQUxUSF9TVEFURV9PRkYQBTJnCg9JbnNpZ2h0c1NlcnZpY2USVAoPR2V0U3lzdGVtSGVhbHRoEh4uYWpzLnYxLkdldFN5c3RlbUhlYWx0aFJlcXVlc3QaHy5hanMudjEuR2V0U3lzdGVtSGVhbHRoUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_timestamp]);
+  fileDesc("ChVhanMvdjEvaW5zaWdodHMucHJvdG8SBmFqcy52MSK0AQoPQ29tcG9uZW50SGVhbHRoEhEKCWNvbXBvbmVudBgBIAEoCRIiCgVzdGF0ZRgCIAEoDjITLmFqcy52MS5IZWFsdGhTdGF0ZRIOCgZkZXRhaWwYAyABKAkSLgoKbGFzdF9va19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKgoHbGF0ZW5jeRgFIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKHAQoMV29ya2VySGVhbHRoEiIKBXN0YXRlGAEgASgOMhMuYWpzLnYxLkhlYWx0aFN0YXRlEhMKC2FjdGl2ZV9qb2JzGAIgASgFEiAKGGFjdGl2ZV9qb2JzX3dpdGhfd29ya2VycxgDIAEoBRIcChRqb2JzX3dpdGhvdXRfd29ya2VycxgEIAMoCSIYChZHZXRTeXN0ZW1IZWFsdGhSZXF1ZXN0IrIBChdHZXRTeXN0ZW1IZWFsdGhSZXNwb25zZRITCgthcGlfdmVyc2lvbhgBIAEoCRIrCgpjb21wb25lbnRzGAIgAygLMhcuYWpzLnYxLkNvbXBvbmVudEhlYWx0aBIlCgd3b3JrZXJzGAMgASgLMhQuYWpzLnYxLldvcmtlckhlYWx0aBIuCgpjaGVja2VkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCKFAgoIUnVuQnJpZWYSCgoCaWQYASABKAkSIQoGc3RhdHVzGAIgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIuCgpjcmVhdGVkX2F0GAMgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASKwoIZHVyYXRpb24YBiABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SDAoEbGF0ZRgHIAEoCCLnAQoKSm9iU3VtbWFyeRIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEiUKCHNjaGVkdWxlGAMgASgLMhMuYWpzLnYxLkpvYlNjaGVkdWxlEi8KC25leHRfcnVuX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIlCgtyZWNlbnRfcnVucxgFIAMoCzIQLmFqcy52MS5SdW5CcmllZhIRCglzdWNjZWVkZWQYBiABKAUSDgoGZmFpbGVkGAcgASgFEhEKCWNhbmNlbGxlZBgIIAEoBSL0AQoXTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QSEwoLcmVjZW50X3J1bnMYASABKAUSLgoKcmFuZ2VfZnJvbRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASFQoNbmFtZV9jb250YWlucxgDIAEoCRIqCg9sYXRlc3Rfc3RhdHVzZXMYBCADKA4yES5hanMudjEuUnVuU3RhdHVzEhkKDGhhc19zY2hlZHVsZRgFIAEoCEgAiAEBEhEKCXBhZ2Vfc2l6ZRgGIAEoBRISCgpwYWdlX3Rva2VuGAcgASgJQg8KDV9oYXNfc2NoZWR1bGUiVQoYTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlEiAKBGpvYnMYASADKAsyEi5hanMudjEuSm9iU3VtbWFyeRIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkqogEKC0hlYWx0aFN0YXRlEhwKGEhFQUxUSF9TVEFURV9VTlNQRUNJRklFRBAAEhMKD0hFQUxUSF9TVEFURV9PSxABEhkKFUhFQUxUSF9TVEFURV9ERUdSQURFRBACEhUKEUhFQUxUSF9TVEFURV9ET1dOEAMSGAoUSEVBTFRIX1NUQVRFX1VOS05PV04QBBIUChBIRUFMVEhfU1RBVEVfT0ZGEAUywAEKD0luc2lnaHRzU2VydmljZRJUCg9HZXRTeXN0ZW1IZWFsdGgSHi5hanMudjEuR2V0U3lzdGVtSGVhbHRoUmVxdWVzdBofLmFqcy52MS5HZXRTeXN0ZW1IZWFsdGhSZXNwb25zZSIAElcKEExpc3RKb2JTdW1tYXJpZXMSHy5hanMudjEuTGlzdEpvYlN1bW1hcmllc1JlcXVlc3QaIC5hanMudjEuTGlzdEpvYlN1bW1hcmllc1Jlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_duration, file_google_protobuf_timestamp, file_ajs_v1_run, file_ajs_v1_schedule]);
 
 /**
  * @generated from message ajs.v1.ComponentHealth
@@ -140,6 +144,201 @@ export const GetSystemHealthResponseSchema: GenMessage<GetSystemHealthResponse> 
   messageDesc(file_ajs_v1_insights, 3);
 
 /**
+ * @generated from message ajs.v1.RunBrief
+ */
+export type RunBrief = Message<"ajs.v1.RunBrief"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: ajs.v1.RunStatus status = 2;
+   */
+  status: RunStatus;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp created_at = 3;
+   */
+  createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 4;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp finished_at = 5;
+   */
+  finishedAt?: Timestamp | undefined;
+
+  /**
+   * finished_at - started_at; for a run still going, now - started_at;
+   * unset before the run starts.
+   *
+   * @generated from field: google.protobuf.Duration duration = 6;
+   */
+  duration?: Duration | undefined;
+
+  /**
+   * The run went past its job's late_after.
+   *
+   * @generated from field: bool late = 7;
+   */
+  late: boolean;
+};
+
+/**
+ * Describes the message ajs.v1.RunBrief.
+ * Use `create(RunBriefSchema)` to create a new message.
+ */
+export const RunBriefSchema: GenMessage<RunBrief> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 4);
+
+/**
+ * @generated from message ajs.v1.JobSummary
+ */
+export type JobSummary = Message<"ajs.v1.JobSummary"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int32 latest_version = 2;
+   */
+  latestVersion: number;
+
+  /**
+   * Unset when the job has no schedule. Its next_run_times is left empty.
+   *
+   * @generated from field: ajs.v1.JobSchedule schedule = 3;
+   */
+  schedule?: JobSchedule | undefined;
+
+  /**
+   * Unset without a schedule, when paused, or when no run falls in the next 400 days.
+   *
+   * @generated from field: google.protobuf.Timestamp next_run_at = 4;
+   */
+  nextRunAt?: Timestamp | undefined;
+
+  /**
+   * Newest first, at most recent_runs. The latest run is recent_runs[0].
+   *
+   * @generated from field: repeated ajs.v1.RunBrief recent_runs = 5;
+   */
+  recentRuns: RunBrief[];
+
+  /**
+   * Runs created since range_from that finished with each outcome.
+   *
+   * @generated from field: int32 succeeded = 6;
+   */
+  succeeded: number;
+
+  /**
+   * @generated from field: int32 failed = 7;
+   */
+  failed: number;
+
+  /**
+   * @generated from field: int32 cancelled = 8;
+   */
+  cancelled: number;
+};
+
+/**
+ * Describes the message ajs.v1.JobSummary.
+ * Use `create(JobSummarySchema)` to create a new message.
+ */
+export const JobSummarySchema: GenMessage<JobSummary> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 5);
+
+/**
+ * @generated from message ajs.v1.ListJobSummariesRequest
+ */
+export type ListJobSummariesRequest = Message<"ajs.v1.ListJobSummariesRequest"> & {
+  /**
+   * Default 25, at most 100.
+   *
+   * @generated from field: int32 recent_runs = 1;
+   */
+  recentRuns: number;
+
+  /**
+   * Default 30 days ago.
+   *
+   * @generated from field: google.protobuf.Timestamp range_from = 2;
+   */
+  rangeFrom?: Timestamp | undefined;
+
+  /**
+   * Case-insensitive substring of the job name; % and _ match themselves.
+   *
+   * @generated from field: string name_contains = 3;
+   */
+  nameContains: string;
+
+  /**
+   * Only jobs whose latest run has one of these statuses (jobs with no runs never match).
+   *
+   * @generated from field: repeated ajs.v1.RunStatus latest_statuses = 4;
+   */
+  latestStatuses: RunStatus[];
+
+  /**
+   * Only jobs with (true) or without (false) a schedule.
+   *
+   * @generated from field: optional bool has_schedule = 5;
+   */
+  hasSchedule?: boolean | undefined;
+
+  /**
+   * Default 100, at most 500.
+   *
+   * @generated from field: int32 page_size = 6;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 7;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobSummariesRequest.
+ * Use `create(ListJobSummariesRequestSchema)` to create a new message.
+ */
+export const ListJobSummariesRequestSchema: GenMessage<ListJobSummariesRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 6);
+
+/**
+ * @generated from message ajs.v1.ListJobSummariesResponse
+ */
+export type ListJobSummariesResponse = Message<"ajs.v1.ListJobSummariesResponse"> & {
+  /**
+   * By name.
+   *
+   * @generated from field: repeated ajs.v1.JobSummary jobs = 1;
+   */
+  jobs: JobSummary[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobSummariesResponse.
+ * Use `create(ListJobSummariesResponseSchema)` to create a new message.
+ */
+export const ListJobSummariesResponseSchema: GenMessage<ListJobSummariesResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_insights, 7);
+
+/**
  * @generated from enum ajs.v1.HealthState
  */
 export enum HealthState {
@@ -205,6 +404,17 @@ export const InsightsService: GenService<{
     methodKind: "unary";
     input: typeof GetSystemHealthRequestSchema;
     output: typeof GetSystemHealthResponseSchema;
+  },
+  /**
+   * ListJobSummaries returns one page of the namespace's jobs with their
+   * schedule, next run, recent runs and outcome counts, by name.
+   *
+   * @generated from rpc ajs.v1.InsightsService.ListJobSummaries
+   */
+  listJobSummaries: {
+    methodKind: "unary";
+    input: typeof ListJobSummariesRequestSchema;
+    output: typeof ListJobSummariesResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_insights, 0);

@@ -335,11 +335,361 @@ func (x *GetSystemHealthResponse) GetCheckedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+type RunBrief struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Status     RunStatus              `protobuf:"varint,2,opt,name=status,proto3,enum=ajs.v1.RunStatus" json:"status,omitempty"`
+	CreatedAt  *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	StartedAt  *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	FinishedAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=finished_at,json=finishedAt,proto3" json:"finished_at,omitempty"`
+	// finished_at - started_at; for a run still going, now - started_at;
+	// unset before the run starts.
+	Duration *durationpb.Duration `protobuf:"bytes,6,opt,name=duration,proto3" json:"duration,omitempty"`
+	// The run went past its job's late_after.
+	Late          bool `protobuf:"varint,7,opt,name=late,proto3" json:"late,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBrief) Reset() {
+	*x = RunBrief{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBrief) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBrief) ProtoMessage() {}
+
+func (x *RunBrief) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBrief.ProtoReflect.Descriptor instead.
+func (*RunBrief) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RunBrief) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *RunBrief) GetStatus() RunStatus {
+	if x != nil {
+		return x.Status
+	}
+	return RunStatus_RUN_STATUS_UNSPECIFIED
+}
+
+func (x *RunBrief) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *RunBrief) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *RunBrief) GetFinishedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.FinishedAt
+	}
+	return nil
+}
+
+func (x *RunBrief) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
+	}
+	return nil
+}
+
+func (x *RunBrief) GetLate() bool {
+	if x != nil {
+		return x.Late
+	}
+	return false
+}
+
+type JobSummary struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	LatestVersion int32                  `protobuf:"varint,2,opt,name=latest_version,json=latestVersion,proto3" json:"latest_version,omitempty"`
+	// Unset when the job has no schedule. Its next_run_times is left empty.
+	Schedule *JobSchedule `protobuf:"bytes,3,opt,name=schedule,proto3" json:"schedule,omitempty"`
+	// Unset without a schedule, when paused, or when no run falls in the next 400 days.
+	NextRunAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=next_run_at,json=nextRunAt,proto3" json:"next_run_at,omitempty"`
+	// Newest first, at most recent_runs. The latest run is recent_runs[0].
+	RecentRuns []*RunBrief `protobuf:"bytes,5,rep,name=recent_runs,json=recentRuns,proto3" json:"recent_runs,omitempty"`
+	// Runs created since range_from that finished with each outcome.
+	Succeeded     int32 `protobuf:"varint,6,opt,name=succeeded,proto3" json:"succeeded,omitempty"`
+	Failed        int32 `protobuf:"varint,7,opt,name=failed,proto3" json:"failed,omitempty"`
+	Cancelled     int32 `protobuf:"varint,8,opt,name=cancelled,proto3" json:"cancelled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobSummary) Reset() {
+	*x = JobSummary{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobSummary) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobSummary) ProtoMessage() {}
+
+func (x *JobSummary) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobSummary.ProtoReflect.Descriptor instead.
+func (*JobSummary) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *JobSummary) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *JobSummary) GetLatestVersion() int32 {
+	if x != nil {
+		return x.LatestVersion
+	}
+	return 0
+}
+
+func (x *JobSummary) GetSchedule() *JobSchedule {
+	if x != nil {
+		return x.Schedule
+	}
+	return nil
+}
+
+func (x *JobSummary) GetNextRunAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NextRunAt
+	}
+	return nil
+}
+
+func (x *JobSummary) GetRecentRuns() []*RunBrief {
+	if x != nil {
+		return x.RecentRuns
+	}
+	return nil
+}
+
+func (x *JobSummary) GetSucceeded() int32 {
+	if x != nil {
+		return x.Succeeded
+	}
+	return 0
+}
+
+func (x *JobSummary) GetFailed() int32 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *JobSummary) GetCancelled() int32 {
+	if x != nil {
+		return x.Cancelled
+	}
+	return 0
+}
+
+type ListJobSummariesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Default 25, at most 100.
+	RecentRuns int32 `protobuf:"varint,1,opt,name=recent_runs,json=recentRuns,proto3" json:"recent_runs,omitempty"`
+	// Default 30 days ago.
+	RangeFrom *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=range_from,json=rangeFrom,proto3" json:"range_from,omitempty"`
+	// Case-insensitive substring of the job name; % and _ match themselves.
+	NameContains string `protobuf:"bytes,3,opt,name=name_contains,json=nameContains,proto3" json:"name_contains,omitempty"`
+	// Only jobs whose latest run has one of these statuses (jobs with no runs never match).
+	LatestStatuses []RunStatus `protobuf:"varint,4,rep,packed,name=latest_statuses,json=latestStatuses,proto3,enum=ajs.v1.RunStatus" json:"latest_statuses,omitempty"`
+	// Only jobs with (true) or without (false) a schedule.
+	HasSchedule *bool `protobuf:"varint,5,opt,name=has_schedule,json=hasSchedule,proto3,oneof" json:"has_schedule,omitempty"`
+	// Default 100, at most 500.
+	PageSize      int32  `protobuf:"varint,6,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageToken     string `protobuf:"bytes,7,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobSummariesRequest) Reset() {
+	*x = ListJobSummariesRequest{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobSummariesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobSummariesRequest) ProtoMessage() {}
+
+func (x *ListJobSummariesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobSummariesRequest.ProtoReflect.Descriptor instead.
+func (*ListJobSummariesRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListJobSummariesRequest) GetRecentRuns() int32 {
+	if x != nil {
+		return x.RecentRuns
+	}
+	return 0
+}
+
+func (x *ListJobSummariesRequest) GetRangeFrom() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RangeFrom
+	}
+	return nil
+}
+
+func (x *ListJobSummariesRequest) GetNameContains() string {
+	if x != nil {
+		return x.NameContains
+	}
+	return ""
+}
+
+func (x *ListJobSummariesRequest) GetLatestStatuses() []RunStatus {
+	if x != nil {
+		return x.LatestStatuses
+	}
+	return nil
+}
+
+func (x *ListJobSummariesRequest) GetHasSchedule() bool {
+	if x != nil && x.HasSchedule != nil {
+		return *x.HasSchedule
+	}
+	return false
+}
+
+func (x *ListJobSummariesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListJobSummariesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+type ListJobSummariesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// By name.
+	Jobs          []*JobSummary `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
+	NextPageToken string        `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListJobSummariesResponse) Reset() {
+	*x = ListJobSummariesResponse{}
+	mi := &file_ajs_v1_insights_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListJobSummariesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListJobSummariesResponse) ProtoMessage() {}
+
+func (x *ListJobSummariesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_insights_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListJobSummariesResponse.ProtoReflect.Descriptor instead.
+func (*ListJobSummariesResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_insights_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListJobSummariesResponse) GetJobs() []*JobSummary {
+	if x != nil {
+		return x.Jobs
+	}
+	return nil
+}
+
+func (x *ListJobSummariesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_ajs_v1_insights_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_insights_proto_rawDesc = "" +
 	"\n" +
-	"\x15ajs/v1/insights.proto\x12\x06ajs.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xe1\x01\n" +
+	"\x15ajs/v1/insights.proto\x12\x06ajs.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x10ajs/v1/run.proto\x1a\x15ajs/v1/schedule.proto\"\xe1\x01\n" +
 	"\x0fComponentHealth\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12)\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x13.ajs.v1.HealthStateR\x05state\x12\x16\n" +
@@ -362,16 +712,54 @@ const file_ajs_v1_insights_proto_rawDesc = "" +
 	"components\x12.\n" +
 	"\aworkers\x18\x03 \x01(\v2\x14.ajs.v1.WorkerHealthR\aworkers\x129\n" +
 	"\n" +
-	"checked_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt*\xa2\x01\n" +
+	"checked_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcheckedAt\"\xc3\x02\n" +
+	"\bRunBrief\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12)\n" +
+	"\x06status\x18\x02 \x01(\x0e2\x11.ajs.v1.RunStatusR\x06status\x129\n" +
+	"\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
+	"\n" +
+	"started_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x12;\n" +
+	"\vfinished_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"finishedAt\x125\n" +
+	"\bduration\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\bduration\x12\x12\n" +
+	"\x04late\x18\a \x01(\bR\x04late\"\xbb\x02\n" +
+	"\n" +
+	"JobSummary\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12%\n" +
+	"\x0elatest_version\x18\x02 \x01(\x05R\rlatestVersion\x12/\n" +
+	"\bschedule\x18\x03 \x01(\v2\x13.ajs.v1.JobScheduleR\bschedule\x12:\n" +
+	"\vnext_run_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tnextRunAt\x121\n" +
+	"\vrecent_runs\x18\x05 \x03(\v2\x10.ajs.v1.RunBriefR\n" +
+	"recentRuns\x12\x1c\n" +
+	"\tsucceeded\x18\x06 \x01(\x05R\tsucceeded\x12\x16\n" +
+	"\x06failed\x18\a \x01(\x05R\x06failed\x12\x1c\n" +
+	"\tcancelled\x18\b \x01(\x05R\tcancelled\"\xcb\x02\n" +
+	"\x17ListJobSummariesRequest\x12\x1f\n" +
+	"\vrecent_runs\x18\x01 \x01(\x05R\n" +
+	"recentRuns\x129\n" +
+	"\n" +
+	"range_from\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\trangeFrom\x12#\n" +
+	"\rname_contains\x18\x03 \x01(\tR\fnameContains\x12:\n" +
+	"\x0flatest_statuses\x18\x04 \x03(\x0e2\x11.ajs.v1.RunStatusR\x0elatestStatuses\x12&\n" +
+	"\fhas_schedule\x18\x05 \x01(\bH\x00R\vhasSchedule\x88\x01\x01\x12\x1b\n" +
+	"\tpage_size\x18\x06 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\a \x01(\tR\tpageTokenB\x0f\n" +
+	"\r_has_schedule\"j\n" +
+	"\x18ListJobSummariesResponse\x12&\n" +
+	"\x04jobs\x18\x01 \x03(\v2\x12.ajs.v1.JobSummaryR\x04jobs\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken*\xa2\x01\n" +
 	"\vHealthState\x12\x1c\n" +
 	"\x18HEALTH_STATE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fHEALTH_STATE_OK\x10\x01\x12\x19\n" +
 	"\x15HEALTH_STATE_DEGRADED\x10\x02\x12\x15\n" +
 	"\x11HEALTH_STATE_DOWN\x10\x03\x12\x18\n" +
 	"\x14HEALTH_STATE_UNKNOWN\x10\x04\x12\x14\n" +
-	"\x10HEALTH_STATE_OFF\x10\x052g\n" +
+	"\x10HEALTH_STATE_OFF\x10\x052\xc0\x01\n" +
 	"\x0fInsightsService\x12T\n" +
-	"\x0fGetSystemHealth\x12\x1e.ajs.v1.GetSystemHealthRequest\x1a\x1f.ajs.v1.GetSystemHealthResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\x0fGetSystemHealth\x12\x1e.ajs.v1.GetSystemHealthRequest\x1a\x1f.ajs.v1.GetSystemHealthResponse\"\x00\x12W\n" +
+	"\x10ListJobSummaries\x12\x1f.ajs.v1.ListJobSummariesRequest\x1a .ajs.v1.ListJobSummariesResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_insights_proto_rawDescOnce sync.Once
@@ -386,31 +774,50 @@ func file_ajs_v1_insights_proto_rawDescGZIP() []byte {
 }
 
 var file_ajs_v1_insights_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_ajs_v1_insights_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_ajs_v1_insights_proto_goTypes = []any{
-	(HealthState)(0),                // 0: ajs.v1.HealthState
-	(*ComponentHealth)(nil),         // 1: ajs.v1.ComponentHealth
-	(*WorkerHealth)(nil),            // 2: ajs.v1.WorkerHealth
-	(*GetSystemHealthRequest)(nil),  // 3: ajs.v1.GetSystemHealthRequest
-	(*GetSystemHealthResponse)(nil), // 4: ajs.v1.GetSystemHealthResponse
-	(*timestamppb.Timestamp)(nil),   // 5: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),     // 6: google.protobuf.Duration
+	(HealthState)(0),                 // 0: ajs.v1.HealthState
+	(*ComponentHealth)(nil),          // 1: ajs.v1.ComponentHealth
+	(*WorkerHealth)(nil),             // 2: ajs.v1.WorkerHealth
+	(*GetSystemHealthRequest)(nil),   // 3: ajs.v1.GetSystemHealthRequest
+	(*GetSystemHealthResponse)(nil),  // 4: ajs.v1.GetSystemHealthResponse
+	(*RunBrief)(nil),                 // 5: ajs.v1.RunBrief
+	(*JobSummary)(nil),               // 6: ajs.v1.JobSummary
+	(*ListJobSummariesRequest)(nil),  // 7: ajs.v1.ListJobSummariesRequest
+	(*ListJobSummariesResponse)(nil), // 8: ajs.v1.ListJobSummariesResponse
+	(*timestamppb.Timestamp)(nil),    // 9: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),      // 10: google.protobuf.Duration
+	(RunStatus)(0),                   // 11: ajs.v1.RunStatus
+	(*JobSchedule)(nil),              // 12: ajs.v1.JobSchedule
 }
 var file_ajs_v1_insights_proto_depIdxs = []int32{
-	0, // 0: ajs.v1.ComponentHealth.state:type_name -> ajs.v1.HealthState
-	5, // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
-	6, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
-	0, // 3: ajs.v1.WorkerHealth.state:type_name -> ajs.v1.HealthState
-	1, // 4: ajs.v1.GetSystemHealthResponse.components:type_name -> ajs.v1.ComponentHealth
-	2, // 5: ajs.v1.GetSystemHealthResponse.workers:type_name -> ajs.v1.WorkerHealth
-	5, // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
-	3, // 7: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
-	4, // 8: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
-	8, // [8:9] is the sub-list for method output_type
-	7, // [7:8] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	0,  // 0: ajs.v1.ComponentHealth.state:type_name -> ajs.v1.HealthState
+	9,  // 1: ajs.v1.ComponentHealth.last_ok_at:type_name -> google.protobuf.Timestamp
+	10, // 2: ajs.v1.ComponentHealth.latency:type_name -> google.protobuf.Duration
+	0,  // 3: ajs.v1.WorkerHealth.state:type_name -> ajs.v1.HealthState
+	1,  // 4: ajs.v1.GetSystemHealthResponse.components:type_name -> ajs.v1.ComponentHealth
+	2,  // 5: ajs.v1.GetSystemHealthResponse.workers:type_name -> ajs.v1.WorkerHealth
+	9,  // 6: ajs.v1.GetSystemHealthResponse.checked_at:type_name -> google.protobuf.Timestamp
+	11, // 7: ajs.v1.RunBrief.status:type_name -> ajs.v1.RunStatus
+	9,  // 8: ajs.v1.RunBrief.created_at:type_name -> google.protobuf.Timestamp
+	9,  // 9: ajs.v1.RunBrief.started_at:type_name -> google.protobuf.Timestamp
+	9,  // 10: ajs.v1.RunBrief.finished_at:type_name -> google.protobuf.Timestamp
+	10, // 11: ajs.v1.RunBrief.duration:type_name -> google.protobuf.Duration
+	12, // 12: ajs.v1.JobSummary.schedule:type_name -> ajs.v1.JobSchedule
+	9,  // 13: ajs.v1.JobSummary.next_run_at:type_name -> google.protobuf.Timestamp
+	5,  // 14: ajs.v1.JobSummary.recent_runs:type_name -> ajs.v1.RunBrief
+	9,  // 15: ajs.v1.ListJobSummariesRequest.range_from:type_name -> google.protobuf.Timestamp
+	11, // 16: ajs.v1.ListJobSummariesRequest.latest_statuses:type_name -> ajs.v1.RunStatus
+	6,  // 17: ajs.v1.ListJobSummariesResponse.jobs:type_name -> ajs.v1.JobSummary
+	3,  // 18: ajs.v1.InsightsService.GetSystemHealth:input_type -> ajs.v1.GetSystemHealthRequest
+	7,  // 19: ajs.v1.InsightsService.ListJobSummaries:input_type -> ajs.v1.ListJobSummariesRequest
+	4,  // 20: ajs.v1.InsightsService.GetSystemHealth:output_type -> ajs.v1.GetSystemHealthResponse
+	8,  // 21: ajs.v1.InsightsService.ListJobSummaries:output_type -> ajs.v1.ListJobSummariesResponse
+	20, // [20:22] is the sub-list for method output_type
+	18, // [18:20] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_insights_proto_init() }
@@ -418,13 +825,16 @@ func file_ajs_v1_insights_proto_init() {
 	if File_ajs_v1_insights_proto != nil {
 		return
 	}
+	file_ajs_v1_run_proto_init()
+	file_ajs_v1_schedule_proto_init()
+	file_ajs_v1_insights_proto_msgTypes[6].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_insights_proto_rawDesc), len(file_ajs_v1_insights_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
