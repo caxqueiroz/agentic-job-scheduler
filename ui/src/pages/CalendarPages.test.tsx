@@ -9,7 +9,9 @@ import { HolidaySchema, Weekday } from "../gen/ajs/v1/calendar_pb";
 import { ScheduledJobSchema } from "../gen/ajs/v1/insights_pb";
 import { JobScheduleSchema } from "../gen/ajs/v1/schedule_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
+import { colorModeKey } from "../colorMode";
 import { backend, calendar, renderApp, type Backend, type CalendarWrite } from "../test/backend";
+import { rgb, rootToken } from "../test/style";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -294,6 +296,16 @@ describe("calendar page", () => {
     expect(within(panel).getByText(/ends on 2026-12-31/)).toBeInTheDocument();
     expect(await within(panel).findByText(warning)).toBeInTheDocument();
     expect(within(panel).getByText("Created 2026-01-02 06:00:00")).toHaveAttribute("title", "2026-01-02 09:00 UTC");
+  });
+
+  it("writes the scheduler's warnings in the readable warning colour, dark mode included", async () => {
+    localStorage.setItem(colorModeKey, "dark");
+    const user = userEvent.setup();
+    const warning = "calendar br has no holidays entered; runs ignore holidays";
+    renderApp(backend({ calendars: [calendar("br")], scheduledJobs: [usedBy("digest", "br", { warning })] }), "/calendars/br");
+    await user.click(await screen.findByRole("tab", { name: "Coverage" }));
+    const text = await within(await screen.findByRole("tabpanel", { name: "Coverage" })).findByText(warning);
+    expect(getComputedStyle(text).color).toBe(rgb(rootToken("--chakra-colors-fg-warning")));
   });
 
   it("hides every edit control from read-only tokens", async () => {

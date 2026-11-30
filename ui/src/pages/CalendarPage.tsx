@@ -303,7 +303,7 @@ function CoverageTab({ c, now, jobs }: { c: Calendar; now: Date; jobs: Scheduled
         <Text color="fg.muted">None.</Text>
       ) : (
         warnings.map((w) => (
-          <Text key={w} color="state.retrying.solid" mb="1">
+          <Text key={w} color="fg.warning" mb="1">
             {w}
           </Text>
         ))

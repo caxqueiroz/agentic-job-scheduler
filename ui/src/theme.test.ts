@@ -175,6 +175,19 @@ describe("error text", () => {
   });
 });
 
+describe("warning text", () => {
+  // Warning text (the scheduler's calendar warnings) sits on cards and the page.
+  it.each(["light", "dark"])("meets AA (4.5:1) on cards and the page in %s mode", (mode) => {
+    localStorage.setItem(colorModeKey, mode);
+    renderApp(createElement("p", null, "text"));
+    const fg = rootToken("--chakra-colors-fg-warning");
+    for (const bg of ["--chakra-colors-bg", "--chakra-colors-card-bg"]) {
+      const ratio = contrast(fg, rootToken(bg));
+      expect(ratio, `fg.warning ${fg} on ${bg} ${rootToken(bg)}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe("Airflow state colours", () => {
   it.each([
     ["succeeded", "succeeded", "#008000"],

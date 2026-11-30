@@ -94,7 +94,13 @@ const config = defineConfig({
         status: statusTokens,
         // Chakra's red.500/red.400 is 3.8:1 on white; these meet AA (4.5:1)
         // on the page, panels and Code blocks in both themes (theme.test.ts).
-        fg: { error: { value: { _light: "{colors.red.700}", _dark: "{colors.red.300}" } } },
+        // Likewise Chakra's orange.600 warning text is 3.6:1 on white; the
+        // retrying amber (light) and amber.400 (dark) meet AA on the page and
+        // on cards (theme.test.ts).
+        fg: {
+          error: { value: { _light: "{colors.red.700}", _dark: "{colors.red.300}" } },
+          warning: { value: { _light: stateSolid.retrying, _dark: "#FBBF24" } },
+        },
       },
     },
   },
