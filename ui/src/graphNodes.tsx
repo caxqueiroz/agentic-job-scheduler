@@ -80,6 +80,10 @@ export function graphNodes(
         color: status === "" ? "#CBD5E1" : statusStyle(status).color,
       },
       style: nodeStyle(status),
+      // The size on the node itself, not only in its style: the minimap
+      // draws only nodes whose size React Flow knows.
+      width: nodeWidth,
+      height: nodeHeight,
       connectable: false,
     };
   });

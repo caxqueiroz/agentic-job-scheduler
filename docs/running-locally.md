@@ -76,57 +76,123 @@ Sign in to the UI at http://127.0.0.1:3000 with a token that has scope
 
 ### The UI
 
-The UI is a React app on Chakra UI v3 with an Airflow-style layout: a
-sidebar for Home, Jobs, Runs, Schedules and Calendars, and a header with the
-namespace, the token's name, the search and the theme toggle. On a phone the sidebar becomes a drawer behind
-the "Menu" button.
+The UI is a React app on Chakra UI v3, laid out like Airflow 3:
 
-- **Home** (`/`, where sign-in lands) is the state of the system at a
-  glance. Health tiles show one part each as an icon and a word:
-  - *API* and *Postgres* answer this page's own calls.
-  - *Temporal* is the server the workflows run on; *Orchestrator* is the
-    process that runs them.
-  - *Workers* is OK when every active job (one with a pending or running run,
-    or a run scheduled within 1 hour) has a Python worker polling its task
-    queue; the jobs without one are listed. Down means none do.
-  - *Run reconciler*, *Schedule reconciler* and *Slack alerts* show the time
-    of their last good pass; they turn amber when it is late and red when it
-    is very late (see [deploying.md](deploying.md#component-heartbeats)).
-  Below the tiles: *Last 24 hours* (run counts, each linking to the filtered
-  Runs list), *Failing now* (jobs whose latest run failed), *Late runs*,
-  runs *Waiting for approval* or *for an event*, and *Next runs*.
-- **Jobs** (`/jobs`) lists every job with its schedule, next run, latest
-  status, a strip of recent runs (each bar links to its run) and the success
-  rate over 30 days. A job that never ran shows "No runs yet". With scope
-  `run` you can pause or resume a schedule with the Active switch.
-- **A job's page** (`/jobs/<name>`, which opens its Overview) has tabs; the
-  chosen version (`?version=N`) stays when you move between them:
-  - *Overview*: stat tiles, "Runs per day" and "Duration" charts (each with
-    a hidden data table of 30 day rows), "Recent failures", "Slowest tasks"
-    and "Next runs". A job with no runs shows "No runs in the last 30 days".
-  - *Grid*: the last 25 runs (up to 100) as columns and tasks as rows; a cell
-    opens that task's page.
-  - *Graph*: a run picker and the job's graph coloured by that run's task
-    states.
-  - *Runs*: the job's runs.
-  - *Schedule*: the next 20 run times in the schedule's zone, and pause or
-    resume with a note (scope `run`).
-  - *Code*: the formatted spec with a Copy button.
-  - *Versions*: a side-by-side diff of two versions (`?from=` and `?to=`).
-  - *Events*: open waits, recent events (Refresh, Load more) and, for admin
-    tokens only, the job's webhooks.
-  Grid, Runs and Graph refresh every 5 seconds while a shown run is
-  unfinished, and every 30 seconds otherwise.
-- **Schedules** (`/schedules`) shows when jobs will run, in a Week or Month
-  calendar (holidays marked), above an "All schedules" table. Times show in
-  your browser's zone; a schedule's rule text stays in its own zone.
-- **Theme:** it follows your system setting. The header toggle switches
-  between light, dark and system; the choice is kept in `localStorage`
-  under `ajs.colorMode`.
+- **Rail.** A 64 px rail on the left holds Home, Jobs, Runs, Schedules and
+  Calendars. Docs (when the build sets `VITE_DOCS_URL`) and User are pinned
+  to the bottom. User opens a menu with the namespace, the token's name and
+  scopes, the theme (light, dark or system) and Sign out. On a phone the rail
+  is hidden; the "Menu" button opens the same items in a drawer.
+- **Top bar.** Each page's breadcrumbs ("Job / digest", "Run / 2026-12-01
+  09:00:00", "Task / fetch") sit on the left. On the right are "Search ⌘K"
+  and, on a job's page, the "▷ Trigger" button.
+- **States** are a solid colour, an icon and a word: succeeded, failed,
+  running, queued, waiting, cancelled, skipped, retrying and upstream failed.
+  Colour is never the only signal.
+- **Schedules are words** ("Every Monday at 09:00 (UTC)", "Weekdays at
+  09:00, business days only"). The raw cron is shown only on a job's Code
+  tab and in the Cron row of its Details tab.
+
+The pages:
+
+- **Home** (`/`, where sign-in lands) is the system at a glance:
+  - A banner lists any calendar coverage warnings.
+  - Four KPI cards each link to the list behind their number: *Failed jobs*,
+    *Running now*, *Scheduled jobs* (active and paused), and *Success rate
+    (24 h)* with hourly bars.
+  - *Runs over time* is a chart by state, over 1 hour to 30 days. *Run
+    states* gives the counts for the same range.
+  - *Health* has one row per component, each with a word (OK, Degraded,
+    Down, Off or Unknown) and a detail:
+    - *API* and *Postgres* answer this page's own calls.
+    - *Temporal* is the server the workflows run on, and *Orchestrator* is
+      the process that runs them.
+    - *Run reconciler*, *Schedule reconciler* and *Slack alerts* show the
+      time of their last good pass (see
+      [deploying.md](deploying.md#component-heartbeats)).
+    - The *Workers* bar is the share of active jobs (a pending or running
+      run, or a run scheduled within 1 hour) that have a Python worker
+      polling. The jobs without one are listed.
+  - *Needs attention* lists failed jobs, late runs and runs waiting for an
+    approval or an event. *Upcoming* lists each scheduled job once, at its
+    next run, grouped by day.
+- **Jobs** (`/jobs`) shows one card per job:
+  - The name, the Active switch (scope `run`) and "▷ Trigger" are in the
+    header.
+  - Below them are the schedule in words, the latest run with its state, the
+    next run and bars for the recent runs (each bar links to its run).
+  - Quick filters (Failed, Running, Succeeded, Paused, Scheduled), a sort and
+    a search sit above the cards. The list icon switches to a table.
+- **A job's page** (`/jobs/<name>`) has two panes, which you can resize by
+  dragging the divider or with the arrow keys:
+  - **The left pane** has a Grid | Graph toggle (`?pane=grid|graph`) and
+    Options (how many runs).
+    - *Grid* puts a duration bar per run above one row of state squares per
+      task. A square opens that task in its run.
+    - *Graph* has a run picker and the job's graph, coloured by that run's
+      task states, with zoom controls and a minimap.
+    - The old links `/jobs/<name>/grid` and `/jobs/<name>/graph` open this
+      view.
+  - **The right pane** starts with a header card: the name, the pause
+    switch, and the schedule, latest run, next run, calendar and latest
+    version. Below it are the tabs:
+    - *Overview*: failed runs and failed tasks with sparklines, the last 10
+      runs, stat tiles, "Runs per day" and "Duration" charts, recent
+      failures, the slowest tasks and the next runs.
+    - *Runs*: the job's runs.
+    - *Schedule*: the next run times in the schedule's zone, and pause or
+      resume with a note (scope `run`).
+    - *Events*: Send event (scope `run`), open waits, recent events, and the
+      job's webhooks for admin tokens.
+    - *Code*: the formatted spec with a Copy button.
+    - *Versions*: a side-by-side diff of two versions (`?from=` and `?to=`).
+    - *Details*: the version, code ref, spec digest, cron, time zone and
+      input schema.
+  - The chosen version (`?version=N`) and the left pane stay when you switch
+    tabs.
+- **Trigger** opens the "Trigger job" dialog. It builds a form from the
+  job's input schema and has a version under "Advanced options". It starts
+  a manual run and opens it. It needs scope `run`; without it the button is
+  disabled and says why.
+- **A run's page** (`/runs/<id>`) also has two panes:
+  - **The left pane** is Graph, Grid or Gantt (`?pane=`). The Gantt shows
+    each attempt as a bar and the wait before a retry as a hatched gap.
+  - **The right pane** has the run's start time and state, Cancel run or
+    Retry run, and facts (trigger, start, finish, duration, version).
+    - A failed run gets a "Why it failed" card with next steps and "Retry
+      from <task>".
+    - The tabs are *Task runs*, *Events* (approvals and event waits) and
+      *Details* (IDs, cost and inputs).
+  - The page refreshes every 5 seconds while the run is unfinished.
+- **A task** (`/runs/<id>/tasks/<task>`, opened from the graph, the grid or
+  the task table) replaces the right pane:
+  - Its actions are *Retry from this task* (on a run that finished without
+    succeeding), *Approve* or *Reject* with a comment, and *Send event* for
+    the event it waits for.
+  - Its tabs are *Logs*, *Attempts*, *Inputs and outputs*, *Error* and
+    *Usage*. Logs are numbered lines, `[time] LEVEL - message`, with a
+    Level filter (that level and above), an Attempt filter and Full screen.
+    Lines appear while the task runs.
+- **Runs** (`/runs`) lists every run. Its filters apply at once: the job,
+  State and Trigger menus, a time range, Late, and Clear filters. It pages
+  with Newer and Older.
+- **Schedules** (`/schedules`) opens on a 14-day Timeline, with one row per
+  schedule and a dot per run. Holidays are hatched and weekends grey. Week
+  and Month views (`?view=week|month`) show the same runs as a calendar.
+  "All schedules" has a card per job with its state, description, calendar
+  and next 3 runs. Times show in your browser's zone.
+- **Calendars** (`/calendars`) has a card per business calendar: a year
+  heatmap, the business-day and holiday counts, the next holiday, and the
+  jobs that use it. A calendar's page has a full year heatmap, the
+  upcoming holidays and, for admin tokens, the weekend and holiday editors.
+- **Theme:** it follows your system setting. You can choose light, dark or
+  system in the User menu; the choice is kept in `localStorage` under
+  `ajs.colorMode`.
 - **Command palette:** press Cmd+K (Ctrl+K on Windows and Linux) from any
   page to jump to a job, run or calendar. Typing a plain `k` in a text
   field never opens it.
-- **Times** show in your browser's time zone; hover for UTC.
+- **Times** show in your browser's time zone, mostly as
+  `YYYY-MM-DD HH:mm:ss`; hover for UTC.
 - **Size:** `npm run size` in `ui/` builds and fails if the JS and CSS that
   the first page load needs go over 500 KB gzip. Pages load on demand.
 

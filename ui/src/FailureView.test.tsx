@@ -39,7 +39,14 @@ describe("failure view", () => {
     expect(within(view).getByRole("link", { name: "fetch" })).toHaveAttribute("href", `/runs/${runID}/tasks/fetch`);
 
     expect(within(view).getByRole("list", { name: "Next steps" })).toHaveTextContent("rate limit window");
-    expect(within(view).getByRole("table", { name: "Retry history" }).querySelectorAll("tbody tr")).toHaveLength(2);
+    const history = within(view).getByRole("table", { name: "Retry history" });
+    expect(history.querySelectorAll("tbody tr")).toHaveLength(2);
+    // Finish times read YYYY-MM-DD HH:mm:ss in local time, UTC on hover.
+    for (const t of history.querySelectorAll("tbody time")) {
+      expect(t.textContent).toMatch(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+      expect(t).toHaveAttribute("title", expect.stringContaining("UTC"));
+    }
+    expect(history.querySelectorAll("tbody time").length).toBeGreaterThan(0);
     expect(within(view).getByLabelText("Last log lines")).toHaveTextContent("calling the provider");
     expect(view).not.toHaveTextContent("should-not-show");
     expect(view).toHaveTextContent('"api_key": "••••"');
