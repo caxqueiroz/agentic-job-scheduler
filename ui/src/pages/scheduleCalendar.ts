@@ -36,8 +36,9 @@ export function monthGrid(year: number, month: number): Array<Array<{ key: strin
   const first = new Date(year, month - 1, 1);
   const last = new Date(year, month, 0);
   const start = mondayOf(first);
-  const weeks = Math.ceil((((last.getTime() - start.getTime()) / 86_400_000) + 1) / 7);
-  return Array.from({ length: Math.round(weeks) }, (_, w) =>
+  // Count in calendar days: millisecond spans gain an hour across a fall-back.
+  const weeks = Math.ceil((((first.getDay() + 6) % 7) + last.getDate()) / 7);
+  return Array.from({ length: weeks }, (_, w) =>
     Array.from({ length: 7 }, (_, i) => {
       const d = addDays(start, w * 7 + i);
       return { key: localDayKey(d), inMonth: d.getMonth() === first.getMonth() };

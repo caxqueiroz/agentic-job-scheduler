@@ -1,6 +1,6 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { HolidaySchema } from "../gen/ajs/v1/calendar_pb";
 import { ScheduledJobSchema, type ScheduledJob } from "../gen/ajs/v1/insights_pb";
@@ -111,5 +111,27 @@ describe("holidaysByDay", () => {
       sj({ job: "c", calendar: "us", holidays: h }),
     ]);
     expect(m.get("2026-12-25")).toEqual(["br: Christmas", "us: Christmas"]);
+  });
+});
+
+describe("in a zone with daylight saving", () => {
+  const env = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env;
+  const original = env.TZ;
+  afterEach(() => {
+    if (original === undefined) delete env.TZ;
+    else env.TZ = original;
+  });
+
+  it("monthGrid counts rows in calendar days across a fall-back", () => {
+    env.TZ = "Australia/Sydney";
+    expect(monthGrid(2028, 4)).toHaveLength(5);
+  });
+
+  it("windowFor stays within 32 days", () => {
+    env.TZ = "Australia/Sydney";
+    for (const [view, key] of [["month", "2028-04-15"], ["month", "2028-10-15"], ["week", "2028-04-02"], ["week", "2028-10-01"]] as const) {
+      const w = windowFor(view, key);
+      expect((w.to.getTime() - w.from.getTime()) / 3_600_000).toBeLessThanOrEqual(768);
+    }
   });
 });
