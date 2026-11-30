@@ -1,7 +1,8 @@
 import { toJson } from "@bufbuild/protobuf";
 import { timestampDate, ValueSchema, type Timestamp } from "@bufbuild/protobuf/wkt";
-import { Button, Code, HStack, Input, Text } from "@chakra-ui/react";
+import { Button, Code, Flex, HStack, Input, Text } from "@chakra-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { LuSend } from "react-icons/lu";
 import { useParams } from "react-router";
 
 import { errorMessage, hasScope } from "../../api";
@@ -10,6 +11,7 @@ import { EventWaitStatus, type EventWait, type JobEvent } from "../../gen/ajs/v1
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import type { Webhook } from "../../gen/ajs/v1/webhook_pb";
 import { relativeTime, utcTitle } from "../../time";
+import { SendEventDialog } from "../../SendEventDialog";
 import { useSearchState } from "../../useSearchState";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
@@ -29,16 +31,36 @@ function When({ at, now }: { at: Timestamp | undefined; now: Date }) {
   return <span title={utcTitle(d)}>{relativeTime(d, now)}</span>;
 }
 
+// useReloadOn calls reload each time version changes after the first render.
+function useReloadOn(version: number, reload: () => void) {
+  const seen = useRef(version);
+  useEffect(() => {
+    if (seen.current === version) return;
+    seen.current = version;
+    reload();
+  }, [version, reload]);
+}
+
 // EventsTab shows the job's open event waits, its recent events, and (to
 // admin tokens) its webhooks.
 export function EventsTab() {
   const name = useParams().name ?? "";
   const { session } = useSession();
   const admin = hasScope(session?.scopes ?? [], Scope.ADMIN);
+  const mayRun = hasScope(session?.scopes ?? [], Scope.RUN);
+  const [sending, setSending] = useState(false);
+  // Bumped after an event was sent, so the waits and events reload.
+  const [version, setVersion] = useState(0);
   return (
     <>
-      <WaitsSection name={name} />
-      <EventsSection name={name} />
+      <Flex justify="flex-end" mb="3">
+        <Button size="sm" colorPalette="blue" disabled={!mayRun} title={mayRun ? undefined : "Needs a token with the run scope"} onClick={() => setSending(true)}>
+          <LuSend aria-hidden /> Send event
+        </Button>
+      </Flex>
+      <SendEventDialog jobName={name} open={sending} onClose={() => setSending(false)} onSent={() => setVersion((v) => v + 1)} />
+      <WaitsSection name={name} version={version} />
+      <EventsSection name={name} version={version} />
       {admin ? (
         <WebhooksSection name={name} />
       ) : (
@@ -68,13 +90,14 @@ function waitColumns(now: Date): DataColumn<EventWait>[] {
   ];
 }
 
-function WaitsSection({ name }: { name: string }) {
+function WaitsSection({ name, version }: { name: string; version: number }) {
   const { runs } = useClients();
   const q = useQuery(
     `event-waits:${name}`,
     () => runs.listJobEventWaits({ jobName: name, openOnly: true, pageSize }),
     { pollMs: () => 30_000 },
   );
+  useReloadOn(version, q.reload);
   return (
     <Panel title="Open event waits" q={q}>
       {(data) => (
@@ -128,12 +151,13 @@ function eventColumns(now: Date): DataColumn<JobEvent>[] {
   ];
 }
 
-function EventsSection({ name }: { name: string }) {
+function EventsSection({ name, version }: { name: string; version: number }) {
   const { runs } = useClients();
   const [{ event: filter }, setState] = useSearchState({ event: "" });
   const first = useQuery(`events:${name}:${filter}`, () =>
     runs.listJobEvents({ jobName: name, name: filter, pageSize }),
   );
+  useReloadOn(version, first.reload);
   // Pages after the first, fetched by Load more; dropped whenever the first
   // page is (re)loaded.
   const [more, setMore] = useState<{ items: JobEvent[]; token: string | null }>({ items: [], token: null });

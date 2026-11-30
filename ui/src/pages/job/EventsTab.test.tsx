@@ -22,6 +22,28 @@ function show(b: ReturnType<typeof backend>, search = "") {
 const runID = "11111111-2222-3333-4444-555555555555";
 
 describe("EventsTab", () => {
+  it("sends an event from the Send event button and reloads waits and events", async () => {
+    const b = backend();
+    show(b);
+    await screen.findByText("No open event waits.");
+    const waitsBefore = b.listJobEventWaits.mock.calls.length;
+    const eventsBefore = b.listJobEvents.mock.calls.length;
+    await userEvent.click(screen.getByRole("button", { name: /Send event/ }));
+    const dlg = await screen.findByRole("dialog", { name: "Send event – digest" });
+    await userEvent.type(within(dlg).getByLabelText("Event name"), "data_ready");
+    await userEvent.click(within(dlg).getByRole("button", { name: /Send event$/ }));
+    await waitFor(() => expect(b.sendEvent).toHaveBeenCalledOnce());
+    await waitFor(() => expect(b.listJobEventWaits.mock.calls.length).toBeGreaterThan(waitsBefore));
+    expect(b.listJobEvents.mock.calls.length).toBeGreaterThan(eventsBefore);
+  });
+
+  it("disables Send event without the run scope, with the reason", async () => {
+    show(backend({ scopes: [Scope.READ] }));
+    const btn = await screen.findByRole("button", { name: /Send event/ });
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveAttribute("title", "Needs a token with the run scope");
+  });
+
   it("lists open waits with a link to their run, asking for open waits only", async () => {
     const b = backend({ jobEventWaits: { digest: [eventWait("close", { runId: runID })] } });
     show(b);

@@ -22,6 +22,7 @@ import { RunBars } from "../ui/RunBars";
 import { EmptyState, ErrorState, Loading } from "../ui/States";
 import { StateIcon } from "../ui/StateIcon";
 import { StatusBadge } from "../ui/StatusBadge";
+import { TriggerDialog } from "../TriggerDialog";
 import { useQuery } from "../useQuery";
 import { useSearchState } from "../useSearchState";
 import { useClients, useSession } from "../useSession";
@@ -114,6 +115,7 @@ export function JobsPage() {
   // Paused is a filter of the loaded rows on top of the schedule filter.
   const scheduled = f.scheduled === "1" || paused;
   const filterKey = `${f.q}|${status ?? ""}|${scheduled}`;
+  const [triggerJob, setTriggerJob] = useState<string | null>(null);
   const [pause, setPause] = useState<{ error: string | null }>({ error: null });
 
   const request = (pageToken: string) => {
@@ -193,7 +195,7 @@ export function JobsPage() {
     }
   };
 
-  const columns = useMemo(() => jobColumns(canRun, toggle), [canRun, schedules, first.reload]); // eslint-disable-line react-hooks/exhaustive-deps
+  const columns = useMemo(() => jobColumns(canRun, toggle, setTriggerJob), [canRun, schedules, first.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorting: SortingState = [{ id: f.sort, desc: f.desc === "1" }];
   usePageChrome({ crumbs: [{ value: "Jobs" }] });
   const filtered = f.q !== "" || status !== undefined || scheduled;
@@ -284,7 +286,7 @@ export function JobsPage() {
         ) : (
           <Flex direction="column" gap="3" role="list" aria-label="Jobs">
             {cards.map((j) => (
-              <JobCard key={j.name} j={j} canRun={canRun} toggle={toggle} />
+              <JobCard key={j.name} j={j} canRun={canRun} toggle={toggle} onTrigger={setTriggerJob} />
             ))}
           </Flex>
         ))
@@ -302,6 +304,7 @@ export function JobsPage() {
           Load more
         </Button>
       )}
+      {triggerJob !== null && <TriggerDialog jobName={triggerJob} open onClose={() => setTriggerJob(null)} />}
     </>
   );
 }
@@ -343,13 +346,23 @@ function CardField({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
+// TriggerAction is the ▷ Trigger button of a job: it opens the trigger dialog,
+// and is disabled, with the reason, without the run scope.
+function TriggerAction({ name, canRun, onTrigger }: { name: string; canRun: boolean; onTrigger: (name: string) => void }) {
+  return (
+    <Button size="xs" variant="outline" flexShrink={0} disabled={!canRun} title={canRun ? undefined : noRunScope} onClick={() => onTrigger(name)}>
+      <LuPlay aria-hidden="true" /> Trigger
+    </Button>
+  );
+}
+
 const linkStyle = { color: "var(--chakra-colors-link)" };
 const truncate = { display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 
 // JobCard is one job as an Airflow Dag card: a grey header strip with the name,
 // the pause switch and Trigger, then Schedule, Latest run, Next run and the
 // recent-run bars.
-function JobCard({ j, canRun, toggle }: { j: JobSummary; canRun: boolean; toggle: (j: JobSummary, active: boolean) => Promise<void> }) {
+function JobCard({ j, canRun, toggle, onTrigger }: { j: JobSummary; canRun: boolean; toggle: (j: JobSummary, active: boolean) => Promise<void>; onTrigger: (name: string) => void }) {
   const to = `/jobs/${encodeURIComponent(j.name)}`;
   const latest = j.recentRuns[0];
   const latestAt = latest?.createdAt ? timestampDate(latest.createdAt) : undefined;
@@ -362,17 +375,7 @@ function JobCard({ j, canRun, toggle }: { j: JobSummary; canRun: boolean; toggle
           </RouterLink>
         </Link>
         <PauseSwitch j={j} canRun={canRun} toggle={toggle} />
-        {canRun ? (
-          <Button asChild size="xs" variant="outline" flexShrink={0}>
-            <RouterLink to={to}>
-              <LuPlay aria-hidden="true" /> Trigger
-            </RouterLink>
-          </Button>
-        ) : (
-          <Button size="xs" variant="outline" flexShrink={0} disabled title={noRunScope}>
-            <LuPlay aria-hidden="true" /> Trigger
-          </Button>
-        )}
+        <TriggerAction name={j.name} canRun={canRun} onTrigger={onTrigger} />
       </Flex>
       <Grid templateColumns={{ base: "repeat(2, minmax(0, 1fr))", md: "minmax(0,2fr) minmax(0,1.5fr) minmax(0,1.5fr) auto" }} gap="3" p="3" alignItems="center">
         <CardField label="Schedule">
@@ -411,7 +414,7 @@ function JobCard({ j, canRun, toggle }: { j: JobSummary; canRun: boolean; toggle
   );
 }
 
-function jobColumns(canRun: boolean, toggle: (j: JobSummary, active: boolean) => Promise<void>): DataColumn<JobSummary>[] {
+function jobColumns(canRun: boolean, toggle: (j: JobSummary, active: boolean) => Promise<void>, onTrigger: (name: string) => void): DataColumn<JobSummary>[] {
   return [
     {
       id: "name",
@@ -479,6 +482,11 @@ function jobColumns(canRun: boolean, toggle: (j: JobSummary, active: boolean) =>
       id: "active",
       header: "Active",
       cell: ({ row }) => (row.original.schedule ? <PauseSwitch j={row.original} canRun={canRun} toggle={toggle} /> : none),
+    },
+    {
+      id: "trigger",
+      header: "Trigger",
+      cell: ({ row }) => <TriggerAction name={row.original.name} canRun={canRun} onTrigger={onTrigger} />,
     },
   ];
 }

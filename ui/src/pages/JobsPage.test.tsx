@@ -103,7 +103,7 @@ describe("JobsPage cards", () => {
     expect(next.getAttribute("title")).toMatch(/UTC/);
     expect(next.getAttribute("title")).toContain("America/Sao_Paulo");
     expect(within(n).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(n).getByRole("link", { name: "Trigger" })).toHaveAttribute("href", "/jobs/nightly");
+    expect(within(n).getByRole("button", { name: "Trigger" })).toBeEnabled();
   });
 
   it("a job with nothing shows dashes and No runs yet", async () => {
@@ -121,7 +121,7 @@ describe("JobsPage cards", () => {
     const link = await screen.findByRole("link", { name: long });
     expect(link).toHaveAttribute("title", long);
     expect(link).toHaveStyle({ textOverflow: "ellipsis" });
-    expect(within(card(long)).getByRole("link", { name: "Trigger" })).toBeInTheDocument();
+    expect(within(card(long)).getByRole("button", { name: "Trigger" })).toBeInTheDocument();
   });
 
   it("shows a Paused badge for a paused schedule", async () => {
@@ -247,6 +247,23 @@ describe("JobsPage filters, sort and view", () => {
     expect(await screen.findByText(/Showing the first 0 paused jobs; refine the search\./)).toBeInTheDocument();
     expect(screen.queryByText("No job matches.")).not.toBeInTheDocument();
     expect(b.listJobSummaries).toHaveBeenCalledTimes(10);
+  });
+
+  it("Trigger on a card opens the dialog with the job name in its title", async () => {
+    const b = backend({ jobSummaries: threeJobs() });
+    open(b);
+    await screen.findByRole("link", { name: "nightly" });
+    await userEvent.click(within(card("nightly")).getByRole("button", { name: "Trigger" }));
+    expect(await screen.findByRole("dialog", { name: "Trigger job – nightly" })).toBeInTheDocument();
+    expect(url()).toBe("/jobs");
+    expect(b.startRun).not.toHaveBeenCalled();
+  });
+
+  it("Trigger in the table view opens the dialog too", async () => {
+    open(backend({ jobSummaries: threeJobs() }), "/jobs?view=table");
+    const row = (await screen.findByRole("link", { name: "nightly" })).closest("tr")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Trigger" }));
+    expect(await screen.findByRole("dialog", { name: "Trigger job – nightly" })).toBeInTheDocument();
   });
 
   it("Trigger is disabled without the run scope, with the reason", async () => {

@@ -2,10 +2,12 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { describe, expect, it } from "vitest";
 
 import { RunStatus, TaskRunStatus } from "../../gen/ajs/v1/run_pb";
 import { JobScheduleSchema } from "../../gen/ajs/v1/schedule_pb";
+import { Scope } from "../../gen/ajs/v1/token_pb";
 import { backend, gridRow, renderApp, run, runBrief, t0, taskCell } from "../../test/backend";
 
 const S = TaskRunStatus;
@@ -137,12 +139,24 @@ describe("header card", () => {
     expect(document.body.textContent).not.toContain("0 6 * * *");
   });
 
-  it("shows a Trigger action in the top bar and says why a start failed", async () => {
-    renderApp(backend(), "/jobs/digest/overview");
+  it("opens the trigger dialog from the top bar and shows a server error inside it", async () => {
+    const b = backend({ startRunError: new ConnectError("input schema needs topic", Code.InvalidArgument) });
+    renderApp(b, "/jobs/digest/overview");
     const trigger = await screen.findByRole("button", { name: /Trigger/ });
     expect(trigger).toBeEnabled();
     await userEvent.click(trigger);
-    expect(await screen.findByText(/Couldn't start a run/)).toBeInTheDocument();
+    const dlg = await screen.findByRole("dialog", { name: "Trigger job – digest" });
+    expect(b.startRun).not.toHaveBeenCalled();
+    await userEvent.click(within(dlg).getByRole("button", { name: /^Trigger$/ }));
+    expect(await within(dlg).findByRole("alert")).toHaveTextContent("input schema needs topic");
+    expect(screen.getByRole("dialog", { name: "Trigger job – digest" })).toBeInTheDocument();
+  });
+
+  it("disables the top bar Trigger without the run scope, with the reason", async () => {
+    renderApp(backend({ scopes: [Scope.READ] }), "/jobs/digest/overview");
+    const trigger = await screen.findByRole("button", { name: /Trigger/ });
+    expect(trigger).toBeDisabled();
+    expect(trigger).toHaveAttribute("title", "Needs a token with the run scope");
   });
 });
 
