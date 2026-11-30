@@ -1,0 +1,115 @@
+import { screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { renderApp } from "../test/render";
+import { DataTable, type DataColumn } from "./DataTable";
+import { PageHeader } from "./PageHeader";
+import { ErrorState, EmptyState, Loading } from "./States";
+import { StatusBadge } from "./StatusBadge";
+
+describe("StatusBadge", () => {
+  it.each(["succeeded", "failed", "running", "pending", "cancelling", "waiting for approval", "mystery"])(
+    "shows the label and an icon for %s",
+    (status) => {
+      renderApp(<StatusBadge status={status} />);
+      const badge = screen.getByText(status);
+      expect(badge).toHaveClass("badge");
+      expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    },
+  );
+
+  it("adds the late text", () => {
+    renderApp(<StatusBadge status="running" late="late by 5 minutes" />);
+    expect(screen.getByText("running")).toBeInTheDocument();
+    expect(screen.getByText("late by 5 minutes")).toHaveClass("badge");
+  });
+});
+
+describe("PageHeader", () => {
+  it("renders the title as h1 with a badge and actions", () => {
+    renderApp(<PageHeader title="Runs" badge={<StatusBadge status="running" />} actions={<button type="button">Go</button>} />);
+    const h1 = screen.getByRole("heading", { level: 1, name: /Runs/ });
+    expect(within(h1).getByText("running")).toHaveClass("badge");
+    expect(screen.getByRole("button", { name: "Go" })).toBeInTheDocument();
+  });
+});
+
+type Row = { id: string; name: string };
+const columns: DataColumn<Row>[] = [
+  { id: "id", header: "Id", cell: (c) => c.row.original.id },
+  { id: "name", header: "Name", accessorFn: (r) => r.name, enableSorting: true },
+];
+
+describe("DataTable", () => {
+  it("renders the caption, rows and keeps a scroll container", () => {
+    renderApp(
+      <DataTable
+        columns={columns}
+        data={[
+          { id: "a", name: "zeta" },
+          { id: "b", name: "alpha" },
+        ]}
+        caption="Things"
+        empty="Nothing"
+        getRowId={(r) => r.id}
+      />,
+    );
+    const table = screen.getByRole("table", { name: "Things" });
+    expect(table.parentElement).toHaveAttribute("data-scroll");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(within(table).getByRole("columnheader", { name: "Id" })).toBeInTheDocument();
+    expect(within(table).getByText("zeta")).toBeInTheDocument();
+  });
+
+  it("shows the empty text and no table", () => {
+    renderApp(<DataTable columns={columns} data={[]} caption="Things" empty="Nothing here" getRowId={(r) => r.id} />);
+    expect(screen.getByText("Nothing here")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("sorts only the columns that enable it", async () => {
+    renderApp(
+      <DataTable
+        columns={columns}
+        data={[
+          { id: "a", name: "zeta" },
+          { id: "b", name: "alpha" },
+        ]}
+        caption="Things"
+        empty="Nothing"
+        getRowId={(r) => r.id}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /Id/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Name/ }));
+    const rows = screen.getAllByRole("row");
+    expect(within(rows[1]).getByText("alpha")).toBeInTheDocument();
+  });
+});
+
+describe("States", () => {
+  it("ErrorState alerts and retries", async () => {
+    const onRetry = vi.fn();
+    renderApp(<ErrorState message="boom" onRetry={onRetry} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("boom");
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("ErrorState without onRetry has no button", () => {
+    renderApp(<ErrorState message="boom" />);
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("Loading and EmptyState render their text", () => {
+    renderApp(
+      <>
+        <Loading />
+        <EmptyState>No jobs yet.</EmptyState>
+      </>,
+    );
+    expect(screen.getByText("Loading…")).toBeInTheDocument();
+    expect(screen.getByText("No jobs yet.")).toBeInTheDocument();
+  });
+});

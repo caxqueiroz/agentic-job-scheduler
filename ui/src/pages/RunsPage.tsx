@@ -1,11 +1,13 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Button, Checkbox, chakra, Field, Fieldset, HStack, Input, Wrap } from "@chakra-ui/react";
 import { useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
 
-import { ErrorBox, Loading } from "../components";
 import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { useClients } from "../useSession";
 import { filterableRunStatuses, filterableRunTriggers, runStatus, runTrigger } from "../status";
+import { PageHeader } from "../ui/PageHeader";
+import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
 import { RunsTable } from "./RunsTable";
 
@@ -56,7 +58,7 @@ export function RunsPage() {
   const filters = readFilters(params);
   return (
     <>
-      <h1>Runs</h1>
+      <PageHeader title="Runs" />
       <FilterForm key={`form:${params.toString()}`} initial={filters} onApply={(f) => setParams(toParams(f))} />
       <RunsList key={`list:${params.toString()}`} filters={filters} />
     </>
@@ -85,22 +87,32 @@ function RunsList({ filters }: { filters: Filters }) {
   );
   return (
     <>
-      <ErrorBox message={list.error} />
-      <Loading show={list.loading && !list.data} />
+      {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
+      {list.loading && !list.data && <Loading />}
       {list.data && <RunsTable runs={list.data.runs} nowMs={Date.now()} />}
-      <div className="pager">
+      <HStack mt="3" gap="2">
         {pages.length > 1 && (
-          <button type="button" onClick={() => setPages([""])}>
+          <Button variant="outline" onClick={() => setPages([""])}>
             Newest
-          </button>
+          </Button>
         )}
         {list.data?.nextPageToken && (
-          <button type="button" onClick={() => setPages([...pages, list.data?.nextPageToken ?? ""])}>
+          <Button variant="outline" onClick={() => setPages([...pages, list.data?.nextPageToken ?? ""])}>
             Older
-          </button>
+          </Button>
         )}
-      </div>
+      </HStack>
     </>
+  );
+}
+
+function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <Checkbox.Root checked={checked} onCheckedChange={(e) => onChange(e.checked === true)}>
+      <Checkbox.HiddenInput />
+      <Checkbox.Control />
+      <Checkbox.Label>{label}</Checkbox.Label>
+    </Checkbox.Root>
   );
 }
 
@@ -121,47 +133,44 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
       triggers: cur.triggers.includes(t) ? cur.triggers.filter((x) => x !== t) : [...cur.triggers, t],
     }));
   return (
-    <form className="filters" onSubmit={submit} aria-label="Filter runs">
-      <label>
-        Job
-        <input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
-      </label>
-      <fieldset>
-        <legend>Status</legend>
-        {filterableRunStatuses.map((s) => (
-          <label key={s} className="check">
-            <input type="checkbox" checked={f.statuses.includes(s)} onChange={() => toggle(s)} />
-            {runStatus(s)[0]}
-          </label>
-        ))}
-      </fieldset>
-      <fieldset>
-        <legend>Trigger</legend>
-        {filterableRunTriggers.map((t) => (
-          <label key={t} className="check">
-            <input type="checkbox" checked={f.triggers.includes(t)} onChange={() => toggleTrigger(t)} />
-            {runTrigger(t)}
-          </label>
-        ))}
-      </fieldset>
-      <label>
-        Created after
-        <input type="datetime-local" value={f.after} onChange={(e) => setF({ ...f, after: e.target.value })} />
-      </label>
-      <label>
-        Created before
-        <input type="datetime-local" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} />
-      </label>
-      <label className="check">
-        <input type="checkbox" checked={f.late} onChange={(e) => setF({ ...f, late: e.target.checked })} />
-        Late only
-      </label>
-      <div className="actions">
-        <button type="submit">Apply</button>
-        <button type="button" onClick={() => onApply(noFilters)}>
+    <chakra.form onSubmit={submit} aria-label="Filter runs" mb="4">
+      <Wrap gap="4" align="flex-start">
+        <Field.Root w="44">
+          <Field.Label>Job</Field.Label>
+          <Input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
+        </Field.Root>
+        <Fieldset.Root w="auto">
+          <Fieldset.Legend>Status</Fieldset.Legend>
+          <Wrap gap="3">
+            {filterableRunStatuses.map((s) => (
+              <Check key={s} label={runStatus(s)[0]} checked={f.statuses.includes(s)} onChange={() => toggle(s)} />
+            ))}
+          </Wrap>
+        </Fieldset.Root>
+        <Fieldset.Root w="auto">
+          <Fieldset.Legend>Trigger</Fieldset.Legend>
+          <Wrap gap="3">
+            {filterableRunTriggers.map((t) => (
+              <Check key={t} label={runTrigger(t)} checked={f.triggers.includes(t)} onChange={() => toggleTrigger(t)} />
+            ))}
+          </Wrap>
+        </Fieldset.Root>
+        <Field.Root w="56">
+          <Field.Label>Created after</Field.Label>
+          <Input type="datetime-local" value={f.after} onChange={(e) => setF({ ...f, after: e.target.value })} />
+        </Field.Root>
+        <Field.Root w="56">
+          <Field.Label>Created before</Field.Label>
+          <Input type="datetime-local" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} />
+        </Field.Root>
+        <Check label="Late only" checked={f.late} onChange={(late) => setF({ ...f, late })} />
+      </Wrap>
+      <HStack mt="3" gap="2">
+        <Button type="submit">Apply</Button>
+        <Button type="button" variant="outline" onClick={() => onApply(noFilters)}>
           Clear
-        </button>
-      </div>
-    </form>
+        </Button>
+      </HStack>
+    </chakra.form>
   );
 }
