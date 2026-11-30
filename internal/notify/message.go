@@ -16,9 +16,11 @@ import (
 type Event string
 
 const (
-	// Events a namespace can subscribe to.
-	EventRunLate        Event = "run_late"
-	EventRunFailed      Event = "run_failed"
+	// EventRunLate fires when a run passes its due time.
+	EventRunLate Event = "run_late"
+	// EventRunFailed fires when a run fails (any trigger).
+	EventRunFailed Event = "run_failed"
+	// EventCoverageEnding fires when a calendar's holidays run out.
 	EventCoverageEnding Event = "calendar_coverage_ending"
 )
 
