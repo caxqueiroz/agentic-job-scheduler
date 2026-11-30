@@ -334,3 +334,20 @@ because the Admin PR needs its `NotificationService`.
 - Which statistic backs "getting slower": p50 change, with a minimum run
   count.
 - Library versions, pinned exactly as today's `package.json` does.
+
+## Design direction (2026-12-01)
+
+The user asked for Airflow 3.4's design, "charts, views, etc.", and for no
+cron numbers. The look follows Airflow 3.4's UI:
+
+- an icon rail, and a top bar with crumbs;
+- solid state badges in Airflow's state colours;
+- cards for jobs, with recent-run bars;
+- two-pane job and run pages: grid, graph or Gantt on the left, and a
+  header card, facts and tabs on the right;
+- Airflow-style compact charts.
+
+Schedules are described in words everywhere. The cron expression appears
+only in Code and in a Details tab. The binding visual rules are in
+`docs/superpowers/plans/2026-12-01-ui-pr4-airflow-design.md`, under
+"Design reference".
