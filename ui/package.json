@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "size": "npm run build && node scripts/check-size.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "generate": "cd .. && go tool -modfile=tools/go.mod buf generate --template buf.gen.ui.yaml",

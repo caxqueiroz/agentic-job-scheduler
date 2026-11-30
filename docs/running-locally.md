@@ -74,6 +74,23 @@ for writing your own.
 Sign in to the UI at http://127.0.0.1:3000 with a token that has scope
 `read` to follow the runs, their graph, logs and failures.
 
+### The UI
+
+The UI is a React app on Chakra UI v3 with an Airflow-style layout: a
+sidebar for Jobs, Runs and Calendars, and a header with the namespace, the
+search and the theme toggle. On a phone the sidebar becomes a drawer behind
+the "Menu" button.
+
+- **Theme:** it follows your system setting. The header toggle switches
+  between light, dark and system; the choice is kept in `localStorage`
+  under `ajs.colorMode`.
+- **Command palette:** press Cmd+K (Ctrl+K on Windows and Linux) from any
+  page to jump to a job, run or calendar. Typing a plain `k` in a text
+  field never opens it.
+- **Times** show in your browser's time zone; hover for UTC.
+- **Size:** `npm run size` in `ui/` builds and fails if the JS and CSS that
+  the first page load needs go over 500 KB gzip. Pages load on demand.
+
 ## Agents
 
 Point an MCP client at http://127.0.0.1:8082/mcp with a bearer token (for
@@ -86,7 +103,7 @@ examples, approves a step and explains a failure.
 ```bash
 make smoke     # start the stack on Docker-assigned ports, check every service, stop it
 make e2e-jobs  # ... and run every example through the API, the CLI and MCP
-make e2e       # ... and the UI's Playwright flow (npm ci and npm run e2e:install in ui/ first)
+make e2e       # ... and the UI's Playwright flow in light, dark and phone layouts (npm ci and npm run e2e:install in ui/ first)
 ```
 
 These add `deploy/compose.test.yaml`, which lets Docker pick every host

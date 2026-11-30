@@ -48,7 +48,7 @@ test("sign in, see a job's graph, open a run and cancel it", async ({ page, requ
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByText("Namespace:")).toContainText("e2e");
 
-  await page.getByLabel("Search").fill(jobName);
+  await page.getByLabel("Search", { exact: true }).fill(jobName);
   await page.getByRole("link", { name: jobName }).click();
   await expect(page.getByRole("heading", { name: jobName })).toBeVisible();
   const tasks = page.getByRole("list", { name: "Tasks" });
