@@ -6,10 +6,9 @@ import { RunStatus } from "../gen/ajs/v1/run_pb";
 import { backend, renderApp, run } from "../test/backend";
 
 describe("RunsPage", () => {
-  it("shows the Created after value of a link from a Home tile", async () => {
-    const b = backend({ runStats: { total: { failed: 3 } } });
-    renderApp(b, "/");
-    await userEvent.click(await screen.findByRole("link", { name: /Failed/ }));
+  it("shows the Created after value of an old link from a Home tile", async () => {
+    const b = backend();
+    renderApp(b, "/runs?status=failed&after=2026-11-30T10%3A00");
     const field = (await screen.findByLabelText("Created after")) as HTMLInputElement;
     // A datetime-local input drops a value it cannot parse, so it must be set.
     await waitFor(() => expect(field.value).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/));

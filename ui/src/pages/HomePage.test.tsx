@@ -1,13 +1,14 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { HealthState, JobSummarySchema, RunBriefSchema, ScheduledJobSchema } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
 import { JobScheduleSchema } from "../gen/ajs/v1/schedule_pb";
 import { backend, renderApp, run, type Backend } from "../test/backend";
+import { splitPercent } from "./home/percent";
 
 const component = (name: string, state: HealthState, detail = "") => ({ component: name, state, detail });
 
@@ -22,6 +23,7 @@ const allOk = [
 ];
 
 const hour = 3_600_000;
+const day = 24 * hour;
 
 function scheduled(job: string, times: number[], over: { paused?: boolean; warning?: string } = {}) {
   return create(ScheduledJobSchema, {
@@ -41,114 +43,156 @@ function open(b: Backend) {
   return renderApp(b, "/");
 }
 
-describe("HomePage", () => {
-  it("renders every health tile in order", async () => {
-    open(backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.OK } } }));
-    const heading = await screen.findByRole("heading", { name: "Health" });
-    const section = heading.closest("section") as HTMLElement;
-    await waitFor(() => expect(within(section).getByText("Slack alerts")).toBeInTheDocument());
-    const labels = ["API", "Postgres", "Temporal", "Orchestrator", "Workers", "Run reconciler", "Schedule reconciler", "Slack alerts"];
-    const pos = labels.map((l) => section.textContent?.indexOf(l) ?? -1);
-    expect(pos.every((p) => p >= 0)).toBe(true);
-    expect([...pos].sort((x, y) => x - y)).toEqual(pos);
-  });
+const spanMs = (req: { from?: { seconds: bigint }; to?: { seconds: bigint } }) => (Number(req.to?.seconds) - Number(req.from?.seconds)) * 1000;
 
-  it("workers tile says how many active jobs have workers", async () => {
+describe("HomePage", () => {
+  it("stat pills count jobs and link to filtered lists", async () => {
+    const sched = (paused: boolean) => create(JobScheduleSchema, { jobName: "x", cron: "0 * * * *", paused });
+    const latest = (status: RunStatus) => [create(RunBriefSchema, { id: "r", status })];
     open(
       backend({
-        health: {
-          apiVersion: "t",
-          components: allOk,
-          workers: { state: HealthState.DEGRADED, activeJobs: 2, activeJobsWithWorkers: 1, jobsWithoutWorkers: ["busy"] },
-        },
+        jobSummaries: [
+          create(JobSummarySchema, { name: "a", schedule: sched(false), recentRuns: latest(RunStatus.FAILED) }),
+          create(JobSummarySchema, { name: "b", schedule: sched(true), recentRuns: latest(RunStatus.RUNNING) }),
+          create(JobSummarySchema, { name: "c", recentRuns: latest(RunStatus.RUNNING) }),
+        ],
       }),
     );
-    expect(await screen.findByText("1 of 2 active jobs have workers polling")).toBeInTheDocument();
+    const failed = await screen.findByRole("link", { name: /Failed jobs/ });
+    expect(failed).toHaveAttribute("href", "/jobs?status=failed");
+    await waitFor(() => expect(failed).toHaveTextContent("1"));
+    const running = screen.getByRole("link", { name: /Running jobs/ });
+    expect(running).toHaveAttribute("href", "/jobs?status=running");
+    expect(running).toHaveTextContent("2");
+    const active = screen.getByRole("link", { name: /Active jobs/ });
+    expect(active).toHaveAttribute("href", "/jobs?scheduled=1");
+    expect(active).toHaveTextContent("1");
+  });
+
+  it("stat counts page through every job", async () => {
+    const jobs = Array.from({ length: 5 }, (_, i) =>
+      create(JobSummarySchema, { name: `j${i}`, recentRuns: [create(RunBriefSchema, { id: `r${i}`, status: RunStatus.RUNNING })] }),
+    );
+    open(backend({ jobSummaries: jobs, summaryPageSize: 2 }));
+    const running = await screen.findByRole("link", { name: /Running jobs/ });
+    await waitFor(() => expect(running).toHaveTextContent("5"));
+  });
+
+  it("health pills show each component's state and hover detail", async () => {
+    const components = allOk.map((c) =>
+      c.component === "temporal"
+        ? component("temporal", HealthState.DOWN, "connection refused")
+        : c.component === "orchestrator"
+          ? component("orchestrator", HealthState.DEGRADED)
+          : c,
+    );
+    open(backend({ health: { apiVersion: "t", components, workers: { state: HealthState.OK, activeJobs: 4, activeJobsWithWorkers: 3 } } }));
+    const heading = await screen.findByRole("heading", { name: "Health" });
+    const section = heading.closest("section") as HTMLElement;
+    const temporal = await within(section).findByText("Temporal");
+    const pill = temporal.closest("[data-state]") as HTMLElement;
+    expect(pill).toHaveAttribute("data-state", "down");
+    expect(pill).toHaveAttribute("title", "connection refused");
+    expect(within(pill).getByRole("img", { name: "Down" })).toBeInTheDocument();
+    const degraded = section.querySelector('[data-state="degraded"]') as HTMLElement;
+    expect(within(degraded).getByText("Orchestrator")).toBeInTheDocument();
+    expect(section.querySelector('[data-state="ok"]')).not.toBeNull();
+    for (const l of ["API", "Postgres", "Run reconciler", "Schedule reconciler", "Slack alerts"]) {
+      expect(within(section).getByText(l)).toBeInTheDocument();
+    }
+    expect(within(section).getByText("3 of 4 jobs with workers")).toBeInTheDocument();
+  });
+
+  it("workers bar links the jobs without workers", async () => {
+    open(
+      backend({
+        health: { apiVersion: "t", components: allOk, workers: { state: HealthState.DEGRADED, activeJobs: 2, activeJobsWithWorkers: 1, jobsWithoutWorkers: ["busy"] } },
+      }),
+    );
+    expect(await screen.findByText("1 of 2 jobs with workers")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "busy" })).toHaveAttribute("href", "/jobs/busy");
   });
 
-  it("workers tile says No active jobs when there are none", async () => {
+  it("workers bar says when it could not check", async () => {
+    open(backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.UNKNOWN } } }));
+    expect(await screen.findByText("Could not check")).toBeInTheDocument();
+  });
+
+  it("workers bar says when there are no active jobs", async () => {
     open(backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.OK } } }));
     expect(await screen.findByText("No active jobs")).toBeInTheDocument();
   });
 
-  it("workers tile says Could not check when the state is unknown", async () => {
-    open(backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.UNKNOWN } } }));
-    expect(await screen.findByText("Could not check")).toBeInTheDocument();
-    expect(screen.queryByText("No active jobs")).not.toBeInTheDocument();
-  });
-
-  it("asks for the stats in UTC, whatever the browser zone", async () => {
+  it("history defaults to 24 hours and asks for stats in UTC", async () => {
     const b = backend();
     open(b);
     await waitFor(() => expect(b.getRunStats).toHaveBeenCalled());
-    expect(b.getRunStats).toHaveBeenCalledWith(expect.objectContaining({ timeZone: "UTC" }));
+    const req = b.getRunStats.mock.calls[0][0];
+    expect(req.timeZone).toBe("UTC");
+    expect(Math.abs(spanMs(req) - day)).toBeLessThan(5000);
+    expect(screen.getByRole("combobox", { name: "Range" })).toHaveValue("24h");
   });
 
-  it("temporal down still renders the rest", async () => {
-    const components = allOk.map((c) =>
-      c.component === "temporal"
-        ? component("temporal", HealthState.DOWN)
-        : c.component === "orchestrator"
-          ? component("orchestrator", HealthState.UNKNOWN)
-          : c,
-    );
-    open(backend({ health: { apiVersion: "t", components, workers: { state: HealthState.UNKNOWN } }, runStats: { total: { succeeded: 7 } } }));
-    expect(await screen.findByText("Down")).toBeInTheDocument();
-    expect(screen.getAllByText("Unknown").length).toBeGreaterThanOrEqual(2);
-    const last24 = (await screen.findByRole("heading", { name: "Last 24 hours" })).closest("section") as HTMLElement;
-    expect(await within(last24).findByText("7")).toBeInTheDocument();
-  });
-
-  it("24h tiles link to filtered runs", async () => {
-    open(backend({ runStats: { total: { failed: 3, late: 2 } } }));
-    const failed = await screen.findByRole("link", { name: /Failed/ });
-    const href = failed.getAttribute("href") ?? "";
-    expect(href).toContain("/runs?");
-    expect(href).toContain("status=failed");
-    expect(href).toContain("after=");
-    expect(failed).toHaveTextContent("3");
-    const late = screen.getByRole("link", { name: /Late/ });
-    expect(late.getAttribute("href")).toContain("late=1&after=");
-    // The Runs page's datetime-local field takes local YYYY-MM-DDTHH:mm.
-    expect(new URL(href, "http://x").searchParams.get("after")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
-  });
-
-  it("failing now lists jobs whose latest run failed", async () => {
-    const id = "abcdef12-0000-0000-0000-000000000000";
-    const b = backend({
-      jobSummaries: [
-        create(JobSummarySchema, {
-          name: "nightly",
-          recentRuns: [create(RunBriefSchema, { id, status: RunStatus.FAILED, finishedAt: timestampFromMs(Date.now() - 2 * hour) })],
-        }),
-      ],
-    });
+  it("changing the range re-queries with the right from", async () => {
+    const b = backend();
     open(b);
-    const link = await screen.findByRole("link", { name: "nightly" });
-    expect(link).toHaveAttribute("href", "/jobs/nightly");
-    expect(screen.getByRole("link", { name: "abcdef12" })).toHaveAttribute("href", `/runs/${id}`);
-    expect(screen.getByText("2h ago")).toBeInTheDocument();
-    expect(b.listJobSummaries).toHaveBeenCalledWith(expect.objectContaining({ latestStatuses: [RunStatus.FAILED], recentRuns: 1 }));
+    await waitFor(() => expect(b.getRunStats).toHaveBeenCalledTimes(1));
+    fireEvent.change(screen.getByRole("combobox", { name: "Range" }), { target: { value: "7d" } });
+    await waitFor(() => expect(b.getRunStats).toHaveBeenCalledTimes(2));
+    expect(Math.abs(spanMs(b.getRunStats.mock.calls[1][0]) - 7 * day)).toBeLessThan(5000);
+    await waitFor(() => expect(b.listRuns.mock.calls.filter((c) => c[0].late)).toHaveLength(2));
   });
 
-  it("empty failing now says so", async () => {
+  it("the range options are the five windows", async () => {
     open(backend());
-    expect(await screen.findByText("No job's latest run failed.")).toBeInTheDocument();
+    const select = await screen.findByRole("combobox", { name: "Range" });
+    const labels = within(select)
+      .getAllByRole("option")
+      .map((o) => o.textContent);
+    expect(labels).toEqual(["Last hour", "Last 12 hours", "Last 24 hours", "Last 7 days", "Last 30 days"]);
   });
 
-  it("late runs are listed", async () => {
-    const b = backend({ runs: [run({ id: "99999999-0000-0000-0000-000000000000", jobName: "slow", status: RunStatus.RUNNING, lateAt: timestampFromMs(Date.now() - 2 * hour) })] });
+  it("the runs card has one row per state and percentages that add up to 100", async () => {
+    open(backend({ runStats: { total: { pending: 1, running: 1, succeeded: 1, failed: 0, cancelled: 0 } } }));
+    const heading = await screen.findByRole("heading", { name: "3 Runs" });
+    const card = heading.closest("section") as HTMLElement;
+    const rows = within(card).getAllByRole("listitem");
+    expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["pending", "running", "succeeded", "failed", "cancelled"]);
+    const pcts = rows.map((r) => Number((within(r).getByText(/%$/).textContent ?? "").replace("%", "")));
+    expect(pcts.reduce((a, b) => a + b, 0)).toBe(100);
+    expect(within(rows[3]).getByText("0%")).toBeInTheDocument();
+  });
+
+  it("splitPercent adds up to 100 and handles zero", () => {
+    expect(splitPercent([1, 1, 1])).toEqual([34, 33, 33]);
+    expect(splitPercent([0, 0])).toEqual([0, 0]);
+    expect(splitPercent([5, 2, 0, 3])).toEqual([50, 20, 0, 30]);
+    expect(splitPercent([1, 2, 4, 8, 16]).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it("late and waiting lists late and waiting runs, newest first", async () => {
+    const now = Date.now();
+    const slow = run({ id: "aaaaaaaa-0000-0000-0000-000000000000", jobName: "slow", createdAt: timestampFromMs(now - 3 * hour), startedAt: timestampFromMs(now - 3 * hour) });
+    const gated = run({ id: "bbbbbbbb-0000-0000-0000-000000000000", jobName: "gated", createdAt: timestampFromMs(now - hour), startedAt: timestampFromMs(now - hour) });
+    const b = backend({ runs: [slow, gated] });
     open(b);
-    const late = (await screen.findByRole("heading", { name: "Late runs" })).closest("section") as HTMLElement;
-    expect(await within(late).findByText("slow")).toBeInTheDocument();
-    expect(within(late).getByText(/^2 ?h/)).toBeInTheDocument();
-    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ late: true, pageSize: 10 }));
-    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForApproval: true, pageSize: 10 }));
-    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForEvent: true, pageSize: 10 }));
+    const card = (await screen.findByRole("heading", { name: "Late and waiting" })).closest("section") as HTMLElement;
+    expect(await within(card).findByText("slow")).toBeInTheDocument();
+    const names = within(card)
+      .getAllByRole("listitem")
+      .map((r) => within(r).getAllByRole("link")[0].textContent);
+    expect(names).toEqual(["gated", "slow"]);
+    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ late: true }));
+    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForApproval: true }));
+    expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ waitingForEvent: true }));
   });
 
-  it("next runs shows the earliest 10 across schedules, skipping paused", async () => {
+  it("late and waiting says so when empty", async () => {
+    open(backend({ runs: [] }));
+    expect(await screen.findByText("Nothing is late or waiting.")).toBeInTheDocument();
+  });
+
+  it("next runs shows the earliest 10 across schedules, skipping paused, with words", async () => {
     const base = Date.now() + hour;
     const a = Array.from({ length: 8 }, (_, i) => base + i * 2 * hour);
     const c = Array.from({ length: 8 }, (_, i) => base + hour + i * 2 * hour);
@@ -161,6 +205,7 @@ describe("HomePage", () => {
     expect(names).toEqual(["alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta", "alpha", "beta"]);
     expect(within(rows[0]).getByText("rule of alpha")).toBeInTheDocument();
     expect(within(rows[0]).getByText(/America\/Sao_Paulo/)).toBeInTheDocument();
+    expect(within(table).queryByText(/\* \* \*/)).not.toBeInTheDocument();
   });
 
   it("empty next runs says so", async () => {
@@ -175,17 +220,28 @@ describe("HomePage", () => {
     expect(screen.getByText("Other.")).toBeInTheDocument();
   });
 
-  it("a failing section shows its own error and Retry", async () => {
+  it("a failing history shows its own error and Retry while health still renders", async () => {
     const b = backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.OK } } });
     b.getRunStats.mockImplementation(() => {
       throw new ConnectError("stats broke", Code.Internal);
     });
     open(b);
-    const last24 = (await screen.findByRole("heading", { name: "Last 24 hours" })).closest("section") as HTMLElement;
-    expect(await within(last24).findByRole("alert")).toBeInTheDocument();
-    expect(within(last24).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    const history = (await screen.findByRole("heading", { name: "History" })).closest("section") as HTMLElement;
+    expect(await within(history).findByRole("alert")).toBeInTheDocument();
+    expect(within(history).getByRole("button", { name: "Retry" })).toBeInTheDocument();
     const health = screen.getByRole("heading", { name: "Health" }).closest("section") as HTMLElement;
     expect(await within(health).findByText("Slack alerts")).toBeInTheDocument();
     expect(within(health).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("a failing stats block shows its own error and Retry", async () => {
+    const b = backend();
+    b.listJobSummaries.mockImplementation(() => {
+      throw new ConnectError("jobs broke", Code.Internal);
+    });
+    open(b);
+    const stats = (await screen.findByRole("heading", { name: "Stats" })).closest("section") as HTMLElement;
+    expect(await within(stats).findByRole("alert")).toBeInTheDocument();
+    expect(within(stats).getByRole("button", { name: "Retry" })).toBeInTheDocument();
   });
 });
