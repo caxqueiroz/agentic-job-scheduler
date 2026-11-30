@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/webhook.proto.
  */
 export const file_ajs_v1_webhook: GenFile = /*@__PURE__*/
-  fileDesc("ChRhanMvdjEvd2ViaG9vay5wcm90bxIGYWpzLnYxIqsBCgdXZWJob29rEgoKAmlkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpldmVudF9uYW1lGAYgASgJIigKFENyZWF0ZVdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIkkKFUNyZWF0ZVdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2sSDgoGc2VjcmV0GAIgASgJIiUKEUdldFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIjYKEkdldFdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2siKAoURGVsZXRlV2ViaG9va1JlcXVlc3QSEAoIam9iX25hbWUYASABKAkiFwoVRGVsZXRlV2ViaG9va1Jlc3BvbnNlIiEKD0RlbGl2ZXJSZXNwb25zZRIOCgZydW5faWQYASABKAkiQQoZQ3JlYXRlRXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIk4KGkNyZWF0ZUV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vaxIOCgZzZWNyZXQYAiABKAkiPgoWR2V0RXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIjsKF0dldEV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vayJBChlEZWxldGVFdmVudFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEhIKCmV2ZW50X25hbWUYAiABKAkiHAoaRGVsZXRlRXZlbnRXZWJob29rUmVzcG9uc2UiPgoURGVsaXZlckV2ZW50UmVzcG9uc2USEAoIZXZlbnRfaWQYASABKAkSFAoMZGVsaXZlcmVkX3RvGAIgAygJMosECg5XZWJob29rU2VydmljZRJOCg1DcmVhdGVXZWJob29rEhwuYWpzLnYxLkNyZWF0ZVdlYmhvb2tSZXF1ZXN0Gh0uYWpzLnYxLkNyZWF0ZVdlYmhvb2tSZXNwb25zZSIAEkUKCkdldFdlYmhvb2sSGS5hanMudjEuR2V0V2ViaG9va1JlcXVlc3QaGi5hanMudjEuR2V0V2ViaG9va1Jlc3BvbnNlIgASTgoNRGVsZXRlV2ViaG9vaxIcLmFqcy52MS5EZWxldGVXZWJob29rUmVxdWVzdBodLmFqcy52MS5EZWxldGVXZWJob29rUmVzcG9uc2UiABJdChJDcmVhdGVFdmVudFdlYmhvb2sSIS5hanMudjEuQ3JlYXRlRXZlbnRXZWJob29rUmVxdWVzdBoiLmFqcy52MS5DcmVhdGVFdmVudFdlYmhvb2tSZXNwb25zZSIAElQKD0dldEV2ZW50V2ViaG9vaxIeLmFqcy52MS5HZXRFdmVudFdlYmhvb2tSZXF1ZXN0Gh8uYWpzLnYxLkdldEV2ZW50V2ViaG9va1Jlc3BvbnNlIgASXQoSRGVsZXRlRXZlbnRXZWJob29rEiEuYWpzLnYxLkRlbGV0ZUV2ZW50V2ViaG9va1JlcXVlc3QaIi5hanMudjEuRGVsZXRlRXZlbnRXZWJob29rUmVzcG9uc2UiADKdAQoUV2ViaG9va0luZ2VzdFNlcnZpY2USPQoHRGVsaXZlchIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QaFy5hanMudjEuRGVsaXZlclJlc3BvbnNlIgASRgoMRGVsaXZlckV2ZW50EhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlGhwuYWpzLnYxLkRlbGl2ZXJFdmVudFJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChRhanMvdjEvd2ViaG9vay5wcm90bxIGYWpzLnYxIqsBCgdXZWJob29rEgoKAmlkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpldmVudF9uYW1lGAYgASgJIigKFENyZWF0ZVdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIkkKFUNyZWF0ZVdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2sSDgoGc2VjcmV0GAIgASgJIiUKEUdldFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIjYKEkdldFdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2siKAoURGVsZXRlV2ViaG9va1JlcXVlc3QSEAoIam9iX25hbWUYASABKAkiFwoVRGVsZXRlV2ViaG9va1Jlc3BvbnNlIiEKD0RlbGl2ZXJSZXNwb25zZRIOCgZydW5faWQYASABKAkiQQoZQ3JlYXRlRXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIk4KGkNyZWF0ZUV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vaxIOCgZzZWNyZXQYAiABKAkiPgoWR2V0RXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIjsKF0dldEV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vayJBChlEZWxldGVFdmVudFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEhIKCmV2ZW50X25hbWUYAiABKAkiHAoaRGVsZXRlRXZlbnRXZWJob29rUmVzcG9uc2UiJwoTTGlzdFdlYmhvb2tzUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSI5ChRMaXN0V2ViaG9va3NSZXNwb25zZRIhCgh3ZWJob29rcxgBIAMoCzIPLmFqcy52MS5XZWJob29rIj4KFERlbGl2ZXJFdmVudFJlc3BvbnNlEhAKCGV2ZW50X2lkGAEgASgJEhQKDGRlbGl2ZXJlZF90bxgCIAMoCTLYBAoOV2ViaG9va1NlcnZpY2USTgoNQ3JlYXRlV2ViaG9vaxIcLmFqcy52MS5DcmVhdGVXZWJob29rUmVxdWVzdBodLmFqcy52MS5DcmVhdGVXZWJob29rUmVzcG9uc2UiABJFCgpHZXRXZWJob29rEhkuYWpzLnYxLkdldFdlYmhvb2tSZXF1ZXN0GhouYWpzLnYxLkdldFdlYmhvb2tSZXNwb25zZSIAEk4KDURlbGV0ZVdlYmhvb2sSHC5hanMudjEuRGVsZXRlV2ViaG9va1JlcXVlc3QaHS5hanMudjEuRGVsZXRlV2ViaG9va1Jlc3BvbnNlIgASXQoSQ3JlYXRlRXZlbnRXZWJob29rEiEuYWpzLnYxLkNyZWF0ZUV2ZW50V2ViaG9va1JlcXVlc3QaIi5hanMudjEuQ3JlYXRlRXZlbnRXZWJob29rUmVzcG9uc2UiABJUCg9HZXRFdmVudFdlYmhvb2sSHi5hanMudjEuR2V0RXZlbnRXZWJob29rUmVxdWVzdBofLmFqcy52MS5HZXRFdmVudFdlYmhvb2tSZXNwb25zZSIAEl0KEkRlbGV0ZUV2ZW50V2ViaG9vaxIhLmFqcy52MS5EZWxldGVFdmVudFdlYmhvb2tSZXF1ZXN0GiIuYWpzLnYxLkRlbGV0ZUV2ZW50V2ViaG9va1Jlc3BvbnNlIgASSwoMTGlzdFdlYmhvb2tzEhsuYWpzLnYxLkxpc3RXZWJob29rc1JlcXVlc3QaHC5hanMudjEuTGlzdFdlYmhvb2tzUmVzcG9uc2UiADKdAQoUV2ViaG9va0luZ2VzdFNlcnZpY2USPQoHRGVsaXZlchIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QaFy5hanMudjEuRGVsaXZlclJlc3BvbnNlIgASRgoMRGVsaXZlckV2ZW50EhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlGhwuYWpzLnYxLkRlbGl2ZXJFdmVudFJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Webhook is a job's webhook. The secret is never returned after creation.
@@ -305,6 +305,42 @@ export const DeleteEventWebhookResponseSchema: GenMessage<DeleteEventWebhookResp
   messageDesc(file_ajs_v1_webhook, 13);
 
 /**
+ * @generated from message ajs.v1.ListWebhooksRequest
+ */
+export type ListWebhooksRequest = Message<"ajs.v1.ListWebhooksRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListWebhooksRequest.
+ * Use `create(ListWebhooksRequestSchema)` to create a new message.
+ */
+export const ListWebhooksRequestSchema: GenMessage<ListWebhooksRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 14);
+
+/**
+ * @generated from message ajs.v1.ListWebhooksResponse
+ */
+export type ListWebhooksResponse = Message<"ajs.v1.ListWebhooksResponse"> & {
+  /**
+   * Active only; the run webhook first, then event webhooks by event_name.
+   *
+   * @generated from field: repeated ajs.v1.Webhook webhooks = 1;
+   */
+  webhooks: Webhook[];
+};
+
+/**
+ * Describes the message ajs.v1.ListWebhooksResponse.
+ * Use `create(ListWebhooksResponseSchema)` to create a new message.
+ */
+export const ListWebhooksResponseSchema: GenMessage<ListWebhooksResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 15);
+
+/**
  * @generated from message ajs.v1.DeliverEventResponse
  */
 export type DeliverEventResponse = Message<"ajs.v1.DeliverEventResponse"> & {
@@ -326,7 +362,7 @@ export type DeliverEventResponse = Message<"ajs.v1.DeliverEventResponse"> & {
  * Use `create(DeliverEventResponseSchema)` to create a new message.
  */
 export const DeliverEventResponseSchema: GenMessage<DeliverEventResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_webhook, 14);
+  messageDesc(file_ajs_v1_webhook, 16);
 
 /**
  * WebhookService manages job webhooks in the caller's namespace. Every
@@ -397,6 +433,17 @@ export const WebhookService: GenService<{
     methodKind: "unary";
     input: typeof DeleteEventWebhookRequestSchema;
     output: typeof DeleteEventWebhookResponseSchema;
+  },
+  /**
+   * ListWebhooks lists a job's active webhooks: the run webhook first, then
+   * the event webhooks by event name. Secrets are never returned.
+   *
+   * @generated from rpc ajs.v1.WebhookService.ListWebhooks
+   */
+  listWebhooks: {
+    methodKind: "unary";
+    input: typeof ListWebhooksRequestSchema;
+    output: typeof ListWebhooksResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_webhook, 0);

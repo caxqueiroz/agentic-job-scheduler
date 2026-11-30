@@ -50,3 +50,31 @@ FROM event_waits w
 LEFT JOIN job_events e ON e.namespace_id = w.namespace_id AND e.id = w.event_id
 WHERE w.namespace_id = @namespace_id AND w.run_id = @run_id
 ORDER BY w.started_at, w.task_id;
+
+-- name: ListJobEvents :many
+-- A job's events, newest first, optionally of one name (job_events_lookup_idx).
+SELECT id, name, received_at, body, source
+FROM job_events
+WHERE namespace_id = @namespace_id AND job_id = @job_id
+  AND (@name::text = '' OR name = @name::text)
+  AND (NOT @has_cursor::boolean OR (received_at, id) < (@cursor_received_at::timestamptz, @cursor_id::uuid))
+ORDER BY received_at DESC, id DESC
+LIMIT @row_limit;
+
+-- name: ListJobEventWaits :many
+-- The event waits of a job's runs, newest started first
+-- (event_waits_job_started_idx). run_finished marks a wait on a finished run.
+-- open_only keeps the waits ListOpenEventWaits would find.
+SELECT w.run_id, w.task_id, w.name, w.status, w.since, w.started_at, w.deadline, w.event_id,
+       e.received_at AS received_at,
+       (r.status IN ('succeeded', 'failed', 'cancelled'))::boolean AS run_finished
+FROM event_waits w
+JOIN runs r ON r.namespace_id = w.namespace_id AND r.id = w.run_id
+LEFT JOIN job_events e ON e.namespace_id = w.namespace_id AND e.id = w.event_id
+WHERE w.namespace_id = @namespace_id AND w.job_id = @job_id
+  AND (NOT @open_only::boolean OR (w.status = 'waiting' AND r.status NOT IN ('succeeded', 'failed', 'cancelled')))
+  AND (NOT @has_cursor::boolean
+       OR w.started_at < @cursor_started_at::timestamptz
+       OR (w.started_at = @cursor_started_at::timestamptz AND (w.run_id, w.task_id) > (@cursor_run_id::uuid, @cursor_task_id::text)))
+ORDER BY w.started_at DESC, w.run_id, w.task_id
+LIMIT @row_limit;

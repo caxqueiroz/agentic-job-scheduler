@@ -25,6 +25,9 @@ service WebhookService {
   rpc GetEventWebhook(GetEventWebhookRequest) returns (GetEventWebhookResponse) {}
   // DeleteEventWebhook revokes the webhook of a job's event.
   rpc DeleteEventWebhook(DeleteEventWebhookRequest) returns (DeleteEventWebhookResponse) {}
+  // ListWebhooks lists a job's active webhooks: the run webhook first, then
+  // the event webhooks by event name. Secrets are never returned.
+  rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {}
 }
 
 // WebhookIngestService receives webhook calls. It does not take API tokens:
@@ -115,6 +118,15 @@ message DeleteEventWebhookRequest {
 }
 
 message DeleteEventWebhookResponse {}
+
+message ListWebhooksRequest {
+  string job_name = 1;
+}
+
+message ListWebhooksResponse {
+  // Active only; the run webhook first, then event webhooks by event_name.
+  repeated Webhook webhooks = 1;
+}
 
 message DeliverEventResponse {
   string event_id = 1;

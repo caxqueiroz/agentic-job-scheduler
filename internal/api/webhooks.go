@@ -221,6 +221,28 @@ func (s *WebhookServer) GetEventWebhook(ctx context.Context, req *connect.Reques
 	return connect.NewResponse(&ajsv1.GetEventWebhookResponse{Webhook: w}), nil
 }
 
+// ListWebhooks lists a job's active webhooks: the run webhook first, then the
+// event webhooks by event name. No secret is stored or returned.
+func (s *WebhookServer) ListWebhooks(ctx context.Context, req *connect.Request[ajsv1.ListWebhooksRequest]) (*connect.Response[ajsv1.ListWebhooksResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	j, err := s.job(ctx, p.NamespaceID, req.Msg.GetJobName())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.q.ListActiveJobWebhooks(ctx, db.ListActiveJobWebhooksParams{NamespaceID: p.NamespaceID, JobID: j.ID})
+	if err != nil {
+		return nil, s.internalError(ctx, "list webhooks failed", err)
+	}
+	out := make([]*ajsv1.Webhook, 0, len(rows))
+	for _, w := range rows {
+		out = append(out, webhookToProto(p.NamespaceName, j.Name, w))
+	}
+	return connect.NewResponse(&ajsv1.ListWebhooksResponse{Webhooks: out}), nil
+}
+
 // DeleteEventWebhook revokes the webhook of a job's event.
 func (s *WebhookServer) DeleteEventWebhook(ctx context.Context, req *connect.Request[ajsv1.DeleteEventWebhookRequest]) (*connect.Response[ajsv1.DeleteEventWebhookResponse], error) {
 	event, err := eventNameArg(req.Msg.GetEventName())

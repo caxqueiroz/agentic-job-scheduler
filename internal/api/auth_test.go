@@ -226,6 +226,18 @@ var calls = map[string]call{
 		_, err := c.runs.SendEvent(ctx, connect.NewRequest(&ajsv1.SendEventRequest{JobName: "nojob", Name: "e"}))
 		return err
 	},
+	"/ajs.v1.RunService/ListJobEvents": func(ctx context.Context, c clients) error {
+		_, err := c.runs.ListJobEvents(ctx, connect.NewRequest(&ajsv1.ListJobEventsRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.RunService/ListJobEventWaits": func(ctx context.Context, c clients) error {
+		_, err := c.runs.ListJobEventWaits(ctx, connect.NewRequest(&ajsv1.ListJobEventWaitsRequest{JobName: "none"}))
+		return err
+	},
+	"/ajs.v1.WebhookService/ListWebhooks": func(ctx context.Context, c clients) error {
+		_, err := c.webhooks.ListWebhooks(ctx, connect.NewRequest(&ajsv1.ListWebhooksRequest{JobName: "none"}))
+		return err
+	},
 	"/ajs.v1.RunService/ExplainFailure": func(ctx context.Context, c clients) error {
 		_, err := c.runs.ExplainFailure(ctx, connect.NewRequest(&ajsv1.ExplainFailureRequest{RunId: uuid.NewString()}))
 		return err

@@ -54,6 +54,9 @@ const (
 	// WebhookServiceDeleteEventWebhookProcedure is the fully-qualified name of the WebhookService's
 	// DeleteEventWebhook RPC.
 	WebhookServiceDeleteEventWebhookProcedure = "/ajs.v1.WebhookService/DeleteEventWebhook"
+	// WebhookServiceListWebhooksProcedure is the fully-qualified name of the WebhookService's
+	// ListWebhooks RPC.
+	WebhookServiceListWebhooksProcedure = "/ajs.v1.WebhookService/ListWebhooks"
 	// WebhookIngestServiceDeliverProcedure is the fully-qualified name of the WebhookIngestService's
 	// Deliver RPC.
 	WebhookIngestServiceDeliverProcedure = "/ajs.v1.WebhookIngestService/Deliver"
@@ -79,6 +82,9 @@ type WebhookServiceClient interface {
 	GetEventWebhook(context.Context, *connect.Request[v1.GetEventWebhookRequest]) (*connect.Response[v1.GetEventWebhookResponse], error)
 	// DeleteEventWebhook revokes the webhook of a job's event.
 	DeleteEventWebhook(context.Context, *connect.Request[v1.DeleteEventWebhookRequest]) (*connect.Response[v1.DeleteEventWebhookResponse], error)
+	// ListWebhooks lists a job's active webhooks: the run webhook first, then
+	// the event webhooks by event name. Secrets are never returned.
+	ListWebhooks(context.Context, *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error)
 }
 
 // NewWebhookServiceClient constructs a client for the ajs.v1.WebhookService service. By default, it
@@ -128,6 +134,12 @@ func NewWebhookServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(webhookServiceMethods.ByName("DeleteEventWebhook")),
 			connect.WithClientOptions(opts...),
 		),
+		listWebhooks: connect.NewClient[v1.ListWebhooksRequest, v1.ListWebhooksResponse](
+			httpClient,
+			baseURL+WebhookServiceListWebhooksProcedure,
+			connect.WithSchema(webhookServiceMethods.ByName("ListWebhooks")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -139,6 +151,7 @@ type webhookServiceClient struct {
 	createEventWebhook *connect.Client[v1.CreateEventWebhookRequest, v1.CreateEventWebhookResponse]
 	getEventWebhook    *connect.Client[v1.GetEventWebhookRequest, v1.GetEventWebhookResponse]
 	deleteEventWebhook *connect.Client[v1.DeleteEventWebhookRequest, v1.DeleteEventWebhookResponse]
+	listWebhooks       *connect.Client[v1.ListWebhooksRequest, v1.ListWebhooksResponse]
 }
 
 // CreateWebhook calls ajs.v1.WebhookService.CreateWebhook.
@@ -171,6 +184,11 @@ func (c *webhookServiceClient) DeleteEventWebhook(ctx context.Context, req *conn
 	return c.deleteEventWebhook.CallUnary(ctx, req)
 }
 
+// ListWebhooks calls ajs.v1.WebhookService.ListWebhooks.
+func (c *webhookServiceClient) ListWebhooks(ctx context.Context, req *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error) {
+	return c.listWebhooks.CallUnary(ctx, req)
+}
+
 // WebhookServiceHandler is an implementation of the ajs.v1.WebhookService service.
 type WebhookServiceHandler interface {
 	// CreateWebhook gives a job a webhook with a new secret, revoking the
@@ -188,6 +206,9 @@ type WebhookServiceHandler interface {
 	GetEventWebhook(context.Context, *connect.Request[v1.GetEventWebhookRequest]) (*connect.Response[v1.GetEventWebhookResponse], error)
 	// DeleteEventWebhook revokes the webhook of a job's event.
 	DeleteEventWebhook(context.Context, *connect.Request[v1.DeleteEventWebhookRequest]) (*connect.Response[v1.DeleteEventWebhookResponse], error)
+	// ListWebhooks lists a job's active webhooks: the run webhook first, then
+	// the event webhooks by event name. Secrets are never returned.
+	ListWebhooks(context.Context, *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error)
 }
 
 // NewWebhookServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -233,6 +254,12 @@ func NewWebhookServiceHandler(svc WebhookServiceHandler, opts ...connect.Handler
 		connect.WithSchema(webhookServiceMethods.ByName("DeleteEventWebhook")),
 		connect.WithHandlerOptions(opts...),
 	)
+	webhookServiceListWebhooksHandler := connect.NewUnaryHandler(
+		WebhookServiceListWebhooksProcedure,
+		svc.ListWebhooks,
+		connect.WithSchema(webhookServiceMethods.ByName("ListWebhooks")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.WebhookService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case WebhookServiceCreateWebhookProcedure:
@@ -247,6 +274,8 @@ func NewWebhookServiceHandler(svc WebhookServiceHandler, opts ...connect.Handler
 			webhookServiceGetEventWebhookHandler.ServeHTTP(w, r)
 		case WebhookServiceDeleteEventWebhookProcedure:
 			webhookServiceDeleteEventWebhookHandler.ServeHTTP(w, r)
+		case WebhookServiceListWebhooksProcedure:
+			webhookServiceListWebhooksHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -278,6 +307,10 @@ func (UnimplementedWebhookServiceHandler) GetEventWebhook(context.Context, *conn
 
 func (UnimplementedWebhookServiceHandler) DeleteEventWebhook(context.Context, *connect.Request[v1.DeleteEventWebhookRequest]) (*connect.Response[v1.DeleteEventWebhookResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.WebhookService.DeleteEventWebhook is not implemented"))
+}
+
+func (UnimplementedWebhookServiceHandler) ListWebhooks(context.Context, *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.WebhookService.ListWebhooks is not implemented"))
 }
 
 // WebhookIngestServiceClient is a client for the ajs.v1.WebhookIngestService service.

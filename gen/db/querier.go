@@ -128,6 +128,8 @@ type Querier interface {
 	// already running with its workflow's IDs, so the reconciler never starts
 	// it. Repeating it (an activity retry) inserts nothing.
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
+	// A job's active webhooks: the run webhook first, then event webhooks by event name.
+	ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWebhooksParams) ([]JobWebhook, error)
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
 	// Current business-day schedules naming the calendar, for checking that a
 	// weekend change leaves their Nth business day reachable.
@@ -139,6 +141,12 @@ type Querier interface {
 	// calendar_coverage_ending.
 	ListCoverageCalendars(ctx context.Context, namespaceID uuid.UUID) ([]Calendar, error)
 	ListEventWaits(ctx context.Context, arg ListEventWaitsParams) ([]EventWait, error)
+	// The event waits of a job's runs, newest started first
+	// (event_waits_job_started_idx). run_finished marks a wait on a finished run.
+	// open_only keeps the waits ListOpenEventWaits would find.
+	ListJobEventWaits(ctx context.Context, arg ListJobEventWaitsParams) ([]ListJobEventWaitsRow, error)
+	// A job's events, newest first, optionally of one name (job_events_lookup_idx).
+	ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([]ListJobEventsRow, error)
 	// Jobs whose current schedule names the calendar, by name; one more than
 	// the 10 an error message lists, to tell whether there are more.
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)

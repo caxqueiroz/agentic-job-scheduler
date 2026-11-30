@@ -128,6 +128,152 @@ func (q *Queries) ListEventWaits(ctx context.Context, arg ListEventWaitsParams) 
 	return items, nil
 }
 
+const listJobEventWaits = `-- name: ListJobEventWaits :many
+SELECT w.run_id, w.task_id, w.name, w.status, w.since, w.started_at, w.deadline, w.event_id,
+       e.received_at AS received_at,
+       (r.status IN ('succeeded', 'failed', 'cancelled'))::boolean AS run_finished
+FROM event_waits w
+JOIN runs r ON r.namespace_id = w.namespace_id AND r.id = w.run_id
+LEFT JOIN job_events e ON e.namespace_id = w.namespace_id AND e.id = w.event_id
+WHERE w.namespace_id = $1 AND w.job_id = $2
+  AND (NOT $3::boolean OR (w.status = 'waiting' AND r.status NOT IN ('succeeded', 'failed', 'cancelled')))
+  AND (NOT $4::boolean
+       OR w.started_at < $5::timestamptz
+       OR (w.started_at = $5::timestamptz AND (w.run_id, w.task_id) > ($6::uuid, $7::text)))
+ORDER BY w.started_at DESC, w.run_id, w.task_id
+LIMIT $8
+`
+
+type ListJobEventWaitsParams struct {
+	NamespaceID     uuid.UUID
+	JobID           uuid.UUID
+	OpenOnly        bool
+	HasCursor       bool
+	CursorStartedAt time.Time
+	CursorRunID     uuid.UUID
+	CursorTaskID    string
+	RowLimit        int32
+}
+
+type ListJobEventWaitsRow struct {
+	RunID       uuid.UUID
+	TaskID      string
+	Name        string
+	Status      string
+	Since       time.Time
+	StartedAt   time.Time
+	Deadline    time.Time
+	EventID     *uuid.UUID
+	ReceivedAt  pgtype.Timestamptz
+	RunFinished bool
+}
+
+// The event waits of a job's runs, newest started first
+// (event_waits_job_started_idx). run_finished marks a wait on a finished run.
+// open_only keeps the waits ListOpenEventWaits would find.
+func (q *Queries) ListJobEventWaits(ctx context.Context, arg ListJobEventWaitsParams) ([]ListJobEventWaitsRow, error) {
+	rows, err := q.db.Query(ctx, listJobEventWaits,
+		arg.NamespaceID,
+		arg.JobID,
+		arg.OpenOnly,
+		arg.HasCursor,
+		arg.CursorStartedAt,
+		arg.CursorRunID,
+		arg.CursorTaskID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListJobEventWaitsRow{}
+	for rows.Next() {
+		var i ListJobEventWaitsRow
+		if err := rows.Scan(
+			&i.RunID,
+			&i.TaskID,
+			&i.Name,
+			&i.Status,
+			&i.Since,
+			&i.StartedAt,
+			&i.Deadline,
+			&i.EventID,
+			&i.ReceivedAt,
+			&i.RunFinished,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJobEvents = `-- name: ListJobEvents :many
+SELECT id, name, received_at, body, source
+FROM job_events
+WHERE namespace_id = $1 AND job_id = $2
+  AND ($3::text = '' OR name = $3::text)
+  AND (NOT $4::boolean OR (received_at, id) < ($5::timestamptz, $6::uuid))
+ORDER BY received_at DESC, id DESC
+LIMIT $7
+`
+
+type ListJobEventsParams struct {
+	NamespaceID      uuid.UUID
+	JobID            uuid.UUID
+	Name             string
+	HasCursor        bool
+	CursorReceivedAt time.Time
+	CursorID         uuid.UUID
+	RowLimit         int32
+}
+
+type ListJobEventsRow struct {
+	ID         uuid.UUID
+	Name       string
+	ReceivedAt time.Time
+	Body       []byte
+	Source     string
+}
+
+// A job's events, newest first, optionally of one name (job_events_lookup_idx).
+func (q *Queries) ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([]ListJobEventsRow, error) {
+	rows, err := q.db.Query(ctx, listJobEvents,
+		arg.NamespaceID,
+		arg.JobID,
+		arg.Name,
+		arg.HasCursor,
+		arg.CursorReceivedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListJobEventsRow{}
+	for rows.Next() {
+		var i ListJobEventsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.ReceivedAt,
+			&i.Body,
+			&i.Source,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listOpenEventWaits = `-- name: ListOpenEventWaits :many
 SELECT w.run_id, w.task_id, r.workflow_id
 FROM event_waits w

@@ -112,6 +112,47 @@ func (q *Queries) InsertJobWebhook(ctx context.Context, arg InsertJobWebhookPara
 	return i, err
 }
 
+const listActiveJobWebhooks = `-- name: ListActiveJobWebhooks :many
+SELECT id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at, event_name FROM job_webhooks
+WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+ORDER BY (event_name IS NOT NULL), event_name, id
+`
+
+type ListActiveJobWebhooksParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+}
+
+// A job's active webhooks: the run webhook first, then event webhooks by event name.
+func (q *Queries) ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWebhooksParams) ([]JobWebhook, error) {
+	rows, err := q.db.Query(ctx, listActiveJobWebhooks, arg.NamespaceID, arg.JobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []JobWebhook{}
+	for rows.Next() {
+		var i JobWebhook
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.SecretHash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.EventName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeJobWebhooks = `-- name: RevokeJobWebhooks :execrows
 UPDATE job_webhooks SET revoked_at = now()
 WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL

@@ -188,10 +188,6 @@ func TestInsightsQueryPlans(t *testing.T) {
 	if _, err := pool.Exec(ctx, seedInsights); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil {
-		t.Fatalf("analyze: %v", err)
-	}
-
 	var nsA uuid.UUID
 	if err := pool.QueryRow(ctx, "SELECT id FROM namespaces WHERE name = 'plan-a'").Scan(&nsA); err != nil {
 		t.Fatal(err)
@@ -217,9 +213,30 @@ func TestInsightsQueryPlans(t *testing.T) {
 		t.Fatalf("seeded %d runs (%v), want 55000", nRuns, err)
 	}
 
+	oneJob := allJobs[7]
+	for _, stmt := range seedJobTabs {
+		if _, err := pool.Exec(ctx, stmt, nsA, oneJob); err != nil {
+			t.Fatalf("seed job tabs: %v", err)
+		}
+	}
+	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	var jobRuns int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE job_id = $1", oneJob).Scan(&jobRuns); err != nil || jobRuns < 200 || jobRuns > 300 {
+		t.Fatalf("selected job has %d runs (%v), want about 250", jobRuns, err)
+	}
+	var nWaits, nEvents int
+	if err := pool.QueryRow(ctx, "SELECT (SELECT count(*) FROM event_waits WHERE job_id = $1), (SELECT count(*) FROM job_events WHERE job_id = $1)", oneJob).Scan(&nWaits, &nEvents); err != nil || nWaits < 200 || nEvents < 200 {
+		t.Fatalf("selected job has %d waits and %d events (%v)", nWaits, nEvents, err)
+	}
+	runIDs, err := recentRunIDs(ctx, pool, nsA, oneJob, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	q := db.New(pool)
 	now := time.Now()
-	oneJob := allJobs[7]
 
 	tests := []struct {
 		name     string
@@ -257,6 +274,61 @@ func TestInsightsQueryPlans(t *testing.T) {
 			_, err := q.CountRunOutcomesForJobs(ctx, db.CountRunOutcomesForJobsParams{NamespaceID: nsA, JobIds: allJobs, FromTime: now.AddDate(0, 0, -90)})
 			return err
 		}},
+	}
+	// This PR's queries: selective, bounded by the job (or the 25 runs), and
+	// never reading more of runs or task_runs than that.
+	planCases := []struct {
+		name          string
+		maxRuns       float64 // rows examined on runs, 0: runs is not read
+		maxTaskRuns   float64
+		maxJobEvents  float64
+		maxEventWaits float64
+		run           func() error
+	}{
+		{name: "ListTaskRunsForRuns 25 runs", maxTaskRuns: 25 * 4, run: func() error {
+			_, err := q.ListTaskRunsForRuns(ctx, db.ListTaskRunsForRunsParams{NamespaceID: nsA, RunIds: runIDs})
+			return err
+		}},
+		{name: "GetTaskStats one job 30d", maxRuns: 2000, maxTaskRuns: 2000, run: func() error {
+			_, err := q.GetTaskStats(ctx, db.GetTaskStatsParams{
+				NamespaceID: nsA, JobID: oneJob, FromTime: now.AddDate(0, 0, -30), ToTime: now.Add(time.Hour), PrevFrom: now.AddDate(0, 0, -60),
+			})
+			return err
+		}},
+		{name: "ListJobEvents one job", maxJobEvents: 2000, run: func() error {
+			_, err := q.ListJobEvents(ctx, db.ListJobEventsParams{NamespaceID: nsA, JobID: oneJob, RowLimit: 51})
+			return err
+		}},
+		{name: "ListJobEvents one job and name", maxJobEvents: 2000, run: func() error {
+			_, err := q.ListJobEvents(ctx, db.ListJobEventsParams{NamespaceID: nsA, JobID: oneJob, Name: "close", RowLimit: 51})
+			return err
+		}},
+		{name: "ListJobEventWaits one job", maxRuns: 2000, maxEventWaits: 2000, run: func() error {
+			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, RowLimit: 51})
+			return err
+		}},
+		{name: "ListJobEventWaits one job open only", maxRuns: 2000, maxEventWaits: 2000, run: func() error {
+			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, OpenOnly: true, RowLimit: 51})
+			return err
+		}},
+	}
+	for _, tc := range planCases {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.run(); err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			root, pretty := explainAnalyze(t, ctx, pool, tap)
+			if scans := seqScans(root, "runs", "task_runs", "job_events", "event_waits"); len(scans) > 0 {
+				t.Errorf("Seq Scan on %v\n%s", scans, pretty)
+			}
+			for table, max := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
+				n := rowsExamined(root, table)
+				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, max)
+				if n > max {
+					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, max, pretty)
+				}
+			}
+		})
 	}
 	// Nothing in the seed waits for an event and no approval waits, the normal
 	// state. The query must start from the small waiting side and not walk the
@@ -307,4 +379,39 @@ func listWaiting(ctx context.Context, q *db.Queries, ns uuid.UUID, now time.Time
 		CursorCreatedAt: now, CursorID: uuid.Nil, RowLimit: 11,
 	})
 	return err
+}
+
+// seedJobTabs gives task runs to the selected job ($2) and most other runs, so
+// that task_runs is large enough for an index to beat a scan, and event waits
+// and events to the selected job and a share of the others, so the plans of
+// this PR's queries face data that is not all one job's.
+var seedJobTabs = []string{`
+INSERT INTO task_runs (namespace_id, run_id, task_id, status, started_at, finished_at, created_at)
+SELECT r.namespace_id, r.id, t.task_id, 'succeeded', r.created_at, r.created_at + interval '5 seconds', r.created_at
+FROM runs r CROSS JOIN (VALUES ('extract'), ('transform[0]'), ('transform[1]'), ('load')) t(task_id)
+WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) <> '9')`, `
+INSERT INTO job_events (namespace_id, job_id, name, received_at, body, source)
+SELECT r.namespace_id, r.job_id, (ARRAY['close', 'open', 'sync'])[abs(hashtext(r.id::text)) % 3 + 1], r.created_at, '{"n": 1}', 'api'
+FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '3')`, `
+INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, started_at, deadline, status)
+SELECT r.namespace_id, r.id, 'wait', r.job_id, 'close', r.created_at, r.created_at, r.created_at + interval '1 day',
+       CASE WHEN r.job_id = $2 AND r.status IN ('pending', 'running') THEN 'waiting' ELSE 'timed_out' END
+FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '4')`}
+
+// recentRunIDs returns the IDs of a job's newest runs.
+func recentRunIDs(ctx context.Context, pool *pgxpool.Pool, ns, job uuid.UUID, n int) ([]uuid.UUID, error) {
+	rows, err := pool.Query(ctx, "SELECT id FROM runs WHERE namespace_id = $1 AND job_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3", ns, job, n)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

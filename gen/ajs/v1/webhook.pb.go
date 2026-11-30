@@ -708,6 +708,95 @@ func (*DeleteEventWebhookResponse) Descriptor() ([]byte, []int) {
 	return file_ajs_v1_webhook_proto_rawDescGZIP(), []int{13}
 }
 
+type ListWebhooksRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobName       string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWebhooksRequest) Reset() {
+	*x = ListWebhooksRequest{}
+	mi := &file_ajs_v1_webhook_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWebhooksRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWebhooksRequest) ProtoMessage() {}
+
+func (x *ListWebhooksRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_webhook_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWebhooksRequest.ProtoReflect.Descriptor instead.
+func (*ListWebhooksRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_webhook_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *ListWebhooksRequest) GetJobName() string {
+	if x != nil {
+		return x.JobName
+	}
+	return ""
+}
+
+type ListWebhooksResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Active only; the run webhook first, then event webhooks by event_name.
+	Webhooks      []*Webhook `protobuf:"bytes,1,rep,name=webhooks,proto3" json:"webhooks,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListWebhooksResponse) Reset() {
+	*x = ListWebhooksResponse{}
+	mi := &file_ajs_v1_webhook_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListWebhooksResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListWebhooksResponse) ProtoMessage() {}
+
+func (x *ListWebhooksResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_webhook_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListWebhooksResponse.ProtoReflect.Descriptor instead.
+func (*ListWebhooksResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_webhook_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *ListWebhooksResponse) GetWebhooks() []*Webhook {
+	if x != nil {
+		return x.Webhooks
+	}
+	return nil
+}
+
 type DeliverEventResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	EventId string                 `protobuf:"bytes,1,opt,name=event_id,json=eventId,proto3" json:"event_id,omitempty"`
@@ -719,7 +808,7 @@ type DeliverEventResponse struct {
 
 func (x *DeliverEventResponse) Reset() {
 	*x = DeliverEventResponse{}
-	mi := &file_ajs_v1_webhook_proto_msgTypes[14]
+	mi := &file_ajs_v1_webhook_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -731,7 +820,7 @@ func (x *DeliverEventResponse) String() string {
 func (*DeliverEventResponse) ProtoMessage() {}
 
 func (x *DeliverEventResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ajs_v1_webhook_proto_msgTypes[14]
+	mi := &file_ajs_v1_webhook_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -744,7 +833,7 @@ func (x *DeliverEventResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeliverEventResponse.ProtoReflect.Descriptor instead.
 func (*DeliverEventResponse) Descriptor() ([]byte, []int) {
-	return file_ajs_v1_webhook_proto_rawDescGZIP(), []int{14}
+	return file_ajs_v1_webhook_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeliverEventResponse) GetEventId() string {
@@ -807,10 +896,14 @@ const file_ajs_v1_webhook_proto_rawDesc = "" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x1d\n" +
 	"\n" +
 	"event_name\x18\x02 \x01(\tR\teventName\"\x1c\n" +
-	"\x1aDeleteEventWebhookResponse\"T\n" +
+	"\x1aDeleteEventWebhookResponse\"0\n" +
+	"\x13ListWebhooksRequest\x12\x19\n" +
+	"\bjob_name\x18\x01 \x01(\tR\ajobName\"C\n" +
+	"\x14ListWebhooksResponse\x12+\n" +
+	"\bwebhooks\x18\x01 \x03(\v2\x0f.ajs.v1.WebhookR\bwebhooks\"T\n" +
 	"\x14DeliverEventResponse\x12\x19\n" +
 	"\bevent_id\x18\x01 \x01(\tR\aeventId\x12!\n" +
-	"\fdelivered_to\x18\x02 \x03(\tR\vdeliveredTo2\x8b\x04\n" +
+	"\fdelivered_to\x18\x02 \x03(\tR\vdeliveredTo2\xd8\x04\n" +
 	"\x0eWebhookService\x12N\n" +
 	"\rCreateWebhook\x12\x1c.ajs.v1.CreateWebhookRequest\x1a\x1d.ajs.v1.CreateWebhookResponse\"\x00\x12E\n" +
 	"\n" +
@@ -818,7 +911,8 @@ const file_ajs_v1_webhook_proto_rawDesc = "" +
 	"\rDeleteWebhook\x12\x1c.ajs.v1.DeleteWebhookRequest\x1a\x1d.ajs.v1.DeleteWebhookResponse\"\x00\x12]\n" +
 	"\x12CreateEventWebhook\x12!.ajs.v1.CreateEventWebhookRequest\x1a\".ajs.v1.CreateEventWebhookResponse\"\x00\x12T\n" +
 	"\x0fGetEventWebhook\x12\x1e.ajs.v1.GetEventWebhookRequest\x1a\x1f.ajs.v1.GetEventWebhookResponse\"\x00\x12]\n" +
-	"\x12DeleteEventWebhook\x12!.ajs.v1.DeleteEventWebhookRequest\x1a\".ajs.v1.DeleteEventWebhookResponse\"\x002\x9d\x01\n" +
+	"\x12DeleteEventWebhook\x12!.ajs.v1.DeleteEventWebhookRequest\x1a\".ajs.v1.DeleteEventWebhookResponse\"\x00\x12K\n" +
+	"\fListWebhooks\x12\x1b.ajs.v1.ListWebhooksRequest\x1a\x1c.ajs.v1.ListWebhooksResponse\"\x002\x9d\x01\n" +
 	"\x14WebhookIngestService\x12=\n" +
 	"\aDeliver\x12\x17.google.protobuf.Struct\x1a\x17.ajs.v1.DeliverResponse\"\x00\x12F\n" +
 	"\fDeliverEvent\x12\x16.google.protobuf.Value\x1a\x1c.ajs.v1.DeliverEventResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
@@ -835,7 +929,7 @@ func file_ajs_v1_webhook_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_webhook_proto_rawDescData
 }
 
-var file_ajs_v1_webhook_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_ajs_v1_webhook_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_ajs_v1_webhook_proto_goTypes = []any{
 	(*Webhook)(nil),                    // 0: ajs.v1.Webhook
 	(*CreateWebhookRequest)(nil),       // 1: ajs.v1.CreateWebhookRequest
@@ -851,39 +945,44 @@ var file_ajs_v1_webhook_proto_goTypes = []any{
 	(*GetEventWebhookResponse)(nil),    // 11: ajs.v1.GetEventWebhookResponse
 	(*DeleteEventWebhookRequest)(nil),  // 12: ajs.v1.DeleteEventWebhookRequest
 	(*DeleteEventWebhookResponse)(nil), // 13: ajs.v1.DeleteEventWebhookResponse
-	(*DeliverEventResponse)(nil),       // 14: ajs.v1.DeliverEventResponse
-	(*timestamppb.Timestamp)(nil),      // 15: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),            // 16: google.protobuf.Struct
-	(*structpb.Value)(nil),             // 17: google.protobuf.Value
+	(*ListWebhooksRequest)(nil),        // 14: ajs.v1.ListWebhooksRequest
+	(*ListWebhooksResponse)(nil),       // 15: ajs.v1.ListWebhooksResponse
+	(*DeliverEventResponse)(nil),       // 16: ajs.v1.DeliverEventResponse
+	(*timestamppb.Timestamp)(nil),      // 17: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),            // 18: google.protobuf.Struct
+	(*structpb.Value)(nil),             // 19: google.protobuf.Value
 }
 var file_ajs_v1_webhook_proto_depIdxs = []int32{
-	15, // 0: ajs.v1.Webhook.created_at:type_name -> google.protobuf.Timestamp
-	15, // 1: ajs.v1.Webhook.last_used_at:type_name -> google.protobuf.Timestamp
+	17, // 0: ajs.v1.Webhook.created_at:type_name -> google.protobuf.Timestamp
+	17, // 1: ajs.v1.Webhook.last_used_at:type_name -> google.protobuf.Timestamp
 	0,  // 2: ajs.v1.CreateWebhookResponse.webhook:type_name -> ajs.v1.Webhook
 	0,  // 3: ajs.v1.GetWebhookResponse.webhook:type_name -> ajs.v1.Webhook
 	0,  // 4: ajs.v1.CreateEventWebhookResponse.webhook:type_name -> ajs.v1.Webhook
 	0,  // 5: ajs.v1.GetEventWebhookResponse.webhook:type_name -> ajs.v1.Webhook
-	1,  // 6: ajs.v1.WebhookService.CreateWebhook:input_type -> ajs.v1.CreateWebhookRequest
-	3,  // 7: ajs.v1.WebhookService.GetWebhook:input_type -> ajs.v1.GetWebhookRequest
-	5,  // 8: ajs.v1.WebhookService.DeleteWebhook:input_type -> ajs.v1.DeleteWebhookRequest
-	8,  // 9: ajs.v1.WebhookService.CreateEventWebhook:input_type -> ajs.v1.CreateEventWebhookRequest
-	10, // 10: ajs.v1.WebhookService.GetEventWebhook:input_type -> ajs.v1.GetEventWebhookRequest
-	12, // 11: ajs.v1.WebhookService.DeleteEventWebhook:input_type -> ajs.v1.DeleteEventWebhookRequest
-	16, // 12: ajs.v1.WebhookIngestService.Deliver:input_type -> google.protobuf.Struct
-	17, // 13: ajs.v1.WebhookIngestService.DeliverEvent:input_type -> google.protobuf.Value
-	2,  // 14: ajs.v1.WebhookService.CreateWebhook:output_type -> ajs.v1.CreateWebhookResponse
-	4,  // 15: ajs.v1.WebhookService.GetWebhook:output_type -> ajs.v1.GetWebhookResponse
-	6,  // 16: ajs.v1.WebhookService.DeleteWebhook:output_type -> ajs.v1.DeleteWebhookResponse
-	9,  // 17: ajs.v1.WebhookService.CreateEventWebhook:output_type -> ajs.v1.CreateEventWebhookResponse
-	11, // 18: ajs.v1.WebhookService.GetEventWebhook:output_type -> ajs.v1.GetEventWebhookResponse
-	13, // 19: ajs.v1.WebhookService.DeleteEventWebhook:output_type -> ajs.v1.DeleteEventWebhookResponse
-	7,  // 20: ajs.v1.WebhookIngestService.Deliver:output_type -> ajs.v1.DeliverResponse
-	14, // 21: ajs.v1.WebhookIngestService.DeliverEvent:output_type -> ajs.v1.DeliverEventResponse
-	14, // [14:22] is the sub-list for method output_type
-	6,  // [6:14] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	0,  // 6: ajs.v1.ListWebhooksResponse.webhooks:type_name -> ajs.v1.Webhook
+	1,  // 7: ajs.v1.WebhookService.CreateWebhook:input_type -> ajs.v1.CreateWebhookRequest
+	3,  // 8: ajs.v1.WebhookService.GetWebhook:input_type -> ajs.v1.GetWebhookRequest
+	5,  // 9: ajs.v1.WebhookService.DeleteWebhook:input_type -> ajs.v1.DeleteWebhookRequest
+	8,  // 10: ajs.v1.WebhookService.CreateEventWebhook:input_type -> ajs.v1.CreateEventWebhookRequest
+	10, // 11: ajs.v1.WebhookService.GetEventWebhook:input_type -> ajs.v1.GetEventWebhookRequest
+	12, // 12: ajs.v1.WebhookService.DeleteEventWebhook:input_type -> ajs.v1.DeleteEventWebhookRequest
+	14, // 13: ajs.v1.WebhookService.ListWebhooks:input_type -> ajs.v1.ListWebhooksRequest
+	18, // 14: ajs.v1.WebhookIngestService.Deliver:input_type -> google.protobuf.Struct
+	19, // 15: ajs.v1.WebhookIngestService.DeliverEvent:input_type -> google.protobuf.Value
+	2,  // 16: ajs.v1.WebhookService.CreateWebhook:output_type -> ajs.v1.CreateWebhookResponse
+	4,  // 17: ajs.v1.WebhookService.GetWebhook:output_type -> ajs.v1.GetWebhookResponse
+	6,  // 18: ajs.v1.WebhookService.DeleteWebhook:output_type -> ajs.v1.DeleteWebhookResponse
+	9,  // 19: ajs.v1.WebhookService.CreateEventWebhook:output_type -> ajs.v1.CreateEventWebhookResponse
+	11, // 20: ajs.v1.WebhookService.GetEventWebhook:output_type -> ajs.v1.GetEventWebhookResponse
+	13, // 21: ajs.v1.WebhookService.DeleteEventWebhook:output_type -> ajs.v1.DeleteEventWebhookResponse
+	15, // 22: ajs.v1.WebhookService.ListWebhooks:output_type -> ajs.v1.ListWebhooksResponse
+	7,  // 23: ajs.v1.WebhookIngestService.Deliver:output_type -> ajs.v1.DeliverResponse
+	16, // 24: ajs.v1.WebhookIngestService.DeliverEvent:output_type -> ajs.v1.DeliverEventResponse
+	16, // [16:25] is the sub-list for method output_type
+	7,  // [7:16] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_webhook_proto_init() }
@@ -897,7 +996,7 @@ func file_ajs_v1_webhook_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_webhook_proto_rawDesc), len(file_ajs_v1_webhook_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   15,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

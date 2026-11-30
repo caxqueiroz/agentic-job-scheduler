@@ -46,6 +46,12 @@ service RunService {
   // waiting still finds the stored event when its wait opens within the
   // task's accept_since. Requires scope run.
   rpc SendEvent(SendEventRequest) returns (SendEventResponse) {}
+  // ListJobEvents lists the events a job received, newest first, with bodies
+  // redacted like task inputs. Requires scope read.
+  rpc ListJobEvents(ListJobEventsRequest) returns (ListJobEventsResponse) {}
+  // ListJobEventWaits lists the event waits of a job's runs, newest started
+  // first. Requires scope read.
+  rpc ListJobEventWaits(ListJobEventWaitsRequest) returns (ListJobEventWaitsResponse) {}
 }
 
 // EventWaitStatus is the state of an event wait step.
@@ -73,6 +79,49 @@ message EventWait {
   google.protobuf.Timestamp received_at = 7;
   // The event that ended the wait. Empty unless received.
   string event_id = 8;
+  // The run the wait belongs to. Set by ListJobEventWaits.
+  string run_id = 9;
+}
+
+// JobEvent is an event a job received.
+message JobEvent {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp received_at = 3;
+  // "webhook" or "api".
+  string source = 4;
+  // The body with secret-looking values redacted (as task inputs are).
+  google.protobuf.Value body = 5;
+}
+
+message ListJobEventsRequest {
+  string job_name = 1;
+  // Optional: only events of this name.
+  string name = 2;
+  // Default 50, at most 200.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListJobEventsResponse {
+  // Newest first.
+  repeated JobEvent events = 1;
+  string next_page_token = 2;
+}
+
+message ListJobEventWaitsRequest {
+  string job_name = 1;
+  // Only waits still waiting on runs that are not finished.
+  bool open_only = 2;
+  // Default 50, at most 200.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListJobEventWaitsResponse {
+  // Newest started first.
+  repeated EventWait waits = 1;
+  string next_page_token = 2;
 }
 
 message SendEventRequest {

@@ -25,3 +25,9 @@ WHERE n.name = @namespace_name AND w.id = @id AND w.revoked_at IS NULL;
 -- name: TouchJobWebhook :exec
 UPDATE job_webhooks SET last_used_at = now()
 WHERE namespace_id = @namespace_id AND id = @id;
+
+-- name: ListActiveJobWebhooks :many
+-- A job's active webhooks: the run webhook first, then event webhooks by event name.
+SELECT * FROM job_webhooks
+WHERE namespace_id = @namespace_id AND job_id = @job_id AND revoked_at IS NULL
+ORDER BY (event_name IS NOT NULL), event_name, id;
