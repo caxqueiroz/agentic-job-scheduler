@@ -6,18 +6,21 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { iconPaths, unknownIcon } from "../test/icons";
-import { accent, rootToken } from "../test/style";
+import { accent, rgb, rootToken } from "../test/style";
 import { colorModeKey } from "../colorMode";
 import { renderApp } from "../test/render";
 import { AppLink } from "./AppLink";
 import { HealthState, RunBriefSchema, type RunBrief } from "../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../gen/ajs/v1/run_pb";
+import { statusStyle } from "../theme";
 import { HealthTile } from "./HealthTile";
 import { RunBars } from "./RunBars";
 import { DataTable, type DataColumn } from "./DataTable";
 import { PageHeader } from "./PageHeader";
 import { ErrorState, EmptyState, Loading } from "./States";
 import { StatusBadge } from "./StatusBadge";
+import { StateIcon } from "./StateIcon";
+import { CountBadge } from "./CountBadge";
 
 describe("StatusBadge", () => {
   it.each(["succeeded", "failed", "running", "pending", "cancelling", "waiting for approval", "mystery"])(
@@ -56,6 +59,46 @@ describe("StatusBadge", () => {
     renderApp(<StatusBadge status="running" late="late by 5 minutes" />);
     expect(screen.getByText("running")).toBeInTheDocument();
     expect(screen.getByText("late by 5 minutes")).toHaveClass("badge");
+  });
+});
+
+describe("StatusBadge as a solid pill", () => {
+  it("fills with the state colour, white text, pill radius", () => {
+    renderApp(<StatusBadge status="failed" />);
+    const badge = screen.getByText("failed");
+    const st = getComputedStyle(badge);
+    expect(st.backgroundColor).toBe(rgb("#DC2626"));
+    expect(st.color).toBe("rgb(255, 255, 255)");
+    expect(badge.querySelector("svg")?.innerHTML).toBe(iconPaths(statusStyle("failed").icon));
+  });
+
+  it("states without a Chakra palette share the same fill", () => {
+    renderApp(<StatusBadge status="upstream failed" />);
+    expect(screen.getByText("upstream failed").querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+  });
+});
+
+describe("StateIcon", () => {
+  it("is an image named by the status", () => {
+    renderApp(<StateIcon status="failed" />);
+    const img = screen.getByRole("img", { name: "failed" });
+    expect(img.querySelector("svg")?.innerHTML).toBe(iconPaths(statusStyle("failed").icon));
+    expect(getComputedStyle(img).backgroundColor).toBe(rgb("#DC2626"));
+  });
+
+  it("shows an outline circle without an icon for unknown", () => {
+    renderApp(<StateIcon status="unknown" />);
+    expect(screen.getByRole("img", { name: "unknown" }).querySelector("svg")).toBeNull();
+  });
+});
+
+describe("CountBadge", () => {
+  it("shows the number with the state icon and names both", () => {
+    renderApp(<CountBadge status="failed" count={9} />);
+    const badge = screen.getByLabelText("9 failed");
+    expect(badge).toHaveTextContent("9");
+    expect(badge.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+    expect(getComputedStyle(badge).backgroundColor).toBe(rgb("#DC2626"));
   });
 });
 

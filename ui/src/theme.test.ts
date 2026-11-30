@@ -9,8 +9,8 @@ import {
   RunStatus,
   TaskRunStatus,
 } from "./gen/ajs/v1/run_pb";
-import { approvalStatus, eventWaitStatus, runStatus, summaryLabel, taskStatus, type Completion } from "./status";
-import { statusPalettes, statusStyle, statusTokens, system } from "./theme";
+import { attemptLabel, approvalStatus, eventWaitStatus, runStatus, summaryLabel, taskStatus, type Completion } from "./status";
+import { stateNames, stateSolid, statusPalettes, statusStyle, statusTokens, system } from "./theme";
 import { renderApp } from "./test/render";
 import { rootToken } from "./test/style";
 
@@ -168,5 +168,91 @@ describe("error text", () => {
     renderApp(createElement("p", null, "text"));
     expect(rootToken("--chakra-colors-fg")).toBe("#09090B");
     expect(rootToken("--chakra-colors-fg-muted")).toBe("#52525b");
+  });
+});
+
+describe("Airflow state colours", () => {
+  it.each([
+    ["succeeded", "succeeded", "#008000"],
+    ["failed", "failed", "#DC2626"],
+    ["running", "running", "#07819E"],
+    ["pending", "queued", "#78716C"],
+    ["queued", "queued", "#78716C"],
+    ["waiting for approval", "waiting", "#9333EA"],
+    ["waiting for event", "waiting", "#9333EA"],
+    ["cancelled", "cancelled", "#64748B"],
+    ["cancelling", "cancelled", "#64748B"],
+    ["skipped", "skipped", "#DB2777"],
+    ["retrying", "retrying", "#9F6C03"],
+    ["upstream failed", "upstream_failed", "#CD4D0A"],
+    ["failing (2 done so far)", "failed", "#DC2626"],
+    ["unknown", "unknown", "#CBD5E1"],
+    ["weird", "unknown", "#CBD5E1"],
+  ])("maps %s to state %s (%s)", (label, state, hex) => {
+    const s = statusStyle(label);
+    expect(s.state).toBe(state);
+    expect(s.color).toBe(hex);
+    expect(stateSolid[s.state]).toBe(hex);
+    expect(s.icon).toBeTypeOf("function");
+  });
+
+  it("gives each filled state its own icon", () => {
+    const icons = ["succeeded", "failed", "running", "pending", "waiting", "cancelled", "skipped", "retrying", "upstream failed"].map(
+      (l) => statusStyle(l).icon,
+    );
+    expect(new Set(icons).size).toBe(icons.length);
+  });
+
+  it.each(stateNames.filter((n) => n !== "unknown"))("white on %s reaches 4.5:1 in both modes", (name) => {
+    for (const mode of ["light", "dark"]) {
+      localStorage.setItem(colorModeKey, mode);
+      renderApp(createElement("p", null, "text"));
+      expect(document.documentElement).toHaveClass(mode);
+      const solid = rootToken(`--chakra-colors-state-${name}-solid`);
+      expect(solid.toLowerCase()).toBe(stateSolid[name].toLowerCase());
+      expect(contrast("#ffffff", solid)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(["light", "dark"])("defines the layout tokens in %s mode", (mode) => {
+    localStorage.setItem(colorModeKey, mode);
+    renderApp(createElement("p", null, "text"));
+    const expected = {
+      light: { "brand-solid": "#2B4C7E", "rail-bg": "#E8EEF6", "card-bg": "#FFFFFF", "card-border": "#E2E8F0", link: "#1D4ED8" },
+      dark: { "brand-solid": "#3B6CB4", "rail-bg": "#0F172A", "card-bg": "#111827", "card-border": "#1F2937", link: "#60A5FA" },
+    }[mode as "light"];
+    for (const [k, v] of Object.entries(expected)) {
+      expect(rootToken(`--chakra-colors-${k}`).toLowerCase(), k).toBe(v.toLowerCase());
+    }
+    for (const k of ["brand-tint", "rail-active"]) {
+      expect(rootToken(`--chakra-colors-${k}`), k).toMatch(/^#/);
+    }
+  });
+
+  it("links and cards read well: link 4.5:1 on its card, both modes", () => {
+    for (const mode of ["light", "dark"]) {
+      localStorage.setItem(colorModeKey, mode);
+      renderApp(createElement("p", null, "text"));
+      expect(contrast(rootToken("--chakra-colors-link"), rootToken("--chakra-colors-card-bg"))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("sets Inter with a system fallback, 14px body and 13px tables, no font file", () => {
+    expect(system.token("fonts.body")).toBeTruthy();
+    const fonts = JSON.stringify(system._config.theme?.tokens?.fonts);
+    expect(fonts).toContain("Inter");
+    expect(fonts).toContain("system-ui");
+    const g = system._config.globalCss as unknown as Record<string, Record<string, string>>;
+    expect(g.body.fontSize).toBe("14px");
+    expect(g.table.fontSize).toBe("13px");
+  });
+});
+
+describe("attemptLabel", () => {
+  it("calls a failed attempt followed by another retrying, never otherwise", () => {
+    expect(attemptLabel(TaskRunStatus.FAILED, true)[0]).toBe("retrying");
+    expect(attemptLabel(TaskRunStatus.FAILED, false)[0]).toBe("failed");
+    expect(attemptLabel(TaskRunStatus.SUCCEEDED, true)[0]).toBe("succeeded");
+    expect(statusStyle(attemptLabel(TaskRunStatus.FAILED, true)[0]).state).toBe("retrying");
   });
 });

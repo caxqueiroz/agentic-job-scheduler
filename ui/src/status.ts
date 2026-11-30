@@ -284,3 +284,9 @@ export function latestAttempts(taskRuns: readonly TaskRun[]): Map<string, TaskRu
   }
   return out;
 }
+
+// attemptLabel names a task-run attempt: a failed attempt that a later
+// attempt follows is "retrying" rather than "failed".
+export function attemptLabel(s: TaskRunStatus, laterAttemptExists: boolean): [string, Tone] {
+  return s === TaskRunStatus.FAILED && laterAttemptExists ? ["retrying", "warn"] : taskStatus(s);
+}
