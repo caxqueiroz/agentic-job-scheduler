@@ -295,19 +295,19 @@ func TestInsightsQueryPlans(t *testing.T) {
 			})
 			return err
 		}},
-		{name: "ListJobEvents one job", maxJobEvents: 2000, run: func() error {
+		{name: "ListJobEvents one job", maxJobEvents: 60, run: func() error {
 			_, err := q.ListJobEvents(ctx, db.ListJobEventsParams{NamespaceID: nsA, JobID: oneJob, RowLimit: 51})
 			return err
 		}},
-		{name: "ListJobEvents one job and name", maxJobEvents: 2000, run: func() error {
+		{name: "ListJobEvents one job and name", maxJobEvents: 60, run: func() error {
 			_, err := q.ListJobEvents(ctx, db.ListJobEventsParams{NamespaceID: nsA, JobID: oneJob, Name: "close", RowLimit: 51})
 			return err
 		}},
-		{name: "ListJobEventWaits one job", maxRuns: 2000, maxEventWaits: 2000, run: func() error {
+		{name: "ListJobEventWaits one job", maxRuns: 500, maxEventWaits: 500, run: func() error {
 			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, RowLimit: 51})
 			return err
 		}},
-		{name: "ListJobEventWaits one job open only", maxRuns: 2000, maxEventWaits: 2000, run: func() error {
+		{name: "ListJobEventWaits one job open only", maxRuns: 100, maxEventWaits: 500, run: func() error {
 			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsA, JobID: oneJob, OpenOnly: true, RowLimit: 51})
 			return err
 		}},
@@ -386,6 +386,8 @@ func listWaiting(ctx context.Context, q *db.Queries, ns uuid.UUID, now time.Time
 // and events to the selected job and a share of the others, so the plans of
 // this PR's queries face data that is not all one job's.
 var seedJobTabs = []string{`
+UPDATE runs SET status = 'running', started_at = NULL, finished_at = NULL
+WHERE id IN (SELECT id FROM runs WHERE namespace_id = $1 AND job_id = $2 ORDER BY created_at DESC LIMIT 12)`, `
 INSERT INTO task_runs (namespace_id, run_id, task_id, status, started_at, finished_at, created_at)
 SELECT r.namespace_id, r.id, t.task_id, 'succeeded', r.created_at, r.created_at + interval '5 seconds', r.created_at
 FROM runs r CROSS JOIN (VALUES ('extract'), ('transform[0]'), ('transform[1]'), ('load')) t(task_id)

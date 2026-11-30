@@ -145,7 +145,8 @@ type Querier interface {
 	// (event_waits_job_started_idx). run_finished marks a wait on a finished run.
 	// open_only keeps the waits ListOpenEventWaits would find.
 	ListJobEventWaits(ctx context.Context, arg ListJobEventWaitsParams) ([]ListJobEventWaitsRow, error)
-	// A job's events, newest first, optionally of one name (job_events_lookup_idx).
+	// A job's events, newest first, optionally of one name
+	// (job_events_lookup_idx with a name, job_events_job_received_idx without).
 	ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([]ListJobEventsRow, error)
 	// Jobs whose current schedule names the calendar, by name; one more than
 	// the 10 an error message lists, to tell whether there are more.

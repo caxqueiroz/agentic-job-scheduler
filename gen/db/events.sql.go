@@ -239,7 +239,8 @@ type ListJobEventsRow struct {
 	Source     string
 }
 
-// A job's events, newest first, optionally of one name (job_events_lookup_idx).
+// A job's events, newest first, optionally of one name
+// (job_events_lookup_idx with a name, job_events_job_received_idx without).
 func (q *Queries) ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([]ListJobEventsRow, error) {
 	rows, err := q.db.Query(ctx, listJobEvents,
 		arg.NamespaceID,

@@ -52,7 +52,8 @@ WHERE w.namespace_id = @namespace_id AND w.run_id = @run_id
 ORDER BY w.started_at, w.task_id;
 
 -- name: ListJobEvents :many
--- A job's events, newest first, optionally of one name (job_events_lookup_idx).
+-- A job's events, newest first, optionally of one name
+-- (job_events_lookup_idx with a name, job_events_job_received_idx without).
 SELECT id, name, received_at, body, source
 FROM job_events
 WHERE namespace_id = @namespace_id AND job_id = @job_id
