@@ -4,7 +4,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { CommandPalette } from "./CommandPalette";
 import { Header } from "./Header";
 import { PageChromeProvider } from "./pageChrome";
-import { pair, railColors as c } from "./railColors";
 import { isPaletteShortcut } from "./shortcut";
 import { Sidebar } from "./Sidebar";
 
@@ -32,7 +31,7 @@ export function AppShell({ children }: Props) {
     <PageChromeProvider>
       <Flex minH="100vh" bg="bg">
         {!narrow && (
-          <Box as="aside" flexShrink="0" w="16" borderEndWidth="1px" borderColor={pair(c.cardBorder)}>
+          <Box as="aside" position="sticky" top="0" h="100vh" alignSelf="flex-start" flexShrink="0" w="16" borderEndWidth="1px" borderColor="card.border">
             <Sidebar />
           </Box>
         )}

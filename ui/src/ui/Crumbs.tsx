@@ -14,13 +14,15 @@ export function Crumbs({ items }: { items: Crumb[] }) {
     <Breadcrumb.Root minW="0">
       <Breadcrumb.List gap="2" flexWrap="nowrap">
         {items.map((c, i) => (
-          <Fragment key={`${c.label}:${c.value}`}>
+          <Fragment key={`${c.label ?? ""}:${c.value}`}>
             {i > 0 && <Breadcrumb.Separator color="fg.subtle">/</Breadcrumb.Separator>}
             <Breadcrumb.Item minW="0">
               <Box display="flex" flexDirection="column" minW="0" lineHeight="1.2">
-                <Box as="span" fontSize="11px" color="fg.muted">
-                  {c.label}
-                </Box>
+                {c.label && (
+                  <Box as="span" fontSize="11px" color="fg.muted">
+                    {c.label}
+                  </Box>
+                )}
                 <Box as="span" fontSize="sm" truncate title={c.value} maxW="48">
                   {c.to ? <AppLink to={c.to}>{c.value}</AppLink> : c.value}
                 </Box>

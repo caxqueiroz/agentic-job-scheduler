@@ -55,7 +55,7 @@ function localTimestamp(v: string) {
 }
 
 export function RunsPage() {
-  usePageChrome({ crumbs: [{ label: "Page", value: "Runs" }] });
+  usePageChrome({ crumbs: [{ value: "Runs" }] });
   return (
     <>
       <PageHeader title="Runs" />

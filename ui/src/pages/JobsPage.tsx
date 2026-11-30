@@ -115,7 +115,7 @@ export function JobsPage() {
 
   const columns = useMemo(() => jobColumns(canRun, toggle), [canRun, schedules, first.reload]); // eslint-disable-line react-hooks/exhaustive-deps
   const sorting: SortingState = [{ id: f.sort, desc: f.desc === "1" }];
-  usePageChrome({ crumbs: [{ label: "Page", value: "Jobs" }] });
+  usePageChrome({ crumbs: [{ value: "Jobs" }] });
   const filtered = f.q !== "" || status !== undefined || scheduled;
 
   return (

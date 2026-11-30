@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
-// A crumb is a small label ("Job") over a value (the job's name). Without
+// A crumb is an optional small label ("Job") over a value (the job's name). Without
 // to, the value is plain text, as for the current page.
-export type Crumb = { label: string; value: string; to?: string };
+export type Crumb = { label?: string; value: string; to?: string };
 
 type Chrome = { crumbs: Crumb[]; actions: ReactNode };
 type Setters = { setCrumbs: (c: Crumb[]) => void; setActions: (a: ReactNode) => void };

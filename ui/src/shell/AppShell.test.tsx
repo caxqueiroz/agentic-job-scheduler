@@ -26,8 +26,30 @@ describe("app shell", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByText("team-blue")).toBeInTheDocument();
     expect(within(menu).getByText("Namespace")).toBeInTheDocument();
+    expect(within(menu).getByText("Token")).toBeInTheDocument();
+    expect(within(menu).getByText("ui-token")).toBeInTheDocument();
     expect(within(menu).getByLabelText("Token scopes")).toBeInTheDocument();
     expect(within(menu).getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
+
+  it("keeps the rail fixed on the left, with the logo linking home", async () => {
+    renderApp(backend(), "/runs");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    const aside = nav.closest("aside") as HTMLElement;
+    expect(getComputedStyle(aside).position).toBe("sticky");
+    expect(getComputedStyle(aside).top).toBe("0px");
+    expect(getComputedStyle(aside).height).toBe(`${window.innerHeight}px`);
+    expect(within(aside).getByRole("link", { name: "Home", description: "Agentic Job Scheduler" })).toHaveAttribute("href", "/");
+  });
+
+  it("marks the current theme in the user menu", async () => {
+    renderApp(backend(), "/runs");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "User menu" }));
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: /System/ }).querySelector("[data-testid=current-theme]")).not.toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: /Dark/ }).querySelector("[data-testid=current-theme]")).toBeNull();
+    expect(within(menu).getByRole("group", { name: "Token scopes" })).toBeInTheDocument();
   });
 
   it("shows the Search button with its shortcut", async () => {

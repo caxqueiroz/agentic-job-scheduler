@@ -1,10 +1,9 @@
 import { Badge, Box, Flex, Menu, Portal, Text } from "@chakra-ui/react";
-import { LuLogOut, LuMonitor, LuMoon, LuSun, LuUser } from "react-icons/lu";
+import { LuCheck, LuLogOut, LuMonitor, LuMoon, LuSun, LuUser } from "react-icons/lu";
 
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { useColorMode, type ColorMode } from "../colorMode";
 import { useSession } from "../useSession";
-import { pair, railColors as c } from "./railColors";
 
 const modes: { value: ColorMode; label: string }[] = [
   { value: "light", label: "Light" },
@@ -47,7 +46,7 @@ export function UserMenu() {
         w="full"
         fontSize="12px"
         cursor="pointer"
-        _hover={{ bg: pair(c.railHover) }}
+        _hover={{ bg: { base: "blackAlpha.100", _dark: "whiteAlpha.100" } }}
       >
         <LuUser size={20} aria-hidden />
         <Text as="span">User</Text>
@@ -67,7 +66,7 @@ export function UserMenu() {
                   Token
                 </Text>
                 <Text truncate>{session.tokenName}</Text>
-                <Flex gap="1" wrap="wrap" mt="2" aria-label="Token scopes">
+                <Flex gap="1" wrap="wrap" mt="2" role="group" aria-label="Token scopes">
                   {session.scopes.map((s) => (
                     <Badge key={s} size="sm" variant="subtle">
                       {scopeNames[s] ?? "unknown"}
@@ -82,10 +81,15 @@ export function UserMenu() {
                 {m.value === "system" ? <LuMonitor /> : m.value === "dark" ? <LuMoon /> : <LuSun />}
                 {m.label}
                 {mode === m.value && (
-                  <Text as="span" srOnly>
-                    {" "}
-                    (current)
-                  </Text>
+                  <>
+                    <Box as="span" ml="auto" aria-hidden display="inline-flex" data-testid="current-theme">
+                      <LuCheck />
+                    </Box>
+                    <Text as="span" srOnly>
+                      {" "}
+                      (current)
+                    </Text>
+                  </>
                 )}
               </Menu.Item>
             ))}
