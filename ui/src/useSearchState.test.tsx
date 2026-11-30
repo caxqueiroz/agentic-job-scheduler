@@ -1,6 +1,6 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { MemoryRouter, useLocation } from "react-router";
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
 import { useSearchState } from "./useSearchState";
@@ -38,13 +38,25 @@ describe("useSearchState", () => {
     expect(result.current.loc.search).toBe("");
   });
 
-  it("replaces the history entry", () => {
-    const { result } = setup("/jobs");
-    act(() => result.current.state[1]({ q: "a" }));
-    act(() => result.current.state[1]({ q: "ab" }));
-    expect(result.current.loc.pathname).toBe("/jobs");
-    // Back would reach /prev only if no entry was pushed; replace keeps one.
-    act(() => window.history.back());
-    expect(result.current.state[0].q).toBe("ab");
+  it("replaces the history entry instead of pushing one", async () => {
+    let set: (patch: Partial<typeof defaults>) => void = () => {};
+    function Probe() {
+      set = useSearchState(defaults)[1];
+      return null;
+    }
+    const router = createMemoryRouter([{ path: "*", element: <Probe /> }], {
+      initialEntries: ["/prev", "/jobs"],
+      initialIndex: 1,
+    });
+    render(<RouterProvider router={router} />);
+
+    await act(async () => set({ q: "a" }));
+    expect(router.state.historyAction).toBe("REPLACE");
+    await act(async () => set({ q: "ab" }));
+    expect(router.state.location.search).toBe("?q=ab");
+
+    // Two changes added no entries: one step back leaves /jobs.
+    await act(async () => router.navigate(-1));
+    expect(router.state.location.pathname).toBe("/prev");
   });
 });
