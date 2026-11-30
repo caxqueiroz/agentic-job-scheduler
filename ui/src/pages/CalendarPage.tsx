@@ -18,7 +18,7 @@ import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
 import { useClients, useSession } from "../useSession";
 import { DeleteCalendarDialog, EditWeekendDialog } from "./calendar/CalendarDialogs";
-import { coverageOf, warnDays } from "./calendar/coverage";
+import { coverageOf, warnDays } from "./calendar/calendarCoverage";
 import { CoveragePill } from "./calendar/CoveragePill";
 import { weekdayOf } from "./calendar/dates";
 import { HolidayEditor } from "./calendar/HolidayEditor";

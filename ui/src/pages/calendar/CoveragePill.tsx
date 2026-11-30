@@ -1,7 +1,7 @@
 import { Box } from "@chakra-ui/react";
 import { LuCircleAlert, LuCircleCheck, LuCircleX } from "react-icons/lu";
 
-import type { Coverage } from "./coverage";
+import type { Coverage } from "./calendarCoverage";
 
 const fill = { green: "state.succeeded.solid", amber: "state.retrying.solid", red: "state.failed.solid" } as const;
 const icon = { green: LuCircleCheck, amber: LuCircleAlert, red: LuCircleX } as const;

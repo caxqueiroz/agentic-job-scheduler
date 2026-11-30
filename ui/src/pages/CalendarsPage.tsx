@@ -14,7 +14,7 @@ import { useQuery } from "../useQuery";
 import { useClients, useSession } from "../useSession";
 import { weekdayShort } from "./calendarText";
 import { CreateCalendarDialog } from "./calendar/CalendarDialogs";
-import { coverageOf } from "./calendar/coverage";
+import { coverageOf } from "./calendar/calendarCoverage";
 import { CoveragePill } from "./calendar/CoveragePill";
 import { shortDate } from "./calendar/dates";
 import { jobsUsing, useScheduledJobs } from "./calendar/useCalendarJobs";
