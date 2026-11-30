@@ -24,6 +24,11 @@ service JobService {
   // GetJobVersion returns one version of a job (the latest when version is
   // 0). Requires scope read.
   rpc GetJobVersion(GetJobVersionRequest) returns (GetJobVersionResponse) {}
+  // DeleteJob deletes a job: its Temporal Schedule is removed and its
+  // webhooks are revoked. Runs already started go on, and every run of the
+  // job stays readable. The name is free again: a later deploy creates a
+  // new job at version 1. Requires scope admin.
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse) {}
 }
 
 // Job is a named job in a namespace.
@@ -109,4 +114,14 @@ message GetJobVersionRequest {
 
 message GetJobVersionResponse {
   JobVersion version = 1;
+}
+
+message DeleteJobRequest {
+  string name = 1;
+}
+
+message DeleteJobResponse {
+  // True when the job had a schedule and its removal from Temporal has not
+  // been applied yet; the API retries in the background.
+  bool schedule_sync_pending = 1;
 }

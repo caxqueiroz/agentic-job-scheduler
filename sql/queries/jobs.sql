@@ -1,24 +1,33 @@
 -- name: EnsureJob :exec
+-- Creates the live job of that name unless there is one. Deleted jobs do
+-- not count: their names are free.
 INSERT INTO jobs (namespace_id, name) VALUES (@namespace_id, @name)
-ON CONFLICT (namespace_id, name) DO NOTHING;
+ON CONFLICT (namespace_id, name) WHERE deleted_at IS NULL DO NOTHING;
 
 -- name: LockJob :one
--- Serialises concurrent deploys of one job inside a transaction.
-SELECT * FROM jobs WHERE namespace_id = @namespace_id AND name = @name FOR UPDATE;
+-- Serialises concurrent deploys and deletes of one live job inside a
+-- transaction. A job deleted while this waited is not returned.
+SELECT * FROM jobs WHERE namespace_id = @namespace_id AND name = @name AND deleted_at IS NULL FOR UPDATE;
 
 -- name: SetJobLatestVersion :exec
 UPDATE jobs SET latest_version = @latest_version, updated_at = now()
 WHERE namespace_id = @namespace_id AND id = @id;
 
+-- name: MarkJobDeleted :execrows
+UPDATE jobs SET deleted_at = now(), updated_at = now()
+WHERE namespace_id = @namespace_id AND id = @id AND deleted_at IS NULL;
+
 -- name: GetJobByName :one
-SELECT * FROM jobs WHERE namespace_id = @namespace_id AND name = @name;
+-- The live job of that name.
+SELECT * FROM jobs WHERE namespace_id = @namespace_id AND name = @name AND deleted_at IS NULL;
 
 -- name: GetJobByID :one
-SELECT * FROM jobs WHERE namespace_id = @namespace_id AND id = @id;
+-- A live job.
+SELECT * FROM jobs WHERE namespace_id = @namespace_id AND id = @id AND deleted_at IS NULL;
 
 -- name: ListJobs :many
 SELECT * FROM jobs
-WHERE namespace_id = @namespace_id AND name > @after_name::text
+WHERE namespace_id = @namespace_id AND name > @after_name::text AND deleted_at IS NULL
 ORDER BY name
 LIMIT @row_limit;
 

@@ -24,7 +24,7 @@ A request without a token, or with an unknown or revoked token, gets
 | `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion`, `TokenService.*`, `WebhookService.*`, and every other scope |
+| `admin` | `JobService.DeployJobVersion/DeleteJob`, `TokenService.*`, `WebhookService.*`, and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -67,6 +67,26 @@ proto name `input_schema` is also accepted, but not both), it must compile, and 
 fetches a schema from a URL or a file. `ListJobs`, `GetJob`,
 `ListJobVersions` and `GetJobVersion` (version 0 means the latest) read jobs
 and versions.
+
+`DeleteJob` (scope `admin`) deletes a job. In one transaction it marks the
+job deleted, removes its schedule and revokes its webhooks; then the
+job's Temporal Schedule is deleted. If Temporal is down, the delete still
+succeeds with `schedule_sync_pending` and the reconciler removes the
+schedule later. After a delete:
+
+- `GetJob`, `ListJobVersions`, `GetJobVersion`, `StartRun`, `ListRuns`
+  with that `job_name`, the schedule calls and the webhook calls answer
+  `not_found` (a webhook URL answers 401), and `ListJobs` leaves the job out.
+- Runs already started are not cancelled: they go on to the end. Cancel
+  them first with `CancelRun` if they should stop. Every run of the job
+  stays readable with `GetRun`, an unfiltered `ListRuns`, `ListTaskLogs`
+  and `ExplainFailure`; `RetryRun` of one answers `failed_precondition`.
+- The name is free. A later deploy of the same name creates a new job,
+  starting at version 1, with a new schedule ID. The old job's runs stay
+  with the old job.
+
+Nothing is removed from Postgres: versions are immutable and runs keep
+their history.
 
 **RunService.** `StartRun` validates the inputs against the version's
 input schema. Errors name the input location and the failed keyword, never
@@ -184,8 +204,8 @@ A job spec may have a `schedule`: a five-field cron expression, an IANA time
 zone (default `UTC`) and an overlap policy. Deploying a version with a
 schedule creates or updates the job's Temporal Schedule
 (`ajs-<namespace id>-<job id>`), which then starts the version just deployed.
-Deploying a version without a schedule removes it. The deploy response
-includes the schedule.
+Deploying a version without a schedule removes it, and so does
+`JobService.DeleteJob`. The deploy response includes the schedule.
 
 - Overlap policies say what happens when a run is due while an earlier
   scheduled run is still running: `skip` it (the default), start it when the

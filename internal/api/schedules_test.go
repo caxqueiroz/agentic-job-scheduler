@@ -57,6 +57,12 @@ func (m *memScheduler) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *memScheduler) setErr(err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.err = err
+}
+
 // appliedTo returns the successful applies of one schedule, in order.
 func (m *memScheduler) appliedTo(id string) []schedules.Wanted {
 	m.mu.Lock()

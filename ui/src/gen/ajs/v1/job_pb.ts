@@ -14,7 +14,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/job.proto.
  */
 export const file_ajs_v1_job: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvam9iLnByb3RvEgZhanMudjEiiwEKA0pvYhIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEi4KCmNyZWF0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIq0BCgpKb2JWZXJzaW9uEhAKCGpvYl9uYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSJQoEc3BlYxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEAoIY29kZV9yZWYYBCABKAkSEwoLc3BlY19kaWdlc3QYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAikAEKF0RlcGxveUpvYlZlcnNpb25SZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEiUKBHNwZWMYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCGNvZGVfcmVmGAMgASgJEhYKDnBhdXNlX3NjaGVkdWxlGAQgASgIEhIKCnBhdXNlX25vdGUYBSABKAkiZgoYRGVwbG95Sm9iVmVyc2lvblJlc3BvbnNlEiMKB3ZlcnNpb24YASABKAsyEi5hanMudjEuSm9iVmVyc2lvbhIlCghzY2hlZHVsZRgCIAEoCzITLmFqcy52MS5Kb2JTY2hlZHVsZSI4Cg9MaXN0Sm9ic1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkiRgoQTGlzdEpvYnNSZXNwb25zZRIZCgRqb2JzGAEgAygLMgsuYWpzLnYxLkpvYhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiHQoNR2V0Sm9iUmVxdWVzdBIMCgRuYW1lGAEgASgJIioKDkdldEpvYlJlc3BvbnNlEhgKA2pvYhgBIAEoCzILLmFqcy52MS5Kb2IiUQoWTGlzdEpvYlZlcnNpb25zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCSJYChdMaXN0Sm9iVmVyc2lvbnNSZXNwb25zZRIkCgh2ZXJzaW9ucxgBIAMoCzISLmFqcy52MS5Kb2JWZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSI5ChRHZXRKb2JWZXJzaW9uUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFIjwKFUdldEpvYlZlcnNpb25SZXNwb25zZRIjCgd2ZXJzaW9uGAEgASgLMhIuYWpzLnYxLkpvYlZlcnNpb24yhwMKCkpvYlNlcnZpY2USVwoQRGVwbG95Sm9iVmVyc2lvbhIfLmFqcy52MS5EZXBsb3lKb2JWZXJzaW9uUmVxdWVzdBogLmFqcy52MS5EZXBsb3lKb2JWZXJzaW9uUmVzcG9uc2UiABI/CghMaXN0Sm9icxIXLmFqcy52MS5MaXN0Sm9ic1JlcXVlc3QaGC5hanMudjEuTGlzdEpvYnNSZXNwb25zZSIAEjkKBkdldEpvYhIVLmFqcy52MS5HZXRKb2JSZXF1ZXN0GhYuYWpzLnYxLkdldEpvYlJlc3BvbnNlIgASVAoPTGlzdEpvYlZlcnNpb25zEh4uYWpzLnYxLkxpc3RKb2JWZXJzaW9uc1JlcXVlc3QaHy5hanMudjEuTGlzdEpvYlZlcnNpb25zUmVzcG9uc2UiABJOCg1HZXRKb2JWZXJzaW9uEhwuYWpzLnYxLkdldEpvYlZlcnNpb25SZXF1ZXN0Gh0uYWpzLnYxLkdldEpvYlZlcnNpb25SZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_ajs_v1_schedule, file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvam9iLnByb3RvEgZhanMudjEiiwEKA0pvYhIMCgRuYW1lGAEgASgJEhYKDmxhdGVzdF92ZXJzaW9uGAIgASgFEi4KCmNyZWF0ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi4KCnVwZGF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIq0BCgpKb2JWZXJzaW9uEhAKCGpvYl9uYW1lGAEgASgJEg8KB3ZlcnNpb24YAiABKAUSJQoEc3BlYxgDIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEAoIY29kZV9yZWYYBCABKAkSEwoLc3BlY19kaWdlc3QYBSABKAkSLgoKY3JlYXRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAikAEKF0RlcGxveUpvYlZlcnNpb25SZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEiUKBHNwZWMYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCGNvZGVfcmVmGAMgASgJEhYKDnBhdXNlX3NjaGVkdWxlGAQgASgIEhIKCnBhdXNlX25vdGUYBSABKAkiZgoYRGVwbG95Sm9iVmVyc2lvblJlc3BvbnNlEiMKB3ZlcnNpb24YASABKAsyEi5hanMudjEuSm9iVmVyc2lvbhIlCghzY2hlZHVsZRgCIAEoCzITLmFqcy52MS5Kb2JTY2hlZHVsZSI4Cg9MaXN0Sm9ic1JlcXVlc3QSEQoJcGFnZV9zaXplGAEgASgFEhIKCnBhZ2VfdG9rZW4YAiABKAkiRgoQTGlzdEpvYnNSZXNwb25zZRIZCgRqb2JzGAEgAygLMgsuYWpzLnYxLkpvYhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiHQoNR2V0Sm9iUmVxdWVzdBIMCgRuYW1lGAEgASgJIioKDkdldEpvYlJlc3BvbnNlEhgKA2pvYhgBIAEoCzILLmFqcy52MS5Kb2IiUQoWTGlzdEpvYlZlcnNpb25zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIRCglwYWdlX3NpemUYAiABKAUSEgoKcGFnZV90b2tlbhgDIAEoCSJYChdMaXN0Sm9iVmVyc2lvbnNSZXNwb25zZRIkCgh2ZXJzaW9ucxgBIAMoCzISLmFqcy52MS5Kb2JWZXJzaW9uEhcKD25leHRfcGFnZV90b2tlbhgCIAEoCSI5ChRHZXRKb2JWZXJzaW9uUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgFIjwKFUdldEpvYlZlcnNpb25SZXNwb25zZRIjCgd2ZXJzaW9uGAEgASgLMhIuYWpzLnYxLkpvYlZlcnNpb24iIAoQRGVsZXRlSm9iUmVxdWVzdBIMCgRuYW1lGAEgASgJIjIKEURlbGV0ZUpvYlJlc3BvbnNlEh0KFXNjaGVkdWxlX3N5bmNfcGVuZGluZxgBIAEoCDLLAwoKSm9iU2VydmljZRJXChBEZXBsb3lKb2JWZXJzaW9uEh8uYWpzLnYxLkRlcGxveUpvYlZlcnNpb25SZXF1ZXN0GiAuYWpzLnYxLkRlcGxveUpvYlZlcnNpb25SZXNwb25zZSIAEj8KCExpc3RKb2JzEhcuYWpzLnYxLkxpc3RKb2JzUmVxdWVzdBoYLmFqcy52MS5MaXN0Sm9ic1Jlc3BvbnNlIgASOQoGR2V0Sm9iEhUuYWpzLnYxLkdldEpvYlJlcXVlc3QaFi5hanMudjEuR2V0Sm9iUmVzcG9uc2UiABJUCg9MaXN0Sm9iVmVyc2lvbnMSHi5hanMudjEuTGlzdEpvYlZlcnNpb25zUmVxdWVzdBofLmFqcy52MS5MaXN0Sm9iVmVyc2lvbnNSZXNwb25zZSIAEk4KDUdldEpvYlZlcnNpb24SHC5hanMudjEuR2V0Sm9iVmVyc2lvblJlcXVlc3QaHS5hanMudjEuR2V0Sm9iVmVyc2lvblJlc3BvbnNlIgASQgoJRGVsZXRlSm9iEhguYWpzLnYxLkRlbGV0ZUpvYlJlcXVlc3QaGS5hanMudjEuRGVsZXRlSm9iUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_ajs_v1_schedule, file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Job is a named job in a namespace.
@@ -346,6 +346,43 @@ export const GetJobVersionResponseSchema: GenMessage<GetJobVersionResponse> = /*
   messageDesc(file_ajs_v1_job, 11);
 
 /**
+ * @generated from message ajs.v1.DeleteJobRequest
+ */
+export type DeleteJobRequest = Message<"ajs.v1.DeleteJobRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message ajs.v1.DeleteJobRequest.
+ * Use `create(DeleteJobRequestSchema)` to create a new message.
+ */
+export const DeleteJobRequestSchema: GenMessage<DeleteJobRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_job, 12);
+
+/**
+ * @generated from message ajs.v1.DeleteJobResponse
+ */
+export type DeleteJobResponse = Message<"ajs.v1.DeleteJobResponse"> & {
+  /**
+   * True when the job had a schedule and its removal from Temporal has not
+   * been applied yet; the API retries in the background.
+   *
+   * @generated from field: bool schedule_sync_pending = 1;
+   */
+  scheduleSyncPending: boolean;
+};
+
+/**
+ * Describes the message ajs.v1.DeleteJobResponse.
+ * Use `create(DeleteJobResponseSchema)` to create a new message.
+ */
+export const DeleteJobResponseSchema: GenMessage<DeleteJobResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_job, 13);
+
+/**
  * JobService deploys and describes jobs and their versions. Every call works
  * in the namespace of the caller's token.
  *
@@ -404,6 +441,19 @@ export const JobService: GenService<{
     methodKind: "unary";
     input: typeof GetJobVersionRequestSchema;
     output: typeof GetJobVersionResponseSchema;
+  },
+  /**
+   * DeleteJob deletes a job: its Temporal Schedule is removed and its
+   * webhooks are revoked. Runs already started go on, and every run of the
+   * job stays readable. The name is free again: a later deploy creates a
+   * new job at version 1. Requires scope admin.
+   *
+   * @generated from rpc ajs.v1.JobService.DeleteJob
+   */
+  deleteJob: {
+    methodKind: "unary";
+    input: typeof DeleteJobRequestSchema;
+    output: typeof DeleteJobResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_job, 0);

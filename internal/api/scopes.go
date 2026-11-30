@@ -17,6 +17,7 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.JobServiceGetJobProcedure:           auth.ScopeRead,
 	ajsv1connect.JobServiceListJobVersionsProcedure:  auth.ScopeRead,
 	ajsv1connect.JobServiceGetJobVersionProcedure:    auth.ScopeRead,
+	ajsv1connect.JobServiceDeleteJobProcedure:        auth.ScopeAdmin,
 
 	ajsv1connect.RunServiceStartRunProcedure:       auth.ScopeRun,
 	ajsv1connect.RunServiceListRunsProcedure:       auth.ScopeRead,

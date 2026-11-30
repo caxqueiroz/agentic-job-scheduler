@@ -46,6 +46,8 @@ const (
 	// JobServiceGetJobVersionProcedure is the fully-qualified name of the JobService's GetJobVersion
 	// RPC.
 	JobServiceGetJobVersionProcedure = "/ajs.v1.JobService/GetJobVersion"
+	// JobServiceDeleteJobProcedure is the fully-qualified name of the JobService's DeleteJob RPC.
+	JobServiceDeleteJobProcedure = "/ajs.v1.JobService/DeleteJob"
 )
 
 // JobServiceClient is a client for the ajs.v1.JobService service.
@@ -63,6 +65,11 @@ type JobServiceClient interface {
 	// GetJobVersion returns one version of a job (the latest when version is
 	// 0). Requires scope read.
 	GetJobVersion(context.Context, *connect.Request[v1.GetJobVersionRequest]) (*connect.Response[v1.GetJobVersionResponse], error)
+	// DeleteJob deletes a job: its Temporal Schedule is removed and its
+	// webhooks are revoked. Runs already started go on, and every run of the
+	// job stays readable. The name is free again: a later deploy creates a
+	// new job at version 1. Requires scope admin.
+	DeleteJob(context.Context, *connect.Request[v1.DeleteJobRequest]) (*connect.Response[v1.DeleteJobResponse], error)
 }
 
 // NewJobServiceClient constructs a client for the ajs.v1.JobService service. By default, it uses
@@ -106,6 +113,12 @@ func NewJobServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(jobServiceMethods.ByName("GetJobVersion")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteJob: connect.NewClient[v1.DeleteJobRequest, v1.DeleteJobResponse](
+			httpClient,
+			baseURL+JobServiceDeleteJobProcedure,
+			connect.WithSchema(jobServiceMethods.ByName("DeleteJob")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -116,6 +129,7 @@ type jobServiceClient struct {
 	getJob           *connect.Client[v1.GetJobRequest, v1.GetJobResponse]
 	listJobVersions  *connect.Client[v1.ListJobVersionsRequest, v1.ListJobVersionsResponse]
 	getJobVersion    *connect.Client[v1.GetJobVersionRequest, v1.GetJobVersionResponse]
+	deleteJob        *connect.Client[v1.DeleteJobRequest, v1.DeleteJobResponse]
 }
 
 // DeployJobVersion calls ajs.v1.JobService.DeployJobVersion.
@@ -143,6 +157,11 @@ func (c *jobServiceClient) GetJobVersion(ctx context.Context, req *connect.Reque
 	return c.getJobVersion.CallUnary(ctx, req)
 }
 
+// DeleteJob calls ajs.v1.JobService.DeleteJob.
+func (c *jobServiceClient) DeleteJob(ctx context.Context, req *connect.Request[v1.DeleteJobRequest]) (*connect.Response[v1.DeleteJobResponse], error) {
+	return c.deleteJob.CallUnary(ctx, req)
+}
+
 // JobServiceHandler is an implementation of the ajs.v1.JobService service.
 type JobServiceHandler interface {
 	// DeployJobVersion uploads a job spec and code reference as a new,
@@ -158,6 +177,11 @@ type JobServiceHandler interface {
 	// GetJobVersion returns one version of a job (the latest when version is
 	// 0). Requires scope read.
 	GetJobVersion(context.Context, *connect.Request[v1.GetJobVersionRequest]) (*connect.Response[v1.GetJobVersionResponse], error)
+	// DeleteJob deletes a job: its Temporal Schedule is removed and its
+	// webhooks are revoked. Runs already started go on, and every run of the
+	// job stays readable. The name is free again: a later deploy creates a
+	// new job at version 1. Requires scope admin.
+	DeleteJob(context.Context, *connect.Request[v1.DeleteJobRequest]) (*connect.Response[v1.DeleteJobResponse], error)
 }
 
 // NewJobServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -197,6 +221,12 @@ func NewJobServiceHandler(svc JobServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(jobServiceMethods.ByName("GetJobVersion")),
 		connect.WithHandlerOptions(opts...),
 	)
+	jobServiceDeleteJobHandler := connect.NewUnaryHandler(
+		JobServiceDeleteJobProcedure,
+		svc.DeleteJob,
+		connect.WithSchema(jobServiceMethods.ByName("DeleteJob")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.JobService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case JobServiceDeployJobVersionProcedure:
@@ -209,6 +239,8 @@ func NewJobServiceHandler(svc JobServiceHandler, opts ...connect.HandlerOption) 
 			jobServiceListJobVersionsHandler.ServeHTTP(w, r)
 		case JobServiceGetJobVersionProcedure:
 			jobServiceGetJobVersionHandler.ServeHTTP(w, r)
+		case JobServiceDeleteJobProcedure:
+			jobServiceDeleteJobHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -236,4 +268,8 @@ func (UnimplementedJobServiceHandler) ListJobVersions(context.Context, *connect.
 
 func (UnimplementedJobServiceHandler) GetJobVersion(context.Context, *connect.Request[v1.GetJobVersionRequest]) (*connect.Response[v1.GetJobVersionResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.JobService.GetJobVersion is not implemented"))
+}
+
+func (UnimplementedJobServiceHandler) DeleteJob(context.Context, *connect.Request[v1.DeleteJobRequest]) (*connect.Response[v1.DeleteJobResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.JobService.DeleteJob is not implemented"))
 }

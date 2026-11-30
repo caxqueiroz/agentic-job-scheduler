@@ -21,6 +21,8 @@ type Querier interface {
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
+	// Creates the live job of that name unless there is one. Deleted jobs do
+	// not count: their names are free.
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
@@ -33,7 +35,9 @@ type Querier interface {
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
+	// A live job.
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
+	// The live job of that name.
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
@@ -49,7 +53,7 @@ type Querier interface {
 	// it is how the caller's namespace is found.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
-	// another namespace is never found.
+	// another namespace, or of a deleted job, is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
@@ -86,11 +90,13 @@ type Querier interface {
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
-	// Serialises concurrent deploys of one job inside a transaction.
+	// Serialises concurrent deploys and deletes of one live job inside a
+	// transaction. A job deleted while this waited is not returned.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
 	// Held while the row is applied to Temporal: syncs of one job never overlap
 	// and writers wait, so the row cannot change while it is applied.
 	LockSchedule(ctx context.Context, arg LockScheduleParams) (JobSchedule, error)
+	MarkJobDeleted(ctx context.Context, arg MarkJobDeletedParams) (int64, error)
 	// Reconciler only: a cancel was requested for a run whose workflow start was
 	// never confirmed and is not visible in Temporal after the grace period.
 	MarkRunCancelled(ctx context.Context, arg MarkRunCancelledParams) (int64, error)

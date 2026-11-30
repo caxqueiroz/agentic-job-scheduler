@@ -168,7 +168,12 @@ ajs run digest --wait
 ```
 
 `--code-ref` names the image or package that holds the job code; the
-workers that serve the job must run that code. A worker serves one or more
+workers that serve the job must run that code.
+
+To retire a job, call `JobService.DeleteJob` (scope `admin`). It removes
+the job's Temporal Schedule and webhooks; runs already started go on and
+every run stays readable. A later deploy of the same name starts a new job
+at version 1. See [api.md](api.md#services). A worker serves one or more
 modules: `ajs worker my_jobs.digest my_jobs.research`. See
 [running-locally.md](running-locally.md) and [deploying.md](deploying.md).
 

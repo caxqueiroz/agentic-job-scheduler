@@ -92,12 +92,9 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 	)
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
-		if err := q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()}); err != nil {
-			return fmt.Errorf("ensure job: %w", err)
-		}
-		job, err = q.LockJob(ctx, db.LockJobParams{NamespaceID: p.NamespaceID, Name: m.GetJobName()})
+		job, err = lockOrCreateJob(ctx, q, p.NamespaceID, m.GetJobName())
 		if err != nil {
-			return fmt.Errorf("lock job: %w", err)
+			return err
 		}
 		v, err = q.InsertJobVersion(ctx, db.InsertJobVersionParams{
 			NamespaceID: p.NamespaceID,
@@ -150,6 +147,27 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		"namespace_id", p.NamespaceID.String(), "job", m.GetJobName(), "version", v.Version, "scheduled", hasSched,
 		"pause_schedule", m.GetPauseSchedule())
 	return connect.NewResponse(resp), nil
+}
+
+// lockOrCreateJob locks the live job named name, creating it first when
+// there is none. A delete that commits while LockJob waits for the row
+// leaves no live job to lock; the second pass sees the delete and creates a
+// new job. (A delete that has already marked the row makes EnsureJob wait
+// instead, and then create the new job at once.)
+func lockOrCreateJob(ctx context.Context, q *db.Queries, nsID uuid.UUID, name string) (db.Job, error) {
+	for range 2 {
+		if err := q.EnsureJob(ctx, db.EnsureJobParams{NamespaceID: nsID, Name: name}); err != nil {
+			return db.Job{}, fmt.Errorf("ensure job: %w", err)
+		}
+		job, err := q.LockJob(ctx, db.LockJobParams{NamespaceID: nsID, Name: name})
+		if err == nil {
+			return job, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return db.Job{}, fmt.Errorf("lock job: %w", err)
+		}
+	}
+	return db.Job{}, errors.New("lock job: the job was deleted twice during one deploy")
 }
 
 // ListJobs lists jobs by name.
@@ -288,6 +306,70 @@ func (s *JobServer) GetJobVersion(ctx context.Context, req *connect.Request[ajsv
 		return nil, s.internalError(ctx, "encode job version failed", err)
 	}
 	return connect.NewResponse(&ajsv1.GetJobVersionResponse{Version: out}), nil
+}
+
+// DeleteJob marks a job deleted, turns its schedule into a tombstone and
+// revokes its webhooks in one transaction, then applies the schedule's
+// removal to Temporal. Its versions and runs stay; runs already started go
+// on. A failed Temporal call is left to the reconciler.
+func (s *JobServer) DeleteJob(ctx context.Context, req *connect.Request[ajsv1.DeleteJobRequest]) (*connect.Response[ajsv1.DeleteJobResponse], error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := req.Msg.GetName()
+	if err := validJobName(name); err != nil {
+		return nil, err
+	}
+	var (
+		job       db.Job
+		found     bool
+		scheduled bool
+	)
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		q := db.New(tx)
+		var err error
+		job, err = q.LockJob(ctx, db.LockJobParams{NamespaceID: p.NamespaceID, Name: name})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("lock job: %w", err)
+		}
+		found = true
+		if _, err := q.MarkJobDeleted(ctx, db.MarkJobDeletedParams{NamespaceID: p.NamespaceID, ID: job.ID}); err != nil {
+			return fmt.Errorf("mark job deleted: %w", err)
+		}
+		n, err := q.TombstoneSchedule(ctx, db.TombstoneScheduleParams{NamespaceID: p.NamespaceID, JobID: job.ID})
+		if err != nil {
+			return fmt.Errorf("remove schedule: %w", err)
+		}
+		scheduled = n > 0
+		if _, err := q.RevokeJobWebhooks(ctx, db.RevokeJobWebhooksParams{NamespaceID: p.NamespaceID, JobID: job.ID}); err != nil {
+			return fmt.Errorf("revoke webhooks: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, s.internalError(ctx, "delete job failed", err)
+	}
+	if !found {
+		return nil, notFound("job")
+	}
+	// A schedule removed earlier may still be waiting for Temporal too.
+	s.syncSchedule(ctx, p.NamespaceID, job.ID)
+	resp := &ajsv1.DeleteJobResponse{}
+	row, err := s.q.GetSchedule(ctx, db.GetScheduleParams{NamespaceID: p.NamespaceID, JobID: job.ID})
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return nil, s.internalError(ctx, "get schedule failed", err)
+	default:
+		resp.ScheduleSyncPending = row.SyncedGeneration < row.Generation
+	}
+	s.logger.InfoContext(ctx, "job deleted", "namespace_id", p.NamespaceID.String(), "job", name,
+		"job_id", job.ID.String(), "schedule_removed", scheduled, "schedule_sync_pending", resp.GetScheduleSyncPending())
+	return connect.NewResponse(resp), nil
 }
 
 // schemaCache keeps compiled input schemas by spec digest. Specs are
