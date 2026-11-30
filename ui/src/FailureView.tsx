@@ -28,13 +28,15 @@ function taskLink(runId: string, rowId: string): string {
   return `/runs/${runId}/tasks/${encodeURIComponent(rowId)}`;
 }
 
+type TaskHref = (rowId: string) => string;
+
 type Waits = { approvals: readonly Approval[]; eventWaits: readonly EventWait[] };
 
 type HistoryRow = FailedTaskExplanation["history"][number];
 
 function historyColumns({ approvals, eventWaits }: Waits): DataColumn<HistoryRow>[] {
   return [
-    { id: "attempt", header: "Attempt", cell: ({ row }) => row.original.attempt },
+    { id: "attempt", header: "Attempt", cell: ({ row }) => row.original.attempt, meta: { align: "end" } },
     {
       id: "status",
       header: "Status",
@@ -47,16 +49,16 @@ function historyColumns({ approvals, eventWaits }: Waits): DataColumn<HistoryRow
   ];
 }
 
-function FailedTask({ runId, ft, approvals, eventWaits }: { runId: string; ft: FailedTaskExplanation } & Waits) {
+function FailedTask({ href, ft, approvals, eventWaits }: { href: TaskHref; ft: FailedTaskExplanation } & Waits) {
   return (
     <Box mt="4">
       <Text>
         <strong>Failed task:</strong>{" "}
-        <AppLink to={taskLink(runId, ft.taskRowId)} mono>
+        <AppLink to={href(ft.taskRowId)} mono>
           {ft.taskRowId}
         </AppLink>{" "}
         <StatusBadge status={classLabel(ft.classification)} palette="red" icon={LuTriangleAlert} /> after {ft.attempts} attempt(s) ·{" "}
-        <AppLink to={`${taskLink(runId, ft.taskRowId)}#logs`}>Logs</AppLink>
+        <AppLink to={`${href(ft.taskRowId)}#logs`}>Logs</AppLink>
       </Text>
       {ft.error && (
         <Text color="fg.error" my="2">
@@ -105,7 +107,10 @@ export function FailureView({
   approvals = [],
   eventWaits = [],
   showRetryRun = true,
-}: { runId: string; mayRetry: boolean; showRetryRun?: boolean } & Partial<Waits>) {
+  taskHref,
+}: { runId: string; mayRetry: boolean; showRetryRun?: boolean; taskHref?: TaskHref } & Partial<Waits>) {
+  // The run page gives links that keep ?pane and the other view parameters.
+  const href: TaskHref = taskHref ?? ((rowId) => taskLink(runId, rowId));
   const { runs } = useClients();
   const navigate = useNavigate();
   const res = useQuery(`explain:${runId}`, () => runs.explainFailure({ runId, includeLlmSummary: true }));
@@ -163,7 +168,7 @@ export function FailureView({
           {e.path.map((t, i) => (
             <span key={t}>
               {i > 0 && " → "}
-              <AppLink to={taskLink(runId, t)} mono>
+              <AppLink to={href(t)} mono>
                 {t}
               </AppLink>
             </span>
@@ -203,14 +208,14 @@ export function FailureView({
         </HStack>
       )}
       {retryError && <ErrorState message={retryError} />}
-      {ft && <FailedTask runId={runId} ft={ft} approvals={approvals} eventWaits={eventWaits} />}
+      {ft && <FailedTask href={href} ft={ft} approvals={approvals} eventWaits={eventWaits} />}
       {e.otherFailedTasks.length > 0 && (
         <Text mt="3">
           <strong>Other failed tasks:</strong>{" "}
           {e.otherFailedTasks.map((o, i) => (
             <span key={o.taskRowId}>
               {i > 0 && ", "}
-              <AppLink to={taskLink(runId, o.taskRowId)} mono>
+              <AppLink to={href(o.taskRowId)} mono>
                 {o.taskRowId}
               </AppLink>{" "}
               ({classLabel(o.classification)})

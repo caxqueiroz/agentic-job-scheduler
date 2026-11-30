@@ -71,7 +71,7 @@ export function RunPage() {
   usePageChrome({
     crumbs: [
       ...(run ? [{ label: "Job", value: run.jobName, to: `/jobs/${encodeURIComponent(run.jobName)}` }] : []),
-      { label: "Run", value: run ? stampOf(run.startedAt ?? run.createdAt) : id.slice(0, 8), to: base },
+      { label: "Run", value: run ? stampOf(run.startedAt ?? run.createdAt) : id.slice(0, 8), to: runHref },
       ...(taskId ? [{ label: "Task", value: taskId }] : []),
     ],
   });

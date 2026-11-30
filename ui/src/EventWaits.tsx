@@ -10,11 +10,14 @@ type Props = {
   waits: EventWait[];
   // Link each wait to its task page, with the run it belongs to.
   runId?: string;
+  // The URL of a task's page, keeping the run page's view parameters. It
+  // links the waits without a runId.
+  taskHref?: (rowId: string) => string;
 };
 
 // EventWaits lists a run's event waits. The event body is never shown here;
 // it is in the task's outputs.
-export function EventWaits({ waits, runId }: Props) {
+export function EventWaits({ waits, runId, taskHref }: Props) {
   return (
     <>
       {waits.map((w) => {
@@ -22,8 +25,8 @@ export function EventWaits({ waits, runId }: Props) {
         return (
           <Box role="group" aria-label={`Event ${w.taskId}`} key={w.taskId} _notFirst={{ mt: "3", pt: "3", borderTopWidth: "1px" }}>
             <Heading as="h3" size="sm" mb="1">
-              {runId ? (
-                <AppLink to={`/runs/${runId}/tasks/${encodeURIComponent(w.taskId)}`} mono>
+              {taskHref || runId ? (
+                <AppLink to={taskHref ? taskHref(w.taskId) : `/runs/${runId}/tasks/${encodeURIComponent(w.taskId)}`} mono>
                   {w.taskId}
                 </AppLink>
               ) : (

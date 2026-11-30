@@ -125,6 +125,16 @@ describe("task view", () => {
     expect(within(errors).getByText("quota (HTTP 429)", { selector: "pre" })).toBeInTheDocument();
   });
 
+  it("shows the request error, not \"no error\", when the explanation fails and the task has no error text", async () => {
+    // No explanation is served for this run, so ExplainFailure answers not found.
+    const b = failedRunBackend({ explanation: undefined });
+    renderApp(b, taskPath("publish"));
+    await heading(/^publish/);
+    const errors = await openTab("Error");
+    expect(await within(errors).findByText(/run not found/)).toBeInTheDocument();
+    expect(within(errors).queryByText("This task has no error.")).not.toBeInTheDocument();
+  });
+
   it("does not ask why a task failed while the run has not failed", async () => {
     const b = backend();
     renderApp(b, taskPath("fetch"));
@@ -352,13 +362,63 @@ describe("task actions", () => {
     await waitFor(() => expect(b.reject).toHaveBeenCalledWith(runID, "review", ""));
   });
 
-  it("offers Send event on a waiting event, not yet built", async () => {
+  it("rejects with a comment", async () => {
+    const b = actionBackend({ scopes: [Scope.APPROVE] });
+    renderApp(b, taskPath("review"));
+    await heading(/^review/);
+    const p = await pane();
+    await userEvent.type(within(p).getByLabelText("Comment"), "not this month");
+    await userEvent.click(within(p).getByRole("button", { name: "Reject" }));
+    await waitFor(() => expect(b.reject).toHaveBeenCalledWith(runID, "review", "not this month"));
+  });
+
+  it("offers Send event on a waiting event, with the event's name filled in", async () => {
     renderApp(actionBackend(), taskPath("close"));
     expect(await heading(/^close.*waiting for event/)).toBeInTheDocument();
     const send = within(await pane()).getByRole("button", { name: "Send event" });
-    expect(send).toBeDisabled();
-    expect(send).toHaveAttribute("title", "Coming in this PR");
+    expect(send).toBeEnabled();
     expect(within(await pane()).queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    await userEvent.click(send);
+    const dialog = await screen.findByRole("dialog", { name: "Send event – digest" });
+    expect(within(dialog).getByLabelText("Event name")).toHaveValue("month_end_close");
+  });
+
+  it("sends the event and reads the run again", async () => {
+    const b = actionBackend();
+    renderApp(b, taskPath("close"));
+    await heading(/^close/);
+    await userEvent.click(within(await pane()).getByRole("button", { name: "Send event" }));
+    const dialog = await screen.findByRole("dialog", { name: "Send event – digest" });
+    const before = b.getRun.mock.calls.length;
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send event" }));
+    await waitFor(() => expect(b.sendEvent).toHaveBeenCalledOnce());
+    expect(b.sendEvent.mock.calls[0][0]).toMatchObject({ jobName: "digest", name: "month_end_close" });
+    await waitFor(() => expect(b.getRun.mock.calls.length).toBeGreaterThan(before));
+    expect(await within(dialog).findByText("Event sent")).toBeInTheDocument();
+  });
+
+  it("offers no Retry from this task on a task that never started", async () => {
+    const b = failedRunBackend({ taskRuns: [taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5), taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 20, "boom")] });
+    renderApp(b, taskPath("publish"));
+    await heading(/^publish/);
+    expect(within(await pane()).queryByRole("button", { name: "Retry from this task" })).not.toBeInTheDocument();
+  });
+
+  it("offers Retry from this task on a failed or cancelled task, not on one that succeeded", async () => {
+    const b = failedRunBackend({
+      taskRuns: [
+        taskRun("fetch", 1, TaskRunStatus.SUCCEEDED, 0, 5),
+        taskRun("summarize", 1, TaskRunStatus.FAILED, 5, 20, "boom"),
+        taskRun("publish", 1, TaskRunStatus.CANCELLED, 20, 21),
+      ],
+    });
+    const view = renderApp(b, taskPath("publish"));
+    await heading(/^publish/);
+    expect(within(await pane()).getByRole("button", { name: "Retry from this task" })).toBeInTheDocument();
+    view.unmount();
+    renderApp(b, taskPath("fetch"));
+    await heading(/^fetch/);
+    expect(within(await pane()).queryByRole("button", { name: "Retry from this task" })).not.toBeInTheDocument();
   });
 
   it("offers no action on a task with nothing to do", async () => {
@@ -396,6 +456,8 @@ describe("task actions", () => {
     ["fetch", "Retry from this task", "Needs a token with the run scope"],
   ])("disables %s's %s for a read-only token", async (task, name, reason) => {
     const b = actionBackend({ scopes: [Scope.READ], runs: [run({ status: task === "fetch" ? RunStatus.FAILED : RunStatus.RUNNING })] });
+    // Retry shows on a task that ran and failed.
+    if (task === "fetch") b.taskRuns[0] = taskRun("fetch", 1, TaskRunStatus.FAILED, 0, 5, "boom");
     renderApp(b, taskPath(task));
     await heading(new RegExp(`^${task}`));
     const button = within(await pane()).getByRole("button", { name });
@@ -539,6 +601,15 @@ describe("task logs", () => {
     expect(full).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(full);
     expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("leaves full screen with Escape", async () => {
+    renderApp(backend({ logs: lines("summarize", 1, 0, 1) }), taskPath("summarize"));
+    await screen.findByRole("log", { name: "Task logs" });
+    await userEvent.click(screen.getByRole("button", { name: "Full screen" }));
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Full screen" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("reads every page, then follows lines added after the last page without duplicates", async () => {

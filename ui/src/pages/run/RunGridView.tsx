@@ -2,26 +2,26 @@ import { Box, Flex, Icon, Link, Table, Text } from "@chakra-ui/react";
 import { useMemo } from "react";
 import { Link as RouterLink, useParams } from "react-router";
 
-import { formatTime } from "../../format";
 import type { TaskRun } from "../../gen/ajs/v1/run_pb";
-import { layout } from "../../spec";
+import { layout, type JobGraph } from "../../spec";
 import { baseTaskId, instanceIndex, taskStatus, waitKind } from "../../status";
 import { statusStyle } from "../../theme";
 import { AppLink } from "../../ui/AppLink";
 import { StatusBadge } from "../../ui/StatusBadge";
 import { useTaskState, type RunContext } from "./runContext";
+import { stampOf } from "./stamp";
 
 // rowOrder lists the spec tasks in DAG order (by layer, then as written),
 // then tasks only seen in the run, in first-seen order.
-function rowOrder(ctx: RunContext): string[] {
+function rowOrder(graph: JobGraph | null, taskRuns: readonly TaskRun[]): string[] {
   const out: string[] = [];
-  if (ctx.graph) {
-    const pos = layout(ctx.graph);
-    const ids = ctx.graph.tasks.map((t) => t.id);
+  if (graph) {
+    const pos = layout(graph);
+    const ids = graph.tasks.map((t) => t.id);
     ids.sort((a, b) => (pos.get(a)?.x ?? 0) - (pos.get(b)?.x ?? 0) || (pos.get(a)?.y ?? 0) - (pos.get(b)?.y ?? 0));
     out.push(...ids);
   }
-  for (const tr of ctx.taskRuns) {
+  for (const tr of taskRuns) {
     const id = baseTaskId(tr.taskId);
     if (!out.includes(id)) out.push(id);
   }
@@ -37,7 +37,7 @@ function Square({ tr, ctx }: { tr: TaskRun; ctx: RunContext }) {
   const name = `${tr.taskId} attempt ${tr.attempt}: ${label}`;
   return (
     <Link asChild>
-      <RouterLink to={ctx.taskHref(tr.taskId, tr.attempt)} aria-label={name} title={`${name} · ${formatTime(tr.startedAt)}`}>
+      <RouterLink to={ctx.taskHref(tr.taskId, tr.attempt)} aria-label={name} title={`${name} · ${stampOf(tr.startedAt)}`}>
         <Box
           as="span"
           display="inline-flex"
@@ -62,7 +62,8 @@ function Square({ tr, ctx }: { tr: TaskRun; ctx: RunContext }) {
 export function RunGridView({ ctx }: { ctx: RunContext }) {
   const selected = baseTaskId(useParams().taskId ?? "");
   const stateOf = useTaskState(ctx);
-  const rows = useMemo(() => rowOrder(ctx), [ctx]);
+  const { graph, taskRuns } = ctx;
+  const rows = useMemo(() => rowOrder(graph, taskRuns), [graph, taskRuns]);
   const attemptsOf = (id: string) =>
     ctx.taskRuns
       .filter((tr) => baseTaskId(tr.taskId) === id)

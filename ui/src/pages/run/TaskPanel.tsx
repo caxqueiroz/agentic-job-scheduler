@@ -11,7 +11,8 @@ import { durationBetween, formatCost, formatDuration, formatTokens, none, sumUsa
 import { EventWaitStatus, RunStatus, RunTrigger, TaskRunStatus, type TaskRun } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
 import { redactText } from "../../redact";
-import { graphOf, kindLabel } from "../../spec";
+import { kindLabel } from "../../spec";
+import { SendEventDialog } from "../../SendEventDialog";
 import {
   baseTaskId,
   completionOf,
@@ -38,8 +39,6 @@ import { needsRun } from "./RunHeader";
 import { useRunContext, type RunContext } from "./runContext";
 
 const needsApprove = "Needs a token with the approve scope";
-// Task 8 builds the Send event dialog; until then the button says so.
-const sendEventSoon = "Coming in this PR";
 
 function ms(t: Timestamp | undefined): number | null {
   return t ? timestampMs(t) : null;
@@ -71,7 +70,7 @@ export function TaskPanel() {
   const n = Number.parseInt(search.get("attempt") ?? "", 10);
   const picked = Number.isInteger(n) && n > 0 ? n : 0;
   const task = spec?.tasks.find((t) => t.id === taskId);
-  const edges = spec ? graphOf(spec).edges : [];
+  const edges = ctx.graph?.edges ?? [];
 
   const attempts = ctx.taskRuns
     .filter((tr) => baseTaskId(tr.taskId) === taskId && (only === null || instanceIndex(tr.taskId) === only))
@@ -140,7 +139,7 @@ export function TaskPanel() {
             Instance {only} of a fan-out. <AppLink to={ctx.taskHref(taskId)}>All instances</AppLink>
           </Text>
         )}
-        <TaskActions key={param} ctx={ctx} taskId={taskId} />
+        <TaskActions key={param} ctx={ctx} taskId={taskId} attempts={attempts} />
         <FactsRow
           items={[
             ["Kind", task ? kindLabel(task.kind) : none],
@@ -233,24 +232,30 @@ export function TaskPanel() {
   );
 }
 
-// TaskActions are the task's actions: retry the run from this task once it
-// finished without succeeding, decide its approval (with a comment), send a
+// TaskActions are the task's actions: retry the run from this task once the
+// run finished without succeeding and the task ran and failed or was
+// cancelled, decide its approval (with a comment), send a
 // waited-for event. Each shows only when it applies and is disabled, with the
 // reason, without its scope. The page keys it by task row, so a comment or an
 // error never carries over to another task.
-function TaskActions({ ctx, taskId }: { ctx: RunContext; taskId: string }) {
+function TaskActions({ ctx, taskId, attempts }: { ctx: RunContext; taskId: string; attempts: readonly TaskRun[] }) {
   const { runs } = useClients();
   const { session } = useSession();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The event name the Send event dialog was opened for, or null when closed.
+  // It is kept here, not read from the wait, which ends once the event lands.
+  const [sendFor, setSendFor] = useState<string | null>(null);
   const { run } = ctx;
   const scopes = session?.scopes ?? [];
   const mayRun = hasScope(scopes, Scope.RUN);
-  const canRetry = isTerminal(run.status) && run.status !== RunStatus.SUCCEEDED;
+  // A task that never started has nothing to retry from.
+  const ran = attempts.some((a) => a.status === TaskRunStatus.FAILED || a.status === TaskRunStatus.CANCELLED);
+  const canRetry = isTerminal(run.status) && run.status !== RunStatus.SUCCEEDED && ran;
   const approvals = ctx.approvals.filter((a) => a.taskId === taskId);
   const eventWait = ctx.eventWaits.find((w) => w.taskId === taskId && w.status === EventWaitStatus.WAITING);
-  if (!canRetry && approvals.length === 0 && !eventWait) {
+  if (!canRetry && approvals.length === 0 && !eventWait && sendFor === null) {
     return null;
   }
 
@@ -284,8 +289,13 @@ function TaskActions({ ctx, taskId }: { ctx: RunContext; taskId: string }) {
             </Button>
           )}
           {eventWait && (
-            // Task 8 opens SendEventDialog here, with eventWait.name prefilled.
-            <Button size="sm" variant="outline" disabled title={mayRun ? sendEventSoon : needsRun}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setSendFor(eventWait.name)}
+              disabled={!mayRun}
+              title={mayRun ? `Send the event ${eventWait.name} that ${taskId} waits for` : needsRun}
+            >
               <LuSend aria-hidden="true" /> Send event
             </Button>
           )}
@@ -302,6 +312,13 @@ function TaskActions({ ctx, taskId }: { ctx: RunContext; taskId: string }) {
         />
       )}
       {error && <ErrorState message={error} />}
+      <SendEventDialog
+        jobName={run.jobName}
+        open={sendFor !== null}
+        onClose={() => setSendFor(null)}
+        defaultName={sendFor ?? undefined}
+        onSent={ctx.reload}
+      />
     </Box>
   );
 }
@@ -348,7 +365,7 @@ function attemptColumns(ctx: RunContext, taskId: string, fanOut: boolean, nowMs:
     },
     { id: "started", header: "Start", cell: ({ row }) => <When at={row.original.startedAt} /> },
     { id: "finished", header: "End", cell: ({ row }) => <When at={row.original.finishedAt} /> },
-    { id: "duration", header: "Duration", cell: ({ row: { original: a } }) => durationBetween(a.startedAt, a.finishedAt, nowMs) },
+    { id: "duration", header: "Duration", cell: ({ row: { original: a } }) => durationBetween(a.startedAt, a.finishedAt, nowMs), meta: { align: "end" } },
     { id: "cost", header: "Cost", cell: ({ row }) => formatCost(row.original.usage) ?? none, meta: { align: "end" } },
     { id: "error", header: "Error", cell: ({ row: { original: a } }) => (a.error ? redactText(a.error) : none) },
   ];
@@ -369,7 +386,10 @@ function TaskError({ ctx, param, taskId, latest, fanOut }: { ctx: RunContext; pa
   const ft = e?.failedTask && matches(e.failedTask.taskRowId) ? e.failedTask : e?.otherFailedTasks.find((o) => matches(o.taskRowId));
   const errors = latest.filter((a) => a.error !== "");
   if (!ft && errors.length === 0) {
-    return failed && res.loading ? <Loading /> : <EmptyState>This task has no error.</EmptyState>;
+    if (failed && res.loading) return <Loading />;
+    // The explanation could not be read: say so, not that the task has no error.
+    if (res.error) return <ErrorState message={res.error} />;
+    return <EmptyState>This task has no error.</EmptyState>;
   }
   return (
     <>

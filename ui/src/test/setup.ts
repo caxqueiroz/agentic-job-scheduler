@@ -1,6 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
+
+// findBy and waitFor wait up to 5 s (default 1 s): the first render of a page
+// loads its lazy chunk, which is slow while the whole suite runs in parallel.
+configure({ asyncUtilTimeout: 5000 });
 
 // React Flow measures its container; jsdom has no layout.
 class ResizeObserverStub {

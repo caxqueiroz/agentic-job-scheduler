@@ -63,7 +63,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 function tickLabel(atMs: number, startMs: number, total: number, step: number): string {
   if (total < elapsedBelow) {
     const off = atMs - startMs;
-    return off % second === 0 ? `${off / second}s` : `${(off / second).toFixed(1)}s`;
+    return off % second === 0 ? `${off / second}s` : `${Number((off / second).toFixed(2))}s`;
   }
   const d = new Date(atMs);
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
