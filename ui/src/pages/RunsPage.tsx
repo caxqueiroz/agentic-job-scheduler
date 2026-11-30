@@ -1,6 +1,6 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { Button, Checkbox, chakra, Field, Fieldset, HStack, Input, Wrap } from "@chakra-ui/react";
-import { useState, type FormEvent } from "react";
+import { Box, Button, Flex, Text } from "@chakra-ui/react";
+import { useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
@@ -12,13 +12,8 @@ import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
 import { RunsTable } from "./RunsTable";
-
-// Filters live in the URL: job, status and trigger (repeated), after and
-// before (local date-time strings from <input type="datetime-local">), and
-// late=1 for late runs only.
-type Filters = { job: string; statuses: RunStatus[]; triggers: RunTrigger[]; after: string; before: string; late: boolean };
-
-const noFilters: Filters = { job: "", statuses: [], triggers: [], after: "", before: "", late: false };
+import { RunsToolbar } from "./RunsToolbar";
+import { ranges, type Filters } from "./runsFilters";
 
 function readFilters(params: URLSearchParams): Filters {
   const valid = new Set<number>(filterableRunStatuses);
@@ -33,6 +28,7 @@ function readFilters(params: URLSearchParams): Filters {
       .getAll("trigger")
       .map((t) => RunTrigger[t.toUpperCase() as keyof typeof RunTrigger])
       .filter((t): t is RunTrigger => validTriggers.has(t)),
+    range: ranges.find((r) => r.key === params.get("range"))?.key ?? "",
     after: params.get("after") ?? "",
     before: params.get("before") ?? "",
     late: params.get("late") === "1",
@@ -44,6 +40,7 @@ function toParams(f: Filters): URLSearchParams {
   if (f.job) p.set("job", f.job);
   for (const s of f.statuses) p.append("status", runStatus(s)[0]);
   for (const t of f.triggers) p.append("trigger", runTrigger(t));
+  if (f.range) p.set("range", f.range);
   if (f.after) p.set("after", f.after);
   if (f.before) p.set("before", f.before);
   if (f.late) p.set("late", "1");
@@ -53,6 +50,13 @@ function toParams(f: Filters): URLSearchParams {
 function localTimestamp(v: string) {
   const ms = v ? new Date(v).getTime() : NaN;
   return Number.isNaN(ms) ? undefined : timestampFromMs(ms);
+}
+
+// createdAfter is the lower bound of the list: a preset window counts back
+// from the moment of the request, so a polled list keeps its window.
+function createdAfter(f: Filters, nowMs: number) {
+  const r = ranges.find((x) => x.key === f.range);
+  return r ? timestampFromMs(nowMs - r.ms) : localTimestamp(f.after);
 }
 
 export function RunsPage() {
@@ -68,14 +72,17 @@ export function RunsPage() {
 
 // filterKeys are the URL parameters RunsBrowser owns; it leaves the others
 // (a job page's ?version=N) as they are.
-const filterKeys = ["job", "status", "trigger", "after", "before", "late"];
+const filterKeys = ["job", "status", "trigger", "range", "after", "before", "late"];
 
-// RunsBrowser is the filter form and the paged list of runs, with its filters
-// in the URL. With fixedJob it shows that job's runs only: the Job field is
-// hidden, a job parameter in the URL is ignored, and every request sets
-// jobName.
+const pageSizes = [25, 50, 100] as const;
+
+// RunsBrowser is the filter toolbar and the paged list of runs, with its
+// filters in the URL. With fixedJob it shows that job's runs only: the job
+// search is hidden, a job parameter in the URL is ignored, and every request
+// sets jobName.
 export function RunsBrowser({ fixedJob }: { fixedJob?: string }) {
   const [params, setParams] = useSearchParams();
+  const [pageSize, setPageSize] = useState<number>(50);
   const filters = { ...readFilters(params), ...(fixedJob === undefined ? {} : { job: fixedJob }) };
   const apply = (f: Filters) => {
     const next = new URLSearchParams(params);
@@ -86,29 +93,45 @@ export function RunsBrowser({ fixedJob }: { fixedJob?: string }) {
   const key = params.toString();
   return (
     <>
-      <FilterForm key={`form:${key}`} initial={filters} onApply={apply} hideJob={fixedJob !== undefined} />
-      <RunsList key={`list:${key}`} filters={filters} showJob={fixedJob === undefined} />
+      <RunsToolbar filters={filters} hideJob={fixedJob !== undefined} onChange={apply} />
+      <RunsList
+        key={`list:${key}:${pageSize}`}
+        filters={filters}
+        showJob={fixedJob === undefined}
+        pageSize={pageSize}
+        onPageSize={setPageSize}
+      />
     </>
   );
 }
 
-function RunsList({ filters, showJob }: { filters: Filters; showJob: boolean }) {
+function RunsList({
+  filters,
+  showJob,
+  pageSize,
+  onPageSize,
+}: {
+  filters: Filters;
+  showJob: boolean;
+  pageSize: number;
+  onPageSize: (n: number) => void;
+}) {
   const { runs } = useClients();
   const [pages, setPages] = useState<string[]>([""]);
   const pageToken = pages[pages.length - 1];
   // The key holds every input of the fetcher: a new filter or page never
   // shares a cached (or in-flight) list with the old one.
   const list = useQuery(
-    `runs:${toParams(filters).toString()}:${pageToken}`,
+    `runs:${toParams(filters).toString()}:${pageSize}:${pageToken}`,
     () =>
       runs.listRuns({
         jobName: filters.job,
         statuses: filters.statuses,
         triggers: filters.triggers,
-        createdAfter: localTimestamp(filters.after),
+        createdAfter: createdAfter(filters, Date.now()),
         createdBefore: localTimestamp(filters.before),
         late: filters.late,
-        pageSize: 50,
+        pageSize,
         pageToken,
       }),
     // Only the newest page is refreshed live: every 5 s while a shown run is
@@ -120,94 +143,68 @@ function RunsList({ filters, showJob }: { filters: Filters; showJob: boolean }) 
       },
     },
   );
+  const next = list.data?.nextPageToken ?? "";
+  const count = list.data?.runs.length ?? 0;
   return (
     <>
       {list.error && <ErrorState message={list.error} onRetry={list.reload} />}
       {list.loading && !list.data && <Loading />}
-      {list.data && <RunsTable runs={list.data.runs} nowMs={Date.now()} showJob={showJob} />}
-      <HStack mt="3" gap="2">
-        {pages.length > 1 && (
-          <Button variant="outline" onClick={() => setPages([""])}>
-            Newest
-          </Button>
-        )}
-        {list.data?.nextPageToken && (
-          <Button variant="outline" onClick={() => setPages([...pages, list.data?.nextPageToken ?? ""])}>
-            Older
-          </Button>
-        )}
-      </HStack>
-    </>
-  );
-}
-
-function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <Checkbox.Root checked={checked} onCheckedChange={(e) => onChange(e.checked === true)}>
-      <Checkbox.HiddenInput />
-      <Checkbox.Control />
-      <Checkbox.Label>{label}</Checkbox.Label>
-    </Checkbox.Root>
-  );
-}
-
-function FilterForm({ initial, onApply, hideJob }: { initial: Filters; onApply: (f: Filters) => void; hideJob: boolean }) {
-  const [f, setF] = useState(initial);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    onApply(f);
-  };
-  const toggle = (s: RunStatus) =>
-    setF((cur) => ({
-      ...cur,
-      statuses: cur.statuses.includes(s) ? cur.statuses.filter((x) => x !== s) : [...cur.statuses, s],
-    }));
-  const toggleTrigger = (t: RunTrigger) =>
-    setF((cur) => ({
-      ...cur,
-      triggers: cur.triggers.includes(t) ? cur.triggers.filter((x) => x !== t) : [...cur.triggers, t],
-    }));
-  return (
-    <chakra.form onSubmit={submit} aria-label="Filter runs" mb="4">
-      <Wrap gap="4" align="flex-start">
-        {!hideJob && (
-          <Field.Root w="44">
-            <Field.Label>Job</Field.Label>
-            <Input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
-          </Field.Root>
-        )}
-        <Fieldset.Root w="auto">
-          <Fieldset.Legend>Status</Fieldset.Legend>
-          <Wrap gap="3">
-            {filterableRunStatuses.map((s) => (
-              <Check key={s} label={runStatus(s)[0]} checked={f.statuses.includes(s)} onChange={() => toggle(s)} />
-            ))}
-          </Wrap>
-        </Fieldset.Root>
-        <Fieldset.Root w="auto">
-          <Fieldset.Legend>Trigger</Fieldset.Legend>
-          <Wrap gap="3">
-            {filterableRunTriggers.map((t) => (
-              <Check key={t} label={runTrigger(t)} checked={f.triggers.includes(t)} onChange={() => toggleTrigger(t)} />
-            ))}
-          </Wrap>
-        </Fieldset.Root>
-        <Field.Root w="56">
-          <Field.Label>Created after</Field.Label>
-          <Input type="datetime-local" value={f.after} onChange={(e) => setF({ ...f, after: e.target.value })} />
-        </Field.Root>
-        <Field.Root w="56">
-          <Field.Label>Created before</Field.Label>
-          <Input type="datetime-local" value={f.before} onChange={(e) => setF({ ...f, before: e.target.value })} />
-        </Field.Root>
-        <Check label="Late only" checked={f.late} onChange={(late) => setF({ ...f, late })} />
-      </Wrap>
-      <HStack mt="3" gap="2">
-        <Button type="submit">Apply</Button>
-        <Button type="button" variant="outline" onClick={() => onApply(noFilters)}>
-          Clear
+      {list.data && (
+        <>
+          <Flex align="center" gap="3" mb="2" fontSize="13px" color="fg.muted">
+            <Text as="span">
+              {count}
+              {next ? "+" : ""} runs
+            </Text>
+            {pages.length === 1 && (
+              <Flex as="span" align="center" gap="1.5" title="Refreshing automatically">
+                <Box
+                  aria-hidden
+                  boxSize="2"
+                  rounded="full"
+                  bg="state.succeeded.solid"
+                  animation="pulse 2s ease-in-out infinite"
+                />
+                Live
+              </Flex>
+            )}
+          </Flex>
+          <RunsTable runs={list.data.runs} nowMs={Date.now()} showJob={showJob} />
+        </>
+      )}
+      <Flex mt="3" gap="2" align="center" wrap="wrap" fontSize="13px">
+        <Button size="xs" variant="outline" disabled={pages.length === 1} onClick={() => setPages(pages.slice(0, -1))}>
+          ‹ Newer
         </Button>
-      </HStack>
-    </chakra.form>
+        <Button size="xs" variant="outline" disabled={!next} onClick={() => setPages([...pages, next])}>
+          Older ›
+        </Button>
+        <Text as="span" color="fg.muted">
+          Page {pages.length}
+        </Text>
+        <Box ms="auto" as="label" display="flex" alignItems="center" gap="2" color="fg.muted">
+          Rows per page
+          <select
+            aria-label="Rows per page"
+            value={pageSize}
+            onChange={(e) => onPageSize(Number(e.target.value))}
+            style={{
+              height: "28px",
+              padding: "0 6px",
+              borderRadius: "6px",
+              border: "1px solid var(--chakra-colors-card-border)",
+              background: "var(--chakra-colors-card-bg)",
+              color: "inherit",
+            }}
+          >
+            {pageSizes.map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </Box>
+      </Flex>
+    </>
   );
 }

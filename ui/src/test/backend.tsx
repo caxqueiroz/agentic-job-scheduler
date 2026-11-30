@@ -739,7 +739,8 @@ export function transportFor(b: Backend) {
                 (req.triggers.length === 0 || req.triggers.includes(r.trigger)),
             );
             await b.holdListRuns?.(req);
-            return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
+            const pg = page(runs, req.pageSize, req.pageToken);
+            return { runs: pg.items, nextPageToken: pg.next };
           },
           async listJobEvents(req, ctx) {
             authed(ctx.requestHeader);

@@ -124,8 +124,8 @@ describe("runs page", () => {
     expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
     expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ jobName: "digest", statuses: [] }));
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "State" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /failed/ }));
     await waitFor(() =>
       expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ jobName: "digest", statuses: [RunStatus.FAILED] })),
     );
@@ -144,14 +144,14 @@ describe("runs page", () => {
     const unfiltered = new Promise<void>((r) => (release = r));
     const b = backend({ runs: twoRuns(), holdListRuns: (req) => (req.statuses.length === 0 ? unfiltered : undefined) });
     renderApp(b, "/runs");
-    await screen.findByRole("button", { name: "Apply" });
+    await screen.findByRole("button", { name: "State" });
     await waitFor(() => expect(b.listRuns).toHaveBeenCalledTimes(1));
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "State" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /failed/ }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] })));
     act(() => release());
     expect(await screen.findByRole("link", { name: "aaaaaaaa" })).toBeInTheDocument();
-    expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] }));
     expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
   });
 
@@ -162,8 +162,8 @@ describe("runs page", () => {
     renderApp(b, "/runs");
     expect(await screen.findByRole("link", { name: "bbbbbbbb" })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "failed" }));
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "State" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /failed/ }));
     await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ statuses: [RunStatus.FAILED] })));
     expect(screen.getByRole("status")).toHaveTextContent("Loading…");
     expect(screen.queryByRole("link", { name: "bbbbbbbb" })).not.toBeInTheDocument();
@@ -185,12 +185,12 @@ describe("runs page", () => {
     expect(within(scheduled).getByText("schedule")).toBeInTheDocument();
     expect(within(screen.getByRole("link", { name: "bbbbbbbb" }).closest("tr")!).getByText("agent")).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("checkbox", { name: "agent" }));
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "Trigger" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /agent/ }));
     await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ triggers: [RunTrigger.AGENT] })));
     await waitFor(() => expect(screen.queryByRole("link", { name: "aaaaaaaa" })).not.toBeInTheDocument());
     expect(screen.getByRole("link", { name: "bbbbbbbb" })).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "agent" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Trigger · 1" })).toBeInTheDocument();
   });
 
   it("reads the trigger filter from the URL", async () => {
@@ -198,7 +198,7 @@ describe("runs page", () => {
     renderApp(b, "/runs?trigger=webhook&trigger=bogus");
     await screen.findByText("No runs.");
     expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ triggers: [RunTrigger.WEBHOOK] }));
-    expect(screen.getByRole("checkbox", { name: "webhook" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Trigger · 1" })).toBeInTheDocument();
   });
 
   it("shows late by on a late run and nothing on an on-time run", async () => {
@@ -211,8 +211,8 @@ describe("runs page", () => {
     });
     renderApp(b, "/runs");
     const late = (await screen.findByRole("link", { name: "aaaaaaaa" })).closest("tr")!;
-    expect(within(late).getByText("late by 40 min")).toBeInTheDocument();
-    expect(screen.getAllByText(/late by/)).toHaveLength(1);
+    expect(within(late).getByText("late 40m")).toBeInTheDocument();
+    expect(screen.getAllByText(/^late \d/)).toHaveLength(1);
   });
 
   it("filters on late runs, keeping late=1 in the URL", async () => {
@@ -220,10 +220,9 @@ describe("runs page", () => {
     renderApp(b, "/runs");
     await screen.findByRole("link", { name: "11111111" });
     expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: false }));
-    await userEvent.click(screen.getByRole("checkbox", { name: "Late only" }));
-    await userEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await userEvent.click(screen.getByRole("button", { name: "Late" }));
     await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: true })));
-    expect(screen.getByRole("checkbox", { name: "Late only" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Late" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("reads late=1 from the URL", async () => {
@@ -231,7 +230,7 @@ describe("runs page", () => {
     renderApp(b, "/runs?late=1");
     await screen.findByRole("link", { name: "11111111" });
     expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ late: true }));
-    expect(screen.getByRole("checkbox", { name: "Late only" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Late" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("sends the time filters as timestamps", async () => {
