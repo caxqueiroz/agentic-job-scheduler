@@ -13,23 +13,20 @@ type Props = {
   late?: string | null;
 } & (Override | { palette?: undefined; icon?: undefined });
 
-// One is a single badge: the style of status, or of over, with the text of
-// text (the status itself by default).
+// One is a single solid pill: the state colour of status (or the palette
+// of over) with white text and icon, and the text of text (the status by
+// default). An unknown status is an outline pill.
 function One({ status, text, over }: { status: string; text?: string; over?: Override }) {
   const style = statusStyle(status);
-  const palette = over ? over.palette : style.palette;
   const icon = over ? over.icon : style.icon;
+  const outline = !over && style.state === "unknown";
+  const fill = over
+    ? { colorPalette: over.palette, bg: "colorPalette.solid", color: "colorPalette.contrast" }
+    : outline
+      ? { bg: "transparent", color: "fg", borderWidth: "1px", borderColor: `state.${style.state}.solid` }
+      : { bg: `state.${style.state}.solid`, color: "white" };
   return (
-    <Badge
-      className="badge"
-      variant="outline"
-      size="md"
-      gap="1"
-      color={`status.${palette}.fg`}
-      bg={`status.${palette}.bg`}
-      borderColor={`status.${palette}.border`}
-      borderWidth="1px"
-    >
+    <Badge className="badge" variant="solid" size="md" gap="1" rounded="full" px="2" py="0.5" fontSize="12px" {...fill}>
       {icon && <Icon as={icon} aria-hidden="true" boxSize="3.5" />}
       {text ?? style.label}
     </Badge>
