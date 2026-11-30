@@ -4,7 +4,6 @@ import { LuTriangleAlert } from "react-icons/lu";
 import { useNavigate } from "react-router";
 
 import { errorMessage } from "./api";
-import { formatTime } from "./format";
 import {
   LlmSummaryStatus,
   RunTrigger,
@@ -12,6 +11,7 @@ import {
   type EventWait,
   type FailedTaskExplanation,
 } from "./gen/ajs/v1/run_pb";
+import { When } from "./pages/run/facts";
 import { redactText } from "./redact";
 import { baseTaskId, taskStatus, waitKind } from "./status";
 import { AppLink } from "./ui/AppLink";
@@ -44,7 +44,7 @@ function historyColumns({ approvals, eventWaits }: Waits): DataColumn<HistoryRow
         <StatusBadge status={waitKind(taskStatus(a.status), baseTaskId(a.taskId), approvals, eventWaits)[0]} />
       ),
     },
-    { id: "finished", header: "Finished", cell: ({ row }) => formatTime(row.original.finishedAt) },
+    { id: "finished", header: "Finished", cell: ({ row }) => <When at={row.original.finishedAt} /> },
     { id: "error", header: "Error", cell: ({ row }) => redactText(row.original.error) },
   ];
 }
