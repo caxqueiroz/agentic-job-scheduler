@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { RunStatus, RunTrigger } from "../../gen/ajs/v1/run_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
-import { approval, backend, failedRunBackend, renderApp, run, t0 } from "../../test/backend";
+import { approval, backend, eventWait, failedRunBackend, renderApp, run, t0 } from "../../test/backend";
 import { pollRun, runRefreshMs } from "./useRun";
 
 afterEach(() => {
@@ -108,6 +108,56 @@ describe("run page layout", () => {
     renderApp(backend({ runs: [run({ status: RunStatus.SUCCEEDED, finishedAt: timestampFromMs(t0 + 30_000) })] }), `${base}?pane=gantt`);
     const gantt = await screen.findByRole("table", { name: "Timeline of attempts" });
     expect(within(gantt).queryByLabelText("Now")).not.toBeInTheDocument();
+  });
+
+  it("marks the open task's row in the grid as selected", async () => {
+    renderApp(backend(), `${base}/tasks/summarize?pane=grid`);
+    const grid = await screen.findByRole("table", { name: "Task grid" });
+    const rows = await waitFor(() => {
+      const r = within(grid).getAllByRole("row").slice(1);
+      expect(r).toHaveLength(3);
+      return r;
+    });
+    expect(rows.map((r) => [within(r).getAllByRole("link")[0].textContent, r.getAttribute("aria-selected")])).toEqual([
+      ["fetch", "false"],
+      ["summarize", "true"],
+      ["publish", "false"],
+    ]);
+  });
+
+  it("titles a grid square with the app's date and time stamp", async () => {
+    renderApp(backend(), `${base}?pane=grid`);
+    const grid = await screen.findByRole("table", { name: "Task grid" });
+    const square = await within(grid).findByRole("link", { name: "fetch attempt 1: failed" });
+    expect(square).toHaveAttribute("title", "fetch attempt 1: failed · 2026-01-02 06:00:00");
+  });
+
+  it("keeps ?pane on the Run crumb of a task page", async () => {
+    renderApp(backend(), `${base}/tasks/fetch?pane=grid`);
+    const crumbs = await screen.findByRole("navigation", { name: "breadcrumb" });
+    expect(await within(crumbs).findByRole("link", { name: startText })).toHaveAttribute("href", `${base}?pane=grid`);
+  });
+
+  it("keeps ?pane on the task links of approvals and event waits", async () => {
+    const b = backend({ approvals: [approval("summarize")], eventWaits: [eventWait("publish")], scopes: [Scope.APPROVE] });
+    renderApp(b, `${base}?pane=grid&tab=events`);
+    const pane = await runPane();
+    const approvals = await within(pane).findByRole("group", { name: "Approval summarize" });
+    expect(within(approvals).getByRole("link", { name: "summarize" })).toHaveAttribute("href", `${base}/tasks/summarize?pane=grid`);
+    const waits = within(pane).getByRole("group", { name: "Event publish" });
+    expect(within(waits).getByRole("link", { name: "publish" })).toHaveAttribute("href", `${base}/tasks/publish?pane=grid`);
+  });
+
+  it("keeps ?pane on the task links of the failure card", async () => {
+    renderApp(failedRunBackend(), `${base}?pane=grid`);
+    const card = await screen.findByRole("heading", { name: /Why it failed/ });
+    const pane = await runPane();
+    expect(card).toBeInTheDocument();
+    const failed = within(pane).getByText("Failed task:").parentElement!;
+    expect(within(failed).getByRole("link", { name: "summarize" })).toHaveAttribute("href", `${base}/tasks/summarize?pane=grid`);
+    expect(within(failed).getByRole("link", { name: "Logs" })).toHaveAttribute("href", `${base}/tasks/summarize?pane=grid#logs`);
+    const path = within(pane).getByText("Path:").parentElement!;
+    expect(within(path).getByRole("link", { name: "fetch" })).toHaveAttribute("href", `${base}/tasks/fetch?pane=grid`);
   });
 
   it("shows the crumbs: the job, then the run's local start time", async () => {

@@ -53,6 +53,7 @@ export function RunOverview() {
           runId={run.id}
           mayRetry={hasScope(session?.scopes ?? [], Scope.RUN)}
           showRetryRun={false}
+          taskHref={ctx.taskHref}
           approvals={approvals}
           eventWaits={eventWaits}
         />
@@ -162,6 +163,7 @@ function EventsTab({ ctx }: { ctx: RunContext }) {
             approvals={approvals}
             canDecide={hasScope(session?.scopes ?? [], Scope.APPROVE)}
             onDecided={reload}
+            taskHref={ctx.taskHref}
           />
         </Box>
       )}
@@ -170,7 +172,7 @@ function EventsTab({ ctx }: { ctx: RunContext }) {
           <Text fontSize="12px" fontWeight="semibold" color="fg.muted" mb="2">
             Event waits
           </Text>
-          <EventWaits waits={eventWaits} runId={run.id} />
+          <EventWaits waits={eventWaits} taskHref={ctx.taskHref} />
         </Box>
       )}
     </>

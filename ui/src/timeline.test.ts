@@ -1,3 +1,4 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { describe, expect, it } from "vitest";
 
 import { TaskRunStatus } from "./gen/ajs/v1/run_pb";
@@ -44,6 +45,12 @@ describe("timeline gaps, ticks and now", () => {
   it("labels ticks with elapsed time for a run under two minutes", () => {
     const tl = timeline([taskRun("a", 1, TaskRunStatus.SUCCEEDED, 0, 100)], t0)!;
     expect(tl.ticks.map((t) => t.label)).toEqual(["0s", "20s", "40s", "60s", "80s", "100s"]);
+  });
+
+  it("labels 250 ms steps as 0.25 s, not 0.3 s", () => {
+    const run = { ...taskRun("a", 1, TaskRunStatus.SUCCEEDED, 0, 1), finishedAt: timestampFromMs(t0 + 1300) };
+    const tl = timeline([run], t0)!;
+    expect(tl.ticks.map((t) => t.label)).toEqual(["0s", "0.25s", "0.5s", "0.75s", "1s", "1.25s"]);
   });
 
   it("labels ticks with the local time of day for a longer run", () => {

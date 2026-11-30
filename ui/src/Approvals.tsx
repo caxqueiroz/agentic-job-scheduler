@@ -20,6 +20,9 @@ type Props = {
   onDecided: () => void;
   // Link each approval to its task page.
   linkTasks?: boolean;
+  // The URL of a task's page; the run page gives one that keeps ?pane and
+  // the other view parameters. Without it the plain task URL is used.
+  taskHref?: (rowId: string) => string;
   // When set, a token that may not decide sees Approve and Reject disabled
   // with this reason as their title, instead of a note.
   disabledReason?: string;
@@ -27,7 +30,7 @@ type Props = {
 
 // Approvals lists a run's approval steps. A waiting step gets Approve and
 // Reject when the token may decide.
-export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true, disabledReason }: Props) {
+export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true, taskHref, disabledReason }: Props) {
   if (approvals.length === 0) {
     return <Text color="fg.muted">This run has no approval steps.</Text>;
   }
@@ -41,6 +44,7 @@ export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = 
           canDecide={canDecide}
           onDecided={onDecided}
           linkTask={linkTasks}
+          taskHref={taskHref}
           disabledReason={disabledReason}
         />
       ))}
@@ -54,6 +58,7 @@ function ApprovalItem({
   canDecide,
   onDecided,
   linkTask,
+  taskHref,
   disabledReason,
 }: {
   runId: string;
@@ -61,6 +66,7 @@ function ApprovalItem({
   canDecide: boolean;
   onDecided: () => void;
   linkTask: boolean;
+  taskHref?: (rowId: string) => string;
   disabledReason?: string;
 }) {
   const { runs } = useClients();
@@ -90,7 +96,7 @@ function ApprovalItem({
     <Box role="group" aria-label={`Approval ${a.taskId}`} _notFirst={{ mt: "4", pt: "4", borderTopWidth: "1px" }}>
       <Heading as="h3" size="sm" mb="1">
         {linkTask ? (
-          <AppLink to={`/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} mono>
+          <AppLink to={taskHref ? taskHref(a.taskId) : `/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} mono>
             {a.taskId}
           </AppLink>
         ) : (
