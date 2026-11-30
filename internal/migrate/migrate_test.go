@@ -39,8 +39,8 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if v < 80 || v > 89 {
-		t.Fatalf("schema version = %d, want within the 00080-00089 range (the highest ticket's)", v)
+	if v < 90 || v > 99 {
+		t.Fatalf("schema version = %d, want within the 00090-00099 range (the highest ticket's)", v)
 	}
 
 	conn, err := pgx.Connect(ctx, u)

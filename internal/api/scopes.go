@@ -25,6 +25,11 @@ var Scopes = map[string]auth.Scope{
 	ajsv1connect.JobServiceListJobVersionsProcedure:  auth.ScopeRead,
 	ajsv1connect.JobServiceGetJobVersionProcedure:    auth.ScopeRead,
 
+	ajsv1connect.NotificationServiceSetSlackWebhookProcedure:         auth.ScopeAdmin,
+	ajsv1connect.NotificationServiceGetNotificationSettingsProcedure: auth.ScopeAdmin,
+	ajsv1connect.NotificationServiceDeleteSlackWebhookProcedure:      auth.ScopeAdmin,
+	ajsv1connect.NotificationServiceSendTestNotificationProcedure:    auth.ScopeAdmin,
+
 	ajsv1connect.RunServiceStartRunProcedure:       auth.ScopeRun,
 	ajsv1connect.RunServiceListRunsProcedure:       auth.ScopeRead,
 	ajsv1connect.RunServiceGetRunProcedure:         auth.ScopeRead,

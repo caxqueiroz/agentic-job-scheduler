@@ -20,6 +20,7 @@ import (
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
@@ -181,6 +182,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
 	if err := Register(mux, Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
+		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: notify.Slack{Override: cfg.SlackURLOverride},
 		Summaries: SummaryConfig{
 			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,
 			Summarizer: launcher,

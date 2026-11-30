@@ -18,6 +18,7 @@ var files = []protoreflect.FileDescriptor{
 	ajsv1.File_ajs_v1_calendar_proto,
 	ajsv1.File_ajs_v1_health_proto,
 	ajsv1.File_ajs_v1_job_proto,
+	ajsv1.File_ajs_v1_notification_proto,
 	ajsv1.File_ajs_v1_run_proto,
 	ajsv1.File_ajs_v1_token_proto,
 	ajsv1.File_ajs_v1_schedule_proto,
@@ -82,6 +83,22 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.CalendarService/DeleteCalendar": func(ctx context.Context, c clients) error {
 		_, err := c.calendars.DeleteCalendar(ctx, connect.NewRequest(&ajsv1.DeleteCalendarRequest{Name: "none"}))
+		return err
+	},
+	"/ajs.v1.NotificationService/SetSlackWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.notifications.SetSlackWebhook(ctx, connect.NewRequest(&ajsv1.SetSlackWebhookRequest{}))
+		return err
+	},
+	"/ajs.v1.NotificationService/GetNotificationSettings": func(ctx context.Context, c clients) error {
+		_, err := c.notifications.GetNotificationSettings(ctx, connect.NewRequest(&ajsv1.GetNotificationSettingsRequest{}))
+		return err
+	},
+	"/ajs.v1.NotificationService/DeleteSlackWebhook": func(ctx context.Context, c clients) error {
+		_, err := c.notifications.DeleteSlackWebhook(ctx, connect.NewRequest(&ajsv1.DeleteSlackWebhookRequest{}))
+		return err
+	},
+	"/ajs.v1.NotificationService/SendTestNotification": func(ctx context.Context, c clients) error {
+		_, err := c.notifications.SendTestNotification(ctx, connect.NewRequest(&ajsv1.SendTestNotificationRequest{}))
 		return err
 	},
 	"/ajs.v1.HealthService/Check": func(ctx context.Context, c clients) error {

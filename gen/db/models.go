@@ -142,6 +142,30 @@ type Namespace struct {
 	CreatedAt time.Time
 }
 
+type Notification struct {
+	ID             uuid.UUID
+	NamespaceID    uuid.UUID
+	Event          string
+	DedupeKey      string
+	RunID          *uuid.UUID
+	CalendarID     *uuid.UUID
+	Status         string
+	Attempts       int32
+	NextAttemptAt  time.Time
+	CreatedAt      time.Time
+	FinishedAt     pgtype.Timestamptz
+	LastStatusCode pgtype.Int4
+}
+
+type NotificationSetting struct {
+	NamespaceID    uuid.UUID
+	SlackUrlSealed []byte
+	SlackHost      string
+	Events         []string
+	Jobs           []string
+	UpdatedAt      time.Time
+}
+
 type Run struct {
 	ID                 uuid.UUID
 	NamespaceID        uuid.UUID

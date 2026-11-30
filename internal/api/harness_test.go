@@ -225,30 +225,32 @@ func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.
 }
 
 type clients struct {
-	auth      ajsv1connect.AuthServiceClient
-	calendars ajsv1connect.CalendarServiceClient
-	health    ajsv1connect.HealthServiceClient
-	jobs      ajsv1connect.JobServiceClient
-	runs      ajsv1connect.RunServiceClient
-	tokens    ajsv1connect.TokenServiceClient
-	schedules ajsv1connect.ScheduleServiceClient
-	webhooks  ajsv1connect.WebhookServiceClient
-	worker    ajsv1connect.WorkerServiceClient
+	auth          ajsv1connect.AuthServiceClient
+	calendars     ajsv1connect.CalendarServiceClient
+	health        ajsv1connect.HealthServiceClient
+	jobs          ajsv1connect.JobServiceClient
+	notifications ajsv1connect.NotificationServiceClient
+	runs          ajsv1connect.RunServiceClient
+	tokens        ajsv1connect.TokenServiceClient
+	schedules     ajsv1connect.ScheduleServiceClient
+	webhooks      ajsv1connect.WebhookServiceClient
+	worker        ajsv1connect.WorkerServiceClient
 }
 
 func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 	opts = append(opts, connect.WithInterceptors(bearer(token)))
 	c, u := h.srv.Client(), h.srv.URL
 	return clients{
-		auth:      ajsv1connect.NewAuthServiceClient(c, u, opts...),
-		calendars: ajsv1connect.NewCalendarServiceClient(c, u, opts...),
-		health:    ajsv1connect.NewHealthServiceClient(c, u, opts...),
-		jobs:      ajsv1connect.NewJobServiceClient(c, u, opts...),
-		runs:      ajsv1connect.NewRunServiceClient(c, u, opts...),
-		tokens:    ajsv1connect.NewTokenServiceClient(c, u, opts...),
-		schedules: ajsv1connect.NewScheduleServiceClient(c, u, opts...),
-		webhooks:  ajsv1connect.NewWebhookServiceClient(c, u, opts...),
-		worker:    ajsv1connect.NewWorkerServiceClient(c, u, opts...),
+		auth:          ajsv1connect.NewAuthServiceClient(c, u, opts...),
+		calendars:     ajsv1connect.NewCalendarServiceClient(c, u, opts...),
+		health:        ajsv1connect.NewHealthServiceClient(c, u, opts...),
+		jobs:          ajsv1connect.NewJobServiceClient(c, u, opts...),
+		notifications: ajsv1connect.NewNotificationServiceClient(c, u, opts...),
+		runs:          ajsv1connect.NewRunServiceClient(c, u, opts...),
+		tokens:        ajsv1connect.NewTokenServiceClient(c, u, opts...),
+		schedules:     ajsv1connect.NewScheduleServiceClient(c, u, opts...),
+		webhooks:      ajsv1connect.NewWebhookServiceClient(c, u, opts...),
+		worker:        ajsv1connect.NewWorkerServiceClient(c, u, opts...),
 	}
 }
 

@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// NotificationService manages the caller's namespace's Slack alerts: run
+// late, run failed and calendar coverage ending, posted to a Slack incoming
+// webhook. The webhook URL is stored encrypted and is never returned. Every
+// method requires scope admin.
+service NotificationService {
+  // SetSlackWebhook sets the webhook and the alerts to send, replacing any
+  // earlier settings. The API must have AJS_SECRET_KEY.
+  rpc SetSlackWebhook(SetSlackWebhookRequest) returns (SetSlackWebhookResponse) {}
+  // GetNotificationSettings returns the settings, without the webhook URL.
+  rpc GetNotificationSettings(GetNotificationSettingsRequest) returns (GetNotificationSettingsResponse) {}
+  // DeleteSlackWebhook removes the settings. Alerts not yet sent are
+  // dropped.
+  rpc DeleteSlackWebhook(DeleteSlackWebhookRequest) returns (DeleteSlackWebhookResponse) {}
+  // SendTestNotification posts a test alert to the webhook now.
+  rpc SendTestNotification(SendTestNotificationRequest) returns (SendTestNotificationResponse) {}
+}
+
+// NotificationSettings are a namespace's alert settings.
+message NotificationSettings {
+  // Whether a Slack webhook is set. The other fields are empty when not.
+  bool slack_set = 1;
+  // The webhook URL's host (hooks.slack.com). The URL itself is never
+  // returned.
+  string slack_host = 2;
+  // run_late, run_failed, calendar_coverage_ending.
+  repeated string events = 3;
+  // Job names run alerts are limited to. Empty means every job.
+  repeated string jobs = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+message SetSlackWebhookRequest {
+  // https://hooks.slack.com/services/...
+  string url = 1;
+  // Alerts to send. Empty means all of them.
+  repeated string events = 2;
+  // Limit run alerts to these jobs of the namespace. Empty means every job.
+  repeated string jobs = 3;
+}
+
+message SetSlackWebhookResponse {
+  NotificationSettings settings = 1;
+}
+
+message GetNotificationSettingsRequest {}
+
+message GetNotificationSettingsResponse {
+  NotificationSettings settings = 1;
+}
+
+message DeleteSlackWebhookRequest {}
+
+message DeleteSlackWebhookResponse {}
+
+message SendTestNotificationRequest {}
+
+message SendTestNotificationResponse {
+  // The HTTP status Slack answered (2xx).
+  int32 slack_status = 1;
+}

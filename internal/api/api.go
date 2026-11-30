@@ -12,12 +12,15 @@ import (
 	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
@@ -40,6 +43,17 @@ type Deps struct {
 	Summaries SummaryConfig
 	// Now is the clock for late_by on runs still going. Nil means time.Now.
 	Now func() time.Time
+	// SecretKey seals Slack webhook URLs (AJS_SECRET_KEY). Nil turns Slack
+	// alerts off: setting a webhook is failed_precondition.
+	SecretKey *secretbox.Box
+	// UIURL is the UI's base URL for links in alerts (AJS_UI_URL); empty
+	// leaves links out.
+	UIURL string
+	// Slack posts alerts. Tests set Override to a local server.
+	Slack notify.Slack
+	// NotifyMetrics counts alerts. Nil means instruments on the global
+	// meter provider.
+	NotifyMetrics *notify.Metrics
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -65,15 +79,25 @@ func Register(mux *http.ServeMux, d Deps) error {
 	if now == nil {
 		now = time.Now
 	}
+	notifyMetrics := d.NotifyMetrics
+	if notifyMetrics == nil {
+		if notifyMetrics, err = notify.NewMetrics(otel.Meter(notify.MeterName)); err != nil {
+			return err
+		}
+	}
 	h := &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
 		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
+		secretKey: d.SecretKey, slack: d.Slack, notifyMetrics: notifyMetrics,
 	}
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewCalendarServiceHandler(&CalendarServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
+		func() (string, http.Handler) {
+			return ajsv1connect.NewNotificationServiceHandler(&NotificationServer{h}, opts)
+		},
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewScheduleServiceHandler(&ScheduleServer{h}, opts) },
@@ -115,6 +139,10 @@ type handlers struct {
 	summaries         SummaryConfig
 	// now is the clock for late_by.
 	now func() time.Time
+	// secretKey may be nil (Slack alerts off).
+	secretKey     *secretbox.Box
+	slack         notify.Slack
+	notifyMetrics *notify.Metrics
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

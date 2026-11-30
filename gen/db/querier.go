@@ -32,6 +32,9 @@ type Querier interface {
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
 	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
 	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
+	DeleteNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (int64, error)
+	// Alerts still waiting to be sent are never sent once the settings are gone.
+	DropPendingNotifications(ctx context.Context, namespaceID uuid.UUID) (int64, error)
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
@@ -54,6 +57,7 @@ type Querier interface {
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
+	GetNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (NotificationSetting, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
 	// Token and cost totals of a run over every attempt, failed ones included.
 	// cost_complete is false when any attempt had a call without a price;
@@ -183,6 +187,7 @@ type Querier interface {
 	// Records an event wait step. Only a waiting row changes, so the first
 	// outcome the workflow recorded is kept and repeated writes are harmless.
 	UpsertEventWait(ctx context.Context, arg UpsertEventWaitParams) error
+	UpsertNotificationSettings(ctx context.Context, arg UpsertNotificationSettingsParams) (NotificationSetting, error)
 	// Records one task attempt. Repeating a write is harmless, and a terminal
 	// attempt status is never replaced. Usage is set, never added to, so a
 	// repeated write cannot count tokens or cost twice.
