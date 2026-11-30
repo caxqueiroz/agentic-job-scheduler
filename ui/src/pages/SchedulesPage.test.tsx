@@ -31,7 +31,7 @@ function open(b: Backend, path = "/schedules?date=2026-12-15") {
   );
 }
 
-type Over = { zone?: string; paused?: boolean; pauseNote?: string; calendar?: string; warning?: string; times?: Date[]; holidays?: [string, string][]; description?: string };
+type Over = { zone?: string; paused?: boolean; pauseNote?: string; calendar?: string; warning?: string; times?: Date[]; next?: Date; holidays?: [string, string][]; description?: string };
 
 function sj(job: string, o: Over = {}): ScheduledJob {
   return create(ScheduledJobSchema, {
@@ -43,6 +43,7 @@ function sj(job: string, o: Over = {}): ScheduledJob {
       calendar: o.calendar ?? "",
       coverageWarning: o.warning ?? "",
       description: o.description ?? `Rule of ${job}`,
+      nextRunTimes: o.next ? [timestampFromMs(o.next.getTime())] : [],
     }),
     runTimes: (o.times ?? []).map((t) => timestampFromMs(t.getTime())),
     holidays: (o.holidays ?? []).map(([date, name]) => create(HolidaySchema, { date, name })),
@@ -52,6 +53,20 @@ function sj(job: string, o: Over = {}): ScheduledJob {
 const day = (label: string) => screen.findByRole("group", { name: label });
 
 describe("SchedulesPage", () => {
+  it("Next run is the schedule's next run, not the first time of the viewed month", async () => {
+    const next = new Date(Date.now() + 3 * 86_400_000 + 3_600_000);
+    // Viewing a month far from now: the window holds a time, the next run is another.
+    open(backend({ scheduledJobs: [sj("nightly", { times: [local(2027, 2, 10, 10)], next })] }), "/schedules?date=2027-02-15");
+    const row = (await screen.findByRole("link", { name: "nightly" })).closest("tr") as HTMLElement;
+    expect(within(row).getByText(/^in 3d/)).toBeInTheDocument();
+  });
+
+  it("Next run is empty without a next run", async () => {
+    open(backend({ scheduledJobs: [sj("nightly", { times: [local(2027, 2, 10, 10)] })] }), "/schedules?date=2027-02-15");
+    const row = (await screen.findByRole("link", { name: "nightly" })).closest("tr") as HTMLElement;
+    expect(within(row).queryByText(/^in /)).not.toBeInTheDocument();
+  });
+
   it("month view shows runs on their days and shades holidays", async () => {
     const b = backend({
       scheduledJobs: [
@@ -115,7 +130,7 @@ describe("SchedulesPage", () => {
     open(
       backend({
         scheduledJobs: [
-          sj("nightly", { calendar: "br", times: [local(2026, 12, 20, 10)], warning: "calendar br runs out" }),
+          sj("nightly", { calendar: "br", times: [local(2026, 12, 20, 10)], next: new Date(Date.now() + 86_400_000), warning: "calendar br runs out" }),
           sj("weekly", { paused: true, pauseNote: "holiday freeze" }),
         ],
       }),

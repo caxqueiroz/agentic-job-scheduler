@@ -507,7 +507,8 @@ export const GetRunStatsResponseSchema: GenMessage<GetRunStatsResponse> = /*@__P
  */
 export type ScheduledJob = Message<"ajs.v1.ScheduledJob"> & {
   /**
-   * next_run_times is left empty.
+   * next_run_times holds at most one time, the next run from now whatever the
+   * window is. It is empty when paused.
    *
    * @generated from field: ajs.v1.JobSchedule schedule = 1;
    */

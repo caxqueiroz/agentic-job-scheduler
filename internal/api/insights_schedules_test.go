@@ -75,14 +75,14 @@ func TestListSchedulesWindow(t *testing.T) {
 	if len(d.GetRunTimes()) != 7 || len(d.GetRunDates()) != 7 || d.GetTruncated() {
 		t.Errorf("daily: %d times, %d dates, truncated %v; want 7, 7, false", len(d.GetRunTimes()), len(d.GetRunDates()), d.GetTruncated())
 	}
-	if len(d.GetSchedule().GetNextRunTimes()) != 0 {
-		t.Errorf("next_run_times = %v, want empty", d.GetSchedule().GetNextRunTimes())
+	if len(d.GetSchedule().GetNextRunTimes()) != 1 || d.GetSchedule().GetNextRunTimes()[0].AsTime() != d.GetRunTimes()[0].AsTime() {
+		t.Errorf("next_run_times = %v, want the first run time %v", d.GetSchedule().GetNextRunTimes(), d.GetRunTimes()[0].AsTime())
 	}
 	if d.GetSchedule().GetJobVersion() != 1 || d.GetSchedule().GetCron() != "0 9 * * *" {
 		t.Errorf("schedule view not filled: %v", d.GetSchedule())
 	}
 	p := scheduledByJob(t, resp, "paused")
-	if !p.GetSchedule().GetPaused() || len(p.GetRunTimes()) != 0 || len(p.GetRunDates()) != 0 {
+	if !p.GetSchedule().GetPaused() || len(p.GetRunTimes()) != 0 || len(p.GetRunDates()) != 0 || len(p.GetSchedule().GetNextRunTimes()) != 0 {
 		t.Errorf("paused: %v", p)
 	}
 }
@@ -207,6 +207,43 @@ func TestListSchedulesPastFromClamped(t *testing.T) {
 	for _, rt := range s.GetRunTimes() {
 		if rt.AsTime().Before(now.Add(-time.Second)) {
 			t.Errorf("run time %v is in the past", rt.AsTime())
+		}
+	}
+}
+
+// next_run_times is the next run from now, whatever window is viewed.
+func TestListSchedulesNextRunOutsideWindow(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	job, v := h.seedJobRow("team-a", "daily")
+	h.seedSchedule("team-a", job, v, "0 9 * * *")
+	paused, pv := h.seedJobRow("team-a", "paused")
+	h.seedSchedule("team-a", paused, pv, "0 9 * * *")
+	if _, err := h.pool.Exec(ctx, "UPDATE job_schedules SET paused = true WHERE job_id = $1", paused); err != nil {
+		t.Fatal(err)
+	}
+
+	next := time.Date(now.Year(), now.Month(), now.Day(), 9, 0, 0, 0, time.UTC)
+	if !next.After(now) {
+		next = next.AddDate(0, 0, 1)
+	}
+	c := h.clients(h.token("team-a", auth.ScopeRead))
+	for name, win := range map[string][2]time.Time{
+		"next month": {now.AddDate(0, 0, 40), now.AddDate(0, 0, 70)},
+		"past month": {now.AddDate(0, 0, -40), now.AddDate(0, 0, -10)},
+	} {
+		resp, err := listSchedules(c, win[0], win[1])
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		d := scheduledByJob(t, resp, "daily")
+		got := d.GetSchedule().GetNextRunTimes()
+		if len(got) != 1 || !got[0].AsTime().Equal(next) {
+			t.Errorf("%s: next_run_times = %v, want [%v]", name, got, next)
+		}
+		if p := scheduledByJob(t, resp, "paused"); len(p.GetSchedule().GetNextRunTimes()) != 0 {
+			t.Errorf("%s: paused next_run_times = %v, want empty", name, p.GetSchedule().GetNextRunTimes())
 		}
 	}
 }

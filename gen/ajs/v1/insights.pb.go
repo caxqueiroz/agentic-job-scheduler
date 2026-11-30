@@ -1029,7 +1029,8 @@ func (x *GetRunStatsResponse) GetTotal() *RunStats {
 
 type ScheduledJob struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// next_run_times is left empty.
+	// next_run_times holds at most one time, the next run from now whatever the
+	// window is. It is empty when paused.
 	Schedule *JobSchedule `protobuf:"bytes,1,opt,name=schedule,proto3" json:"schedule,omitempty"`
 	// Run start times in the window, ascending, at most 200. Empty when paused.
 	RunTimes []*timestamppb.Timestamp `protobuf:"bytes,2,rep,name=run_times,json=runTimes,proto3" json:"run_times,omitempty"`

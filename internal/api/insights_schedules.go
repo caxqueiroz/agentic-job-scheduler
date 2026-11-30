@@ -22,7 +22,7 @@ const (
 )
 
 // ListSchedules returns every schedule of the namespace, by job name, with
-// its run times in the window.
+// its run times in the window and its next run from now.
 func (s *InsightsServer) ListSchedules(ctx context.Context, req *connect.Request[ajsv1.ListSchedulesRequest]) (*connect.Response[ajsv1.ListSchedulesResponse], error) {
 	p, err := principal(ctx)
 	if err != nil {
@@ -71,7 +71,20 @@ func (s *InsightsServer) ListSchedules(ctx context.Context, req *connect.Request
 		out := &ajsv1.ScheduledJob{Schedule: view, RunTimes: []*timestamppb.Timestamp{}, RunDates: []string{}, Holidays: []*ajsv1.Holiday{}}
 		resp.Schedules = append(resp.Schedules, out)
 		out.Holidays = holidaysInWindow(data, row.Timezone, start, to, out.Holidays)
-		if row.Paused || view.NextRunTimesUnavailable || !start.Before(to) {
+		if row.Paused || view.NextRunTimesUnavailable {
+			continue
+		}
+		// The next run from now, wherever the window is.
+		next, err := s.upcomingRuns(w, 1)
+		if err != nil {
+			s.logger.WarnContext(ctx, "next run unavailable", "schedule_id", row.TemporalScheduleID, "error", err)
+			view.NextRunTimesUnavailable = true
+			continue
+		}
+		for _, t := range next {
+			view.NextRunTimes = append(view.NextRunTimes, timestamppb.New(t))
+		}
+		if !start.Before(to) {
 			continue
 		}
 		if err := fillRunTimes(out, w, start, to); err != nil {

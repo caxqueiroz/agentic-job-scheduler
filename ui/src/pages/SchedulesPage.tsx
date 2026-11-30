@@ -114,7 +114,7 @@ const columns: DataColumn<ScheduledJob>[] = [
     id: "next",
     header: "Next run",
     cell: ({ row }) => {
-      const first = row.original.runTimes[0];
+      const first = row.original.schedule?.nextRunTimes[0];
       if (!first || row.original.schedule?.paused) {
         return none;
       }
