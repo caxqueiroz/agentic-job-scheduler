@@ -483,6 +483,10 @@ def tool_task(
         raise SpecError(
             ["assertion needs tls: its sub claim is the client certificate's SPIFFE ID"]
         )
+    reserved = sorted({"tls", "assertion"} & set(config or {}))
+    if reserved:
+        # Only the typed settings are checked when the job is defined.
+        raise SpecError([f"set {k} with tool_task({k}=...), not in config" for k in reserved])
     merged: dict[str, object] = dict(config or {})
     if tool is not None:
         merged["tool"] = tool

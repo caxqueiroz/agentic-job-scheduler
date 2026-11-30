@@ -229,6 +229,11 @@ def call(
                 tool.name,
                 "a tool that sets Authorization from the environment cannot send an assertion",
             )
+        if tool.kind == "http" and tool.idempotency_header.lower() == "authorization":
+            raise AgentConfigError(
+                tool.name,
+                "a tool whose idempotency header is Authorization cannot send an assertion",
+            )
     if tls is not None:
         if not tool.url.startswith("https://"):
             raise AgentConfigError(tool.name, "a tool task with tls needs an https tool url")

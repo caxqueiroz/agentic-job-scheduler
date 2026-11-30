@@ -175,6 +175,14 @@ def test_an_assertion_needs_tls() -> None:
         ajs.tool_task(tool="ranker.rank", idempotency="idempotent", assertion=assertion())
 
 
+@pytest.mark.parametrize("key", ["tls", "assertion"])
+def test_tls_and_assertion_cannot_bypass_their_checks_through_config(key: str) -> None:
+    # Raw config would skip the definition-time checks (names, the extra).
+    raw = {key: {"anything": "goes"}}
+    with pytest.raises(ajs.SpecError, match=rf"tool_task\({key}=\.\.\.\)"):
+        ajs.tool_task(tool="ranker.rank", idempotency="idempotent", config=raw)
+
+
 def test_without_the_extra_a_definition_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(serviceauth, "crypto_available", lambda: False)
     with pytest.raises(ajs.SpecError, match=r"ajs\[serviceauth\]"):
@@ -318,6 +326,14 @@ def test_authorization_from_the_environment_and_an_assertion_conflict(
             http_tool(srv.url, headers_from_env={"authorization": "AJS_TEST_SYNTH_AUTH"})
         )
         with pytest.raises(AgentConfigError, match="Authorization"):
+            call(signed_task())
+    assert srv.seen == []
+
+
+def test_an_idempotency_header_named_authorization_conflicts(env: Env) -> None:
+    with env.server() as srv:
+        tools.configure(http_tool(srv.url, idempotency_header="Authorization"))
+        with pytest.raises(AgentConfigError, match="idempotency header"):
             call(signed_task())
     assert srv.seen == []
 
