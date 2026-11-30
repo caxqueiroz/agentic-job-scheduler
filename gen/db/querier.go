@@ -46,6 +46,8 @@ type Querier interface {
 	// still running). Inserts the run already terminal, or ends the row it finds.
 	// A later InsertScheduledRun then hits the row and changes nothing. Returns
 	// the row only when this write ended the run, so it is counted once.
+	// A failed run also queues its run_failed alert, in the same statement, when
+	// the namespace's notification settings select it.
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
@@ -138,6 +140,8 @@ type Querier interface {
 	// never confirmed and is not visible in Temporal after the grace period.
 	MarkRunCancelled(ctx context.Context, arg MarkRunCancelledParams) (int64, error)
 	// Only for a start that Temporal definitively rejected.
+	// Also queues the run_failed alert when the namespace's notification
+	// settings select it.
 	MarkRunStartFailed(ctx context.Context, arg MarkRunStartFailedParams) (int64, error)
 	// Records the Temporal run ID and moves pending to running. Any other
 	// status (cancelling or terminal) is left as it is.
@@ -147,9 +151,13 @@ type Querier interface {
 	// Writes the run's terminal status. A run that is already terminal keeps
 	// its status, so a repeated write never changes the outcome. Returns the
 	// row only for the write that ended the run, so it is counted once.
+	// A failed run also queues its run_failed alert, in the same statement, when
+	// the namespace's notification settings select it.
 	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error)
 	// Flags a run that went past its late_after. late_at is the due time. No row
 	// means the run was already late or already over, so it is not counted.
+	// The run_late alert is queued in the same statement, when the namespace's
+	// notification settings select it.
 	OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error)
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.

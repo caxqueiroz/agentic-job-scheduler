@@ -190,3 +190,36 @@ func TestFinishScheduledRun(t *testing.T) {
 		t.Fatalf("other namespace: %v, want no row", err)
 	}
 }
+
+func TestFinishScheduledRunFailedQueuesAlert(t *testing.T) {
+	ctx := context.Background()
+	p := newPG(t, spec("nightly", []*ajsv1.TaskSpec{pyTask("a")}))
+	p.alertSettings(t, p.ns, []string{"run_failed"}, nil)
+	finish := func(wf, status string) uuid.UUID {
+		t.Helper()
+		id := ScheduledRunID(p.ns, wf)
+		if _, err := p.q.FinishScheduledRun(ctx, db.FinishScheduledRunParams{
+			ID: id, NamespaceID: p.ns, JobVersionID: p.version, WorkflowID: wf, TemporalRunID: "t",
+			Status: status, Error: text("boom"), FinishedAt: time.Now(),
+		}); err != nil && !errors.Is(err, pgx.ErrNoRows) { // no row: the run was already over
+			t.Fatalf("finish: %v", err)
+		}
+		return id
+	}
+
+	failed := finish("ajs-alert-1", runs.StatusFailed)
+	finish("ajs-alert-2", runs.StatusCancelled)
+	wantAlerts(t, p.alertRows(t, p.ns), "run_failed:"+failed.String()+"/pending")
+
+	// Ending a run that was already inserted queues the alert too, once.
+	wf := "ajs-alert-3"
+	id := ScheduledRunID(p.ns, wf)
+	if _, err := p.q.InsertScheduledRun(ctx, db.InsertScheduledRunParams{
+		ID: id, NamespaceID: p.ns, JobVersionID: p.version, WorkflowID: wf, TemporalRunID: "t", StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	finish(wf, runs.StatusFailed)
+	finish(wf, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns), "run_failed:"+failed.String()+"/pending", "run_failed:"+id.String()+"/pending")
+}

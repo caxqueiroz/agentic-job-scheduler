@@ -517,3 +517,61 @@ func TestReconcileLease(t *testing.T) {
 		t.Fatalf("leased run: checked %d (err %v), want 0", n, err)
 	}
 }
+
+// TestStartFailedQueuesAlert covers MarkRunStartFailed, which the launch and
+// the reconciler use for a start Temporal rejected.
+func TestStartFailedQueuesAlert(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if _, err := e.q.UpsertNotificationSettings(ctx, db.UpsertNotificationSettingsParams{
+		NamespaceID: e.ns, SlackUrlSealed: []byte("sealed"), SlackHost: "hooks.slack.com",
+		Events: []string{"run_failed"}, Jobs: []string{},
+	}); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	alerts := func(id uuid.UUID) int {
+		t.Helper()
+		var n int
+		if err := e.pool.QueryRow(ctx,
+			"SELECT count(*) FROM notifications WHERE namespace_id = $1 AND dedupe_key = $2 AND status = 'pending'",
+			e.ns, "run_failed:"+id.String()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	f := newFake()
+	f.startErr = runs.ErrRejected
+	s := newService(e, f, time.Now)
+	id := e.newRun(t)
+	_ = s.Launch(ctx, e.ns, id, e.version)
+	if got := e.status(t, id).Status; got != runs.StatusFailed {
+		t.Fatalf("status = %s, want failed", got)
+	}
+	if n := alerts(id); n != 1 {
+		t.Fatalf("alerts = %d, want 1", n)
+	}
+
+	// The query on its own: the first call ends the run and returns 1 row,
+	// a repeat changes nothing and queues nothing more.
+	again := e.newRun(t)
+	for i, want := range []int64{1, 0} {
+		n, err := e.q.MarkRunStartFailed(ctx, db.MarkRunStartFailedParams{NamespaceID: e.ns, ID: again, Error: "rejected"})
+		if err != nil || n != want {
+			t.Fatalf("call %d: %d rows, %v; want %d", i, n, err, want)
+		}
+	}
+	if n := alerts(again); n != 1 {
+		t.Fatalf("alerts = %d, want 1", n)
+	}
+
+	// A run that is no longer pending is not touched.
+	done := e.newRun(t)
+	e.setStatus(t, done, runs.StatusSucceeded)
+	if n, err := e.q.MarkRunStartFailed(ctx, db.MarkRunStartFailedParams{NamespaceID: e.ns, ID: done, Error: "x"}); err != nil || n != 0 {
+		t.Fatalf("terminal run: %d, %v", n, err)
+	}
+	if n := alerts(done); n != 0 {
+		t.Fatalf("alerts = %d, want 0", n)
+	}
+}

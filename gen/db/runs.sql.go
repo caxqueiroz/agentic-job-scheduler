@@ -79,22 +79,35 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 }
 
 const finishScheduledRun = `-- name: FinishScheduledRun :one
-INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
-                  status, start_attempts, started_at, finished_at, error, triggered_by)
-SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
-       $4::text, 1, $5::timestamptz, $5::timestamptz, $6::text, 'schedule'
-FROM job_versions v
-WHERE v.namespace_id = $7 AND v.id = $8
-  AND $4::text IN ('failed', 'cancelled')
-ON CONFLICT (id) DO UPDATE SET
-    status = EXCLUDED.status,
-    error = EXCLUDED.error,
-    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
-    finished_at = EXCLUDED.finished_at
-WHERE runs.namespace_id = EXCLUDED.namespace_id
-  AND runs.workflow_id = EXCLUDED.workflow_id
-  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by
+WITH upd AS (
+    INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                      status, start_attempts, started_at, finished_at, error, triggered_by)
+    SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
+           $4::text, 1, $5::timestamptz, $5::timestamptz, $6::text, 'schedule'
+    FROM job_versions v
+    WHERE v.namespace_id = $7 AND v.id = $8
+      AND $4::text IN ('failed', 'cancelled')
+    ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        error = EXCLUDED.error,
+        started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+        finished_at = EXCLUDED.finished_at
+    WHERE runs.namespace_id = EXCLUDED.namespace_id
+      AND runs.workflow_id = EXCLUDED.workflow_id
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING namespace_id, id, job_id, status, started_at, finished_at, triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd
 `
 
 type FinishScheduledRunParams struct {
@@ -119,6 +132,8 @@ type FinishScheduledRunRow struct {
 // still running). Inserts the run already terminal, or ends the row it finds.
 // A later InsertScheduledRun then hits the row and changes nothing. Returns
 // the row only when this write ended the run, so it is counted once.
+// A failed run also queues its run_failed alert, in the same statement, when
+// the namespace's notification settings select it.
 func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error) {
 	row := q.db.QueryRow(ctx, finishScheduledRun,
 		arg.ID,
@@ -711,8 +726,21 @@ func (q *Queries) MarkRunCancelled(ctx context.Context, arg MarkRunCancelledPara
 }
 
 const markRunStartFailed = `-- name: MarkRunStartFailed :execrows
-UPDATE runs SET status = 'failed', error = $1::text, finished_at = now()
-WHERE namespace_id = $2 AND id = $3 AND status = 'pending'
+WITH upd AS (
+    UPDATE runs SET status = 'failed', error = $1::text, finished_at = now()
+    WHERE runs.namespace_id = $2 AND runs.id = $3 AND runs.status = 'pending'
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT id FROM upd
 `
 
 type MarkRunStartFailedParams struct {
@@ -722,6 +750,8 @@ type MarkRunStartFailedParams struct {
 }
 
 // Only for a start that Temporal definitively rejected.
+// Also queues the run_failed alert when the namespace's notification
+// settings select it.
 func (q *Queries) MarkRunStartFailed(ctx context.Context, arg MarkRunStartFailedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markRunStartFailed, arg.Error, arg.NamespaceID, arg.ID)
 	if err != nil {
@@ -755,15 +785,28 @@ func (q *Queries) MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) 
 }
 
 const orchestratorFinishRun = `-- name: OrchestratorFinishRun :one
-UPDATE runs SET
-    status = $1::text,
-    error = $2::text,
-    started_at = COALESCE(started_at, $3::timestamptz),
-    finished_at = $3::timestamptz
-WHERE namespace_id = $4 AND id = $5
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
-  AND $1::text IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by
+WITH upd AS (
+    UPDATE runs SET
+        status = $1::text,
+        error = $2::text,
+        started_at = COALESCE(runs.started_at, $3::timestamptz),
+        finished_at = $3::timestamptz
+    WHERE runs.namespace_id = $4 AND runs.id = $5
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+      AND $1::text IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.started_at, runs.finished_at, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd
 `
 
 type OrchestratorFinishRunParams struct {
@@ -783,6 +826,8 @@ type OrchestratorFinishRunRow struct {
 // Writes the run's terminal status. A run that is already terminal keeps
 // its status, so a repeated write never changes the outcome. Returns the
 // row only for the write that ended the run, so it is counted once.
+// A failed run also queues its run_failed alert, in the same statement, when
+// the namespace's notification settings select it.
 func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error) {
 	row := q.db.QueryRow(ctx, orchestratorFinishRun,
 		arg.Status,
@@ -797,11 +842,23 @@ func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFin
 }
 
 const orchestratorMarkRunLate = `-- name: OrchestratorMarkRunLate :one
-UPDATE runs SET late_at = $1::timestamptz
-WHERE namespace_id = $2 AND id = $3
-  AND late_at IS NULL
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
-RETURNING triggered_by
+WITH upd AS (
+    UPDATE runs SET late_at = $1::timestamptz
+    WHERE runs.namespace_id = $2 AND runs.id = $3
+      AND runs.late_at IS NULL
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_late', 'run_late:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_late' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT triggered_by FROM upd
 `
 
 type OrchestratorMarkRunLateParams struct {
@@ -812,6 +869,8 @@ type OrchestratorMarkRunLateParams struct {
 
 // Flags a run that went past its late_after. late_at is the due time. No row
 // means the run was already late or already over, so it is not counted.
+// The run_late alert is queued in the same statement, when the namespace's
+// notification settings select it.
 func (q *Queries) OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error) {
 	row := q.db.QueryRow(ctx, orchestratorMarkRunLate, arg.LateAt, arg.NamespaceID, arg.ID)
 	var triggered_by string

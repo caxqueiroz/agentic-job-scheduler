@@ -67,22 +67,37 @@ LIMIT @row_limit;
 -- still running). Inserts the run already terminal, or ends the row it finds.
 -- A later InsertScheduledRun then hits the row and changes nothing. Returns
 -- the row only when this write ended the run, so it is counted once.
-INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
-                  status, start_attempts, started_at, finished_at, error, triggered_by)
-SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
-       @status::text, 1, @finished_at::timestamptz, @finished_at::timestamptz, sqlc.narg(error)::text, 'schedule'
-FROM job_versions v
-WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
-  AND @status::text IN ('failed', 'cancelled')
-ON CONFLICT (id) DO UPDATE SET
-    status = EXCLUDED.status,
-    error = EXCLUDED.error,
-    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
-    finished_at = EXCLUDED.finished_at
-WHERE runs.namespace_id = EXCLUDED.namespace_id
-  AND runs.workflow_id = EXCLUDED.workflow_id
-  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by;
+-- A failed run also queues its run_failed alert, in the same statement, when
+-- the namespace's notification settings select it.
+WITH upd AS (
+    INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                      status, start_attempts, started_at, finished_at, error, triggered_by)
+    SELECT @id, v.namespace_id, v.job_id, v.id, '{}'::jsonb, @workflow_id, @temporal_run_id::text,
+           @status::text, 1, @finished_at::timestamptz, @finished_at::timestamptz, sqlc.narg(error)::text, 'schedule'
+    FROM job_versions v
+    WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
+      AND @status::text IN ('failed', 'cancelled')
+    ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        error = EXCLUDED.error,
+        started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+        finished_at = EXCLUDED.finished_at
+    WHERE runs.namespace_id = EXCLUDED.namespace_id
+      AND runs.workflow_id = EXCLUDED.workflow_id
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING namespace_id, id, job_id, status, started_at, finished_at, triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd;
 
 -- name: RecordStartAttempt :one
 -- Scheduled runs are started by Temporal, never by the API.
@@ -102,8 +117,23 @@ RETURNING status;
 
 -- name: MarkRunStartFailed :execrows
 -- Only for a start that Temporal definitively rejected.
-UPDATE runs SET status = 'failed', error = @error::text, finished_at = now()
-WHERE namespace_id = @namespace_id AND id = @id AND status = 'pending';
+-- Also queues the run_failed alert when the namespace's notification
+-- settings select it.
+WITH upd AS (
+    UPDATE runs SET status = 'failed', error = @error::text, finished_at = now()
+    WHERE runs.namespace_id = @namespace_id AND runs.id = @id AND runs.status = 'pending'
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT id FROM upd;
 
 -- name: RequestRunCancel :one
 UPDATE runs SET status = 'cancelling', cancel_requested_at = COALESCE(cancel_requested_at, now())
@@ -152,24 +182,53 @@ WHERE namespace_id = @namespace_id AND id = @id
 -- Writes the run's terminal status. A run that is already terminal keeps
 -- its status, so a repeated write never changes the outcome. Returns the
 -- row only for the write that ended the run, so it is counted once.
-UPDATE runs SET
-    status = @status::text,
-    error = sqlc.narg(error)::text,
-    started_at = COALESCE(started_at, @finished_at::timestamptz),
-    finished_at = @finished_at::timestamptz
-WHERE namespace_id = @namespace_id AND id = @id
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
-  AND @status::text IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by;
+-- A failed run also queues its run_failed alert, in the same statement, when
+-- the namespace's notification settings select it.
+WITH upd AS (
+    UPDATE runs SET
+        status = @status::text,
+        error = sqlc.narg(error)::text,
+        started_at = COALESCE(runs.started_at, @finished_at::timestamptz),
+        finished_at = @finished_at::timestamptz
+    WHERE runs.namespace_id = @namespace_id AND runs.id = @id
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+      AND @status::text IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.started_at, runs.finished_at, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd;
 
 -- name: OrchestratorMarkRunLate :one
 -- Flags a run that went past its late_after. late_at is the due time. No row
 -- means the run was already late or already over, so it is not counted.
-UPDATE runs SET late_at = @late_at::timestamptz
-WHERE namespace_id = @namespace_id AND id = @id
-  AND late_at IS NULL
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
-RETURNING triggered_by;
+-- The run_late alert is queued in the same statement, when the namespace's
+-- notification settings select it.
+WITH upd AS (
+    UPDATE runs SET late_at = @late_at::timestamptz
+    WHERE runs.namespace_id = @namespace_id AND runs.id = @id
+      AND runs.late_at IS NULL
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_late', 'run_late:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_late' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT triggered_by FROM upd;
 
 -- name: UpsertTaskRun :execrows
 -- Records one task attempt. Repeating a write is harmless, and a terminal

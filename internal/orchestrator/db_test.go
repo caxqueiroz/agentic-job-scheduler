@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -455,4 +456,215 @@ func TestIndexRunLate(t *testing.T) {
 		t.Fatalf("run flagged from another namespace at %v", r.LateAt.Time)
 	}
 	counted(t, 1)
+}
+
+// alertRows returns the dedupe keys of the namespace's queued alerts, with
+// their status, as "<dedupe_key>/<status>".
+func (p *pg) alertRows(t *testing.T, ns uuid.UUID) []string {
+	t.Helper()
+	rows, err := p.pool.Query(context.Background(),
+		"SELECT dedupe_key || '/' || status FROM notifications WHERE namespace_id = $1 ORDER BY dedupe_key", ns)
+	if err != nil {
+		t.Fatalf("list notifications: %v", err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatalf("collect notifications: %v", err)
+	}
+	return got
+}
+
+// alertSettings stores notification settings for the namespace. The sealed
+// URL is synthetic bytes: nothing here sends an alert.
+func (p *pg) alertSettings(t *testing.T, ns uuid.UUID, events, jobs []string) {
+	t.Helper()
+	if jobs == nil {
+		jobs = []string{}
+	}
+	if _, err := p.q.UpsertNotificationSettings(context.Background(), db.UpsertNotificationSettingsParams{
+		NamespaceID: ns, SlackUrlSealed: []byte("sealed"), SlackHost: "hooks.slack.com", Events: events, Jobs: jobs,
+	}); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+}
+
+func (p *pg) runningRun(t *testing.T) uuid.UUID {
+	t.Helper()
+	id := p.newRun(t, map[string]any{})
+	if _, err := p.q.OrchestratorMarkRunRunning(context.Background(), db.OrchestratorMarkRunRunningParams{
+		NamespaceID: p.ns, ID: id, StartedAt: time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (p *pg) indexLate(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	a := &Activities{Index: p.q}
+	if err := a.IndexRunLate(context.Background(), RunLate{
+		NamespaceID: p.ns.String(), RunID: id.String(), LateAt: time.Date(2026, 12, 2, 9, 1, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (p *pg) indexFinished(t *testing.T, id uuid.UUID, status string) {
+	t.Helper()
+	a := &Activities{Index: p.q}
+	if err := a.IndexRunFinished(context.Background(), RunUpdate{
+		NamespaceID: p.ns.String(), RunID: id.String(), Status: status, At: time.Date(2026, 12, 2, 9, 2, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func wantAlerts(t *testing.T, got []string, want ...string) {
+	t.Helper()
+	got, want = slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))
+	if !slices.Equal(got, want) {
+		t.Fatalf("alerts = %v, want %v", got, want)
+	}
+}
+
+func TestMarkRunLateQueuesAlert(t *testing.T) {
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	p.alertSettings(t, p.ns, []string{"run_late"}, nil)
+	id := p.runningRun(t)
+	p.indexLate(t, id)
+	wantAlerts(t, p.alertRows(t, p.ns), "run_late:"+id.String()+"/pending")
+}
+
+func TestFinishRunFailedQueuesAlert(t *testing.T) {
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	p.alertSettings(t, p.ns, []string{"run_failed"}, nil)
+	id := p.runningRun(t)
+	p.indexFinished(t, id, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns), "run_failed:"+id.String()+"/pending")
+}
+
+func TestFinishRunSucceededOrCancelledQueuesNothing(t *testing.T) {
+	for _, status := range []string{runs.StatusSucceeded, runs.StatusCancelled} {
+		t.Run(status, func(t *testing.T) {
+			p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+			p.alertSettings(t, p.ns, []string{"run_late", "run_failed", "calendar_coverage_ending"}, nil)
+			p.indexFinished(t, p.runningRun(t), status)
+			wantAlerts(t, p.alertRows(t, p.ns))
+		})
+	}
+}
+
+func TestNoSettingsQueuesNothing(t *testing.T) {
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	late, failed := p.runningRun(t), p.runningRun(t)
+	p.indexLate(t, late)
+	p.indexFinished(t, failed, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns))
+	if r := p.run(t, late); !r.LateAt.Valid {
+		t.Fatal("the late flag must be written without settings")
+	}
+	if r := p.run(t, failed); r.Status != runs.StatusFailed {
+		t.Fatalf("status %s, want failed", r.Status)
+	}
+}
+
+func TestEventNotSelectedQueuesNothing(t *testing.T) {
+	tests := []struct {
+		name   string
+		events []string
+		late   bool
+	}{
+		{"late with only failed selected", []string{"run_failed"}, true},
+		{"failed with only late selected", []string{"run_late"}, false},
+		{"failed with only coverage selected", []string{"calendar_coverage_ending"}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+			p.alertSettings(t, p.ns, tc.events, nil)
+			id := p.runningRun(t)
+			if tc.late {
+				p.indexLate(t, id)
+			} else {
+				p.indexFinished(t, id, runs.StatusFailed)
+			}
+			wantAlerts(t, p.alertRows(t, p.ns))
+		})
+	}
+}
+
+func TestJobFilterSkipsOtherJobs(t *testing.T) {
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	events := []string{"run_late", "run_failed"}
+
+	p.alertSettings(t, p.ns, events, []string{"another-job"})
+	id := p.runningRun(t)
+	p.indexLate(t, id)
+	p.indexFinished(t, id, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns))
+
+	// The run's own job in the filter queues the alerts.
+	p.alertSettings(t, p.ns, events, []string{"another-job", "idx"})
+	id = p.runningRun(t)
+	p.indexLate(t, id)
+	p.indexFinished(t, id, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns), "run_failed:"+id.String()+"/pending", "run_late:"+id.String()+"/pending")
+}
+
+func TestRepeatedWriteQueuesOnce(t *testing.T) {
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	p.alertSettings(t, p.ns, []string{"run_late", "run_failed"}, nil)
+	id := p.runningRun(t)
+	for range 2 {
+		p.indexLate(t, id)
+	}
+	for range 2 {
+		p.indexFinished(t, id, runs.StatusFailed)
+	}
+	wantAlerts(t, p.alertRows(t, p.ns), "run_failed:"+id.String()+"/pending", "run_late:"+id.String()+"/pending")
+}
+
+func TestLateFlagAndAlertCommitTogether(t *testing.T) {
+	// late_at is set exactly when the alert row exists, read in one snapshot.
+	tests := []struct {
+		name     string
+		settings bool
+		want     bool
+	}{{"selected", true, true}, {"not selected", false, false}}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+			if tc.settings {
+				p.alertSettings(t, p.ns, []string{"run_late"}, nil)
+			}
+			id := p.runningRun(t)
+			p.indexLate(t, id)
+			var lateSet, queued bool
+			if err := p.pool.QueryRow(context.Background(),
+				`SELECT r.late_at IS NOT NULL,
+				        EXISTS (SELECT 1 FROM notifications n WHERE n.namespace_id = r.namespace_id AND n.run_id = r.id)
+				 FROM runs r WHERE r.id = $1`, id).Scan(&lateSet, &queued); err != nil {
+				t.Fatal(err)
+			}
+			if !lateSet || queued != tc.want {
+				t.Fatalf("late_at set %v, alert queued %v; want true, %v", lateSet, queued, tc.want)
+			}
+		})
+	}
+}
+
+func TestAlertsStayInTheirNamespace(t *testing.T) {
+	ctx := context.Background()
+	p := newPG(t, spec("idx", []*ajsv1.TaskSpec{pyTask("a")}))
+	b, err := p.q.EnsureNamespace(ctx, "team-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Only namespace B has settings; A's runs must not queue anything.
+	p.alertSettings(t, b.ID, []string{"run_late", "run_failed"}, nil)
+	id := p.runningRun(t)
+	p.indexLate(t, id)
+	p.indexFinished(t, id, runs.StatusFailed)
+	wantAlerts(t, p.alertRows(t, p.ns))
+	wantAlerts(t, p.alertRows(t, b.ID))
 }
