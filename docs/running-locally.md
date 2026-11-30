@@ -99,6 +99,24 @@ the "Menu" button.
   status, a strip of recent runs (each bar links to its run) and the success
   rate over 30 days. A job that never ran shows "No runs yet". With scope
   `run` you can pause or resume a schedule with the Active switch.
+- **A job's page** (`/jobs/<name>`, which opens its Overview) has tabs; the
+  chosen version (`?version=N`) stays when you move between them:
+  - *Overview*: stat tiles, "Runs per day" and "Duration" charts (each with
+    a hidden data table of 30 day rows), "Recent failures", "Slowest tasks"
+    and "Next runs". A job with no runs shows "No runs in the last 30 days".
+  - *Grid*: the last 25 runs (up to 100) as columns and tasks as rows; a cell
+    opens that task's page.
+  - *Graph*: a run picker and the job's graph coloured by that run's task
+    states.
+  - *Runs*: the job's runs.
+  - *Schedule*: the next 20 run times in the schedule's zone, and pause or
+    resume with a note (scope `run`).
+  - *Code*: the formatted spec with a Copy button.
+  - *Versions*: a side-by-side diff of two versions (`?from=` and `?to=`).
+  - *Events*: open waits, recent events (Refresh, Load more) and, for admin
+    tokens only, the job's webhooks.
+  Grid, Runs and Graph refresh every 5 seconds while a shown run is
+  unfinished, and every 30 seconds otherwise.
 - **Schedules** (`/schedules`) shows when jobs will run, in a Week or Month
   calendar (holidays marked), above an "All schedules" table. Times show in
   your browser's zone; a schedule's rule text stays in its own zone.

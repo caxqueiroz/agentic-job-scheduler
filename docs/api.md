@@ -21,10 +21,10 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure/ListJobEvents/ListJobEventWaits`, `InsightsService.*`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `RunService.SendEvent`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks), and every other scope |
+| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks and `ListWebhooks`), and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -86,6 +86,20 @@ start at local midnight or hour in that zone.
   there are more, `truncated` is set and `run_dates` lists each local date
   with a run, so a dense schedule such as `* * * * *` still shows on every
   day.
+
+The job page's tabs use these RPCs (all `read`, all scoped to the namespace):
+
+- `GetTaskGrid` returns the last `runs` runs of a job (default 25, at most
+  100; oldest first) as columns and its tasks as rows: the union of every
+  version's tasks, the latest version's order first. A cell is empty for a
+  task the run's version did not have. Fan-out instances (`task[i]`) roll up
+  under their base task: pending or running wins, then failed, then
+  cancelled, else succeeded.
+- `GetTaskStats` returns, per task, run counts, duration percentiles, tokens
+  and cost over a range of at most 400 days.
+- `ListJobFailures` lists a job's recent failed runs with a one-line,
+  redacted summary (default 5, at most 20). It never calls the language
+  model summarizer.
 
 **JobService.** `DeployJobVersion` stores a job spec (JSON, from the Python
 SDK) and a code reference (a container image or package version) as a new,
@@ -352,6 +366,22 @@ schedule for the job, in case a create whose outcome was unknown landed late.
 Each pass handles up to 100 schedules per namespace; unsynced schedules that
 keep failing and tombstones checked most recently go last, so every one gets
 its turn.
+
+## Job events and waits
+
+`RunService.ListJobEvents` (scope `read`) lists the events a job received,
+newest first, optionally only those of one event `name`. Page size is 50 by
+default and at most 200; page with `page_token`. Event bodies pass through
+the same redaction as task inputs before they leave the server, so a
+secret-looking field comes back masked. `RunService.ListJobEventWaits`
+(scope `read`) lists the event waits of a job's runs, newest started first;
+`open_only` keeps only waits still waiting on runs that are not finished.
+Page size is 50 by default and at most 200.
+
+`WebhookService.ListWebhooks` (scope `admin`, request `{job_name}`) lists a
+job's active webhooks: the run webhook first, then the event webhooks by
+event name. It returns paths only and never a secret. The UI's Events tab
+calls it for admin tokens only.
 
 ## Webhooks
 

@@ -214,11 +214,15 @@ test("sign in, see a job's graph, open a run and cancel it", async ({ page, requ
   await page.getByLabel("Search", { exact: true }).fill(jobName);
   await page.getByRole("link", { name: jobName }).click();
   await expect(page.getByRole("heading", { name: jobName })).toBeVisible();
+  // The job page opens on its Overview tab.
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobName}/overview$`));
+  await page.getByRole("navigation", { name: "Job pages" }).getByRole("link", { name: "Graph" }).click();
   const tasks = page.getByRole("list", { name: "Tasks" });
   await expect(tasks).toContainText("summarize");
   await expect(tasks).toContainText("after fetch");
 
-  await page.getByRole("link", { name: runID.slice(0, 8) }).click();
+  await page.getByRole("navigation", { name: "Job pages" }).getByRole("link", { name: "Runs" }).click();
+  await page.locator(`main a[href="/runs/${runID}"]`).click();
   await expect(page).toHaveURL(new RegExp(`/runs/${runID}$`));
   await expect(page.locator("h1 .badge")).toHaveText(/pending|running/);
   await expect(page.getByText("Total cost").locator("..")).toContainText("none recorded");
@@ -342,6 +346,91 @@ test("home, jobs and schedules show the stack's state", async ({ page, request }
     await expect(table.getByRole("row").filter({ hasText: jobName })).toHaveCount(1);
   } finally {
     // The run waits for a Python worker that this namespace does not have.
+    await call(request, "ajs.v1.RunService/CancelRun", { runId: runID });
+  }
+});
+
+const tabBar = (page: Page) => page.getByRole("navigation", { name: "Job pages" });
+
+// The job page's tabs, on a job with two versions and one (pending) run. The
+// e2e namespace has no worker, so the run never finishes.
+test("the job page's tabs show the job's overview, grid, graph, code, versions and events", async ({ page, request }, info) => {
+  test.skip(token === "", "AJS_E2E_TOKEN is not set: run through deploy/smoke.sh e2e");
+  const jobName = `e2e-tabs-${info.project.name}-${Date.now()}`;
+  const spec = (description: string) => ({
+    specFormat: 1,
+    name: jobName,
+    description,
+    tasks: [
+      { id: "fetch", kind: "TASK_KIND_PYTHON", function: "digest:fetch" },
+      { id: "publish", kind: "TASK_KIND_TOOL", function: "digest:publish" },
+    ],
+    edges: [{ from: "fetch", to: "publish" }],
+  });
+  const deploy = (description: string) =>
+    call(request, "ajs.v1.JobService/DeployJobVersion", {
+      jobName,
+      codeRef: "registry.example/e2e-tabs:1",
+      spec: spec(description),
+    });
+  await deploy("first version");
+  const started = await call<{ run: { id: string } }>(request, "ajs.v1.RunService/StartRun", { jobName });
+  const runID = started.run.id;
+  // The second version changes one field.
+  await deploy("second version");
+  await call(request, "ajs.v1.RunService/SendEvent", { jobName, name: "e2e_ping", body: { note: "hello" } });
+
+  try {
+    await signIn(page);
+    await page.goto(`/jobs/${jobName}`);
+    await expect(page).toHaveURL(new RegExp(`/jobs/${jobName}/overview$`));
+
+    // Overview: the stat tiles and a chart with a row for each of 30 days.
+    for (const label of ["Success rate", "Runs", "Failures", "p50 duration", "Cost per run"]) {
+      await expect(page.getByText(label, { exact: true }).first()).toBeVisible();
+    }
+    await expect(page.getByRole("heading", { name: "Runs per day", exact: true })).toBeVisible();
+    await expect(page.locator('table[aria-label="Runs per day"] tbody tr')).toHaveCount(30);
+
+    // Grid: a cell opens the task's page.
+    await tabBar(page).getByRole("link", { name: "Grid" }).click();
+    await page.locator(`main a[href="/runs/${runID}/tasks/fetch"]`).click();
+    await expect(page).toHaveURL(new RegExp(`/runs/${runID}/tasks/fetch$`));
+
+    // Graph: a node for each of the run's tasks.
+    await page.goto(`/jobs/${jobName}/graph`);
+    await expect(page.locator(".react-flow__node")).toHaveCount(2);
+    await expect(page.getByRole("list", { name: "Tasks" })).toContainText("publish");
+
+    // Code: the spec text holds the job's name.
+    await tabBar(page).getByRole("link", { name: "Code" }).click();
+    await expect(page.getByLabel("Job spec")).toContainText(jobName);
+
+    // Versions: the diff of the two versions has a changed row.
+    await page.goto(`/jobs/${jobName}/versions?from=1&to=2`);
+    const diff = page.getByRole("table", { name: "Differences between version 1 and version 2" });
+    await expect(diff).toContainText("first version");
+    await expect(diff).toContainText("second version");
+    await expect(diff.getByText(/^(removed|added) $/).first()).toBeAttached();
+
+    // Events: the event sent above, and webhooks for an admin token.
+    await tabBar(page).getByRole("link", { name: "Events" }).click();
+    await expect(section(page, "Recent events")).toContainText("e2e_ping");
+    await expect(section(page, "Webhooks")).toBeVisible();
+    await expect(page.getByText("Webhooks are shown to admin tokens only")).toBeHidden();
+
+    if (info.project.name === "phone") {
+      // The tab bar scrolls inside itself; no tab makes the page wider.
+      const bar = await tabBar(page).evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+      expect(bar.scroll, JSON.stringify(bar)).toBeGreaterThan(bar.client);
+      for (const tab of ["overview", "grid", "graph", "runs", "schedule", "code", "versions", "events"]) {
+        await page.goto(`/jobs/${jobName}/${tab}`);
+        await expect(page.getByRole("heading", { name: jobName })).toBeVisible();
+        await expect(page.getByRole("status").filter({ hasText: "Loading" })).toHaveCount(0);
+        expect(await overflow(page), tab).toMatchObject({ fits: true });
+      }
+    }
+  } finally {
     await call(request, "ajs.v1.RunService/CancelRun", { runId: runID });
   }
 });
