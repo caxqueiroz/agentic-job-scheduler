@@ -111,9 +111,11 @@ function Health() {
             {healthLabels.map(([key, label]) => {
               if (key === "workers") {
                 const detail =
-                  !w || w.activeJobs === 0
-                    ? "No active jobs"
-                    : `${w.activeJobsWithWorkers} of ${w.activeJobs} active jobs have workers polling`;
+                  !w || w.state === HealthState.UNKNOWN
+                    ? "Could not check"
+                    : w.activeJobs === 0
+                      ? "No active jobs"
+                      : `${w.activeJobsWithWorkers} of ${w.activeJobs} active jobs have workers polling`;
                 return (
                   <Box key={key}>
                     <HealthTile label={label} state={w?.state ?? HealthState.UNKNOWN} detail={detail} />
@@ -158,6 +160,14 @@ const countTiles: { label: string; status?: RunStatus; count: (t: RunStats) => n
   { label: "Late", count: (t) => t.late },
 ];
 
+// localDateTime writes an instant as local YYYY-MM-DDTHH:mm, the value of the
+// Runs page's <input type="datetime-local">.
+function localDateTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 // runsLink uses the filters of RunsPage: status (by name) or late=1, and after.
 function runsLink(status: RunStatus | undefined, afterMs: number): string {
   const p = new URLSearchParams();
@@ -166,7 +176,7 @@ function runsLink(status: RunStatus | undefined, afterMs: number): string {
   } else {
     p.set("status", runStatus(status)[0]);
   }
-  p.set("after", new Date(afterMs).toISOString());
+  p.set("after", localDateTime(afterMs));
   return `/runs?${p.toString()}`;
 }
 
@@ -180,7 +190,8 @@ function Last24h() {
         from: timestampFromMs(now - day),
         to: timestampFromMs(now),
         bucket: StatsBucket.HOUR,
-        timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        // Only total is read, so the zone does not matter; UTC never fails.
+        timeZone: "UTC",
       });
     },
     { pollMs },

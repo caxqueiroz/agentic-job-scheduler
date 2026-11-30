@@ -78,7 +78,7 @@ start at local midnight or hour in that zone.
   (`recent_runs`). It filters by name, latest status and whether the job
   has a schedule, and pages with `page_token`.
 - `GetRunStats` returns run counts, duration percentiles, tokens and cost per
-  bucket (hour, day or week) over a range, for one job or the namespace. A
+  bucket (hour, day, week or month) over a range, for one job or the namespace. A
   range is at most 400 days and at most 400 buckets.
 - `ListSchedules` returns every schedule of the namespace with its run times
   in a window. The window is at most 32 days (768 hours, so a local month

@@ -335,7 +335,8 @@ test("home, jobs and schedules show the stack's state", async ({ page, request }
     // Schedules: the month, and the job's schedule in the table.
     await page.goto("/schedules");
     await expect(page.getByRole("heading", { name: "Schedules", level: 1 })).toBeVisible();
-    const month = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" }).format(new Date());
+    // The browser's clock and zone, as the page uses them; Node's may differ near a month boundary.
+    const month = await page.evaluate(() => new Date().toLocaleString("en-US", { month: "long", year: "numeric" }));
     await expect(page.getByRole("heading", { name: month, level: 2 })).toBeVisible();
     const table = section(page, "All schedules");
     await expect(table.getByRole("row").filter({ hasText: jobName })).toHaveCount(1);

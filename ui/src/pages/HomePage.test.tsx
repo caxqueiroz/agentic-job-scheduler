@@ -72,6 +72,19 @@ describe("HomePage", () => {
     expect(await screen.findByText("No active jobs")).toBeInTheDocument();
   });
 
+  it("workers tile says Could not check when the state is unknown", async () => {
+    open(backend({ health: { apiVersion: "t", components: allOk, workers: { state: HealthState.UNKNOWN } } }));
+    expect(await screen.findByText("Could not check")).toBeInTheDocument();
+    expect(screen.queryByText("No active jobs")).not.toBeInTheDocument();
+  });
+
+  it("asks for the stats in UTC, whatever the browser zone", async () => {
+    const b = backend();
+    open(b);
+    await waitFor(() => expect(b.getRunStats).toHaveBeenCalled());
+    expect(b.getRunStats).toHaveBeenCalledWith(expect.objectContaining({ timeZone: "UTC" }));
+  });
+
   it("temporal down still renders the rest", async () => {
     const components = allOk.map((c) =>
       c.component === "temporal"
@@ -97,6 +110,8 @@ describe("HomePage", () => {
     expect(failed).toHaveTextContent("3");
     const late = screen.getByRole("link", { name: /Late/ });
     expect(late.getAttribute("href")).toContain("late=1&after=");
+    // The Runs page's datetime-local field takes local YYYY-MM-DDTHH:mm.
+    expect(new URL(href, "http://x").searchParams.get("after")).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
   });
 
   it("failing now lists jobs whose latest run failed", async () => {
