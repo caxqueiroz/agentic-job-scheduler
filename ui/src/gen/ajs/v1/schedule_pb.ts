@@ -104,9 +104,8 @@ export type JobSchedule = Message<"ajs.v1.JobSchedule"> & {
   description: string;
 
   /**
-   * The next (at most 5) times Temporal will start a run, as it reports
-   * them. Empty with next_run_times_unavailable when Temporal couldn't be
-   * asked.
+   * The next (at most 20) times a run starts, computed from the schedule
+   * and its calendar.
    *
    * @generated from field: repeated google.protobuf.Timestamp next_run_times = 14;
    */
