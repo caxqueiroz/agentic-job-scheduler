@@ -86,9 +86,22 @@ describe("inputsFromValues", () => {
     expect(inputsFromValues([j], { j: "{" }).errors.j).toBe("Not valid JSON");
   });
 
-  it("omits optional empty fields but always sends booleans", () => {
+  it("omits optional empty fields and sends a boolean once it has a value", () => {
     const fields = [f({ kind: "text", name: "t" }), f({ kind: "number", name: "n", integer: false }), f({ kind: "boolean", name: "b" })];
     expect(inputsFromValues(fields, { t: "", n: "", b: false })).toEqual({ inputs: { b: false }, errors: {} });
+    expect(inputsFromValues(fields, { t: "", n: "", b: true })).toEqual({ inputs: { b: true }, errors: {} });
+  });
+
+  it("leaves out an optional boolean with no default until the user touches it", () => {
+    const optional = f({ kind: "boolean", name: "dry" });
+    const required = f({ kind: "boolean", name: "go", required: true });
+    const values = initialValues([optional, required]);
+    expect(values).toEqual({ go: false });
+    expect(inputsFromValues([optional, required], values)).toEqual({ inputs: { go: false }, errors: {} });
+    // Touched, either way, it is sent.
+    expect(inputsFromValues([optional], { dry: false }).inputs).toEqual({ dry: false });
+    // A schema default counts as a value.
+    expect(initialValues([f({ kind: "boolean", name: "dry", default: false })])).toEqual({ dry: false });
   });
 
   it("merges extra JSON, declared fields win", () => {

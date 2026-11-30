@@ -85,12 +85,14 @@ function text(v: string | boolean | undefined): string {
 }
 
 // initialValues are the form values a fresh form starts with: the defaults.
+// An optional boolean with no default has no value until the user sets it,
+// so an untouched one is not sent as false.
 export function initialValues(fields: Field[]): FormValues {
   const out: FormValues = {};
   for (const f of fields) {
     switch (f.kind) {
       case "boolean":
-        out[f.name] = f.default ?? false;
+        if (f.default !== undefined || f.required) out[f.name] = f.default ?? false;
         break;
       case "list":
         out[f.name] = (f.default ?? []).join("\n");
@@ -132,7 +134,8 @@ function numberError(f: { integer: boolean; minimum?: number; maximum?: number }
 }
 
 // inputsFromValues validates the form values and builds the run inputs.
-// Optional fields left empty are omitted; booleans are always sent.
+// Optional fields left empty are omitted; a boolean is sent once it has a
+// value (a default, or the user set it).
 export function inputsFromValues(fields: Field[], values: FormValues): { inputs: JsonObject; errors: Record<string, string> } {
   const inputs: JsonObject = {};
   const errors: Record<string, string> = {};
@@ -147,7 +150,9 @@ export function inputsFromValues(fields: Field[], values: FormValues): { inputs:
 
   for (const f of fields) {
     if (f.kind === "boolean") {
-      inputs[f.name] = values[f.name] === true;
+      const v = values[f.name];
+      if (typeof v === "boolean") inputs[f.name] = v;
+      else if (f.required) inputs[f.name] = false;
       continue;
     }
     const raw = text(values[f.name]);

@@ -80,6 +80,18 @@ describe("TriggerDialog", () => {
     expect(req.inputs).toEqual({ topic: "weather", count: 3, sources: ["a", "b"] });
   });
 
+  it("sends an optional switch with no default only once it is touched", async () => {
+    const withDry = { ...schema, properties: { ...schema.properties, dry_run: { type: "boolean" } } };
+    const b = backend({ versions: [version("digest", 2, { ...specJSON, inputSchema: withDry }), version("digest", 1)] });
+    show(b);
+    const u = userEvent.setup();
+    await u.type(await screen.findByLabelText(/topic/), "weather");
+    expect(screen.getByRole("switch", { name: "dry_run" })).not.toBeChecked();
+    await u.click(screen.getByRole("button", { name: /Trigger$/ }));
+    await waitFor(() => expect(b.startRun).toHaveBeenCalledOnce());
+    expect(b.startRun.mock.calls[0][0].inputs).toEqual({ topic: "weather" });
+  });
+
   it("shows field errors and does not call the server", async () => {
     const { b } = show();
     const u = userEvent.setup();
