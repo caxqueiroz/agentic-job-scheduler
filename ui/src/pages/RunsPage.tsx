@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router";
 
 import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { useClients } from "../useSession";
-import { filterableRunStatuses, filterableRunTriggers, runStatus, runTrigger } from "../status";
+import { filterableRunStatuses, filterableRunTriggers, isTerminal, runStatus, runTrigger } from "../status";
 import { PageHeader } from "../ui/PageHeader";
 import { ErrorState, Loading } from "../ui/States";
 import { useQuery } from "../useQuery";
@@ -54,13 +54,36 @@ function localTimestamp(v: string) {
 }
 
 export function RunsPage() {
-  const [params, setParams] = useSearchParams();
-  const filters = readFilters(params);
   return (
     <>
       <PageHeader title="Runs" />
-      <FilterForm key={`form:${params.toString()}`} initial={filters} onApply={(f) => setParams(toParams(f))} />
-      <RunsList key={`list:${params.toString()}`} filters={filters} />
+      <RunsBrowser />
+    </>
+  );
+}
+
+// filterKeys are the URL parameters RunsBrowser owns; it leaves the others
+// (a job page's ?version=N) as they are.
+const filterKeys = ["job", "status", "trigger", "after", "before", "late"];
+
+// RunsBrowser is the filter form and the paged list of runs, with its filters
+// in the URL. With fixedJob it shows that job's runs only: the Job field is
+// hidden, a job parameter in the URL is ignored, and every request sets
+// jobName.
+export function RunsBrowser({ fixedJob }: { fixedJob?: string }) {
+  const [params, setParams] = useSearchParams();
+  const filters = { ...readFilters(params), ...(fixedJob === undefined ? {} : { job: fixedJob }) };
+  const apply = (f: Filters) => {
+    const next = new URLSearchParams(params);
+    for (const k of filterKeys) next.delete(k);
+    for (const [k, v] of toParams(fixedJob === undefined ? f : { ...f, job: "" })) next.append(k, v);
+    setParams(next);
+  };
+  const key = params.toString();
+  return (
+    <>
+      <FilterForm key={`form:${key}`} initial={filters} onApply={apply} hideJob={fixedJob !== undefined} />
+      <RunsList key={`list:${key}`} filters={filters} />
     </>
   );
 }
@@ -84,8 +107,14 @@ function RunsList({ filters }: { filters: Filters }) {
         pageSize: 50,
         pageToken,
       }),
-    // Only the newest page is refreshed live.
-    { pollMs: () => (pages.length === 1 ? 5000 : null) },
+    // Only the newest page is refreshed live: every 5 s while a shown run is
+    // not finished, every 30 s otherwise.
+    {
+      pollMs: (data) => {
+        if (pages.length > 1) return null;
+        return data?.runs.some((r) => !isTerminal(r.status)) ? 5000 : 30_000;
+      },
+    },
   );
   return (
     <>
@@ -118,7 +147,7 @@ function Check({ label, checked, onChange }: { label: string; checked: boolean; 
   );
 }
 
-function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filters) => void }) {
+function FilterForm({ initial, onApply, hideJob }: { initial: Filters; onApply: (f: Filters) => void; hideJob: boolean }) {
   const [f, setF] = useState(initial);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -137,10 +166,12 @@ function FilterForm({ initial, onApply }: { initial: Filters; onApply: (f: Filte
   return (
     <chakra.form onSubmit={submit} aria-label="Filter runs" mb="4">
       <Wrap gap="4" align="flex-start">
-        <Field.Root w="44">
-          <Field.Label>Job</Field.Label>
-          <Input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
-        </Field.Root>
+        {!hideJob && (
+          <Field.Root w="44">
+            <Field.Label>Job</Field.Label>
+            <Input value={f.job} onChange={(e) => setF({ ...f, job: e.target.value })} placeholder="any" />
+          </Field.Root>
+        )}
         <Fieldset.Root w="auto">
           <Fieldset.Legend>Status</Fieldset.Legend>
           <Wrap gap="3">

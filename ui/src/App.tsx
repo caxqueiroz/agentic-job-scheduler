@@ -1,7 +1,7 @@
 import { Button, Field, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
 import type { Interceptor, Transport } from "@connectrpc/connect";
 import { Suspense, useState, type FormEvent } from "react";
-import { Route, Routes, useLocation } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
 import { webTransport } from "./api";
 import { lazyPage } from "./chunkReload";
@@ -15,7 +15,15 @@ import { useSession, type Session } from "./useSession";
 const CalendarPage = lazyPage(() => import("./pages/CalendarPage").then((m) => m.CalendarPage));
 const CalendarsPage = lazyPage(() => import("./pages/CalendarsPage").then((m) => m.CalendarsPage));
 const HomePage = lazyPage(() => import("./pages/HomePage").then((m) => m.HomePage));
-const JobPage = lazyPage(() => import("./pages/JobPage").then((m) => m.JobPage));
+const JobPage = lazyPage(() => import("./pages/job/JobPage").then((m) => m.JobPage));
+const JobOverviewTab = lazyPage(() => import("./pages/job/OverviewTab").then((m) => m.OverviewTab));
+const JobGridTab = lazyPage(() => import("./pages/job/GridTab").then((m) => m.GridTab));
+const JobGraphTab = lazyPage(() => import("./pages/job/GraphTab").then((m) => m.GraphTab));
+const JobRunsTab = lazyPage(() => import("./pages/job/RunsTab").then((m) => m.RunsTab));
+const JobScheduleTab = lazyPage(() => import("./pages/job/ScheduleTab").then((m) => m.ScheduleTab));
+const JobCodeTab = lazyPage(() => import("./pages/job/CodeTab").then((m) => m.CodeTab));
+const JobVersionsTab = lazyPage(() => import("./pages/job/VersionsTab").then((m) => m.VersionsTab));
+const JobEventsTab = lazyPage(() => import("./pages/job/EventsTab").then((m) => m.EventsTab));
 const JobsPage = lazyPage(() => import("./pages/JobsPage").then((m) => m.JobsPage));
 const RunPage = lazyPage(() => import("./pages/RunPage").then((m) => m.RunPage));
 const RunsPage = lazyPage(() => import("./pages/RunsPage").then((m) => m.RunsPage));
@@ -49,7 +57,18 @@ function Shell({ session }: { session: Session }) {
           <Routes>
             <Route path="/" element={<HomePage />} />
             <Route path="/jobs" element={<JobsPage />} />
-            <Route path="/jobs/:name" element={<JobPage />} />
+            <Route path="/jobs/:name" element={<JobRedirect />} />
+            <Route element={<JobPage />}>
+              <Route path="/jobs/:name/overview" element={<JobOverviewTab />} />
+              <Route path="/jobs/:name/grid" element={<JobGridTab />} />
+              <Route path="/jobs/:name/graph" element={<JobGraphTab />} />
+              <Route path="/jobs/:name/runs" element={<JobRunsTab />} />
+              <Route path="/jobs/:name/schedule" element={<JobScheduleTab />} />
+              <Route path="/jobs/:name/code" element={<JobCodeTab />} />
+              <Route path="/jobs/:name/versions" element={<JobVersionsTab />} />
+              <Route path="/jobs/:name/events" element={<JobEventsTab />} />
+            </Route>
+            <Route path="/jobs/:name/*" element={<Text>Page not found.</Text>} />
             <Route path="/runs" element={<RunsPage />} />
             <Route path="/runs/:id" element={<RunPage />} />
             <Route path="/runs/:id/tasks/:taskId" element={<TaskPage />} />
@@ -62,6 +81,14 @@ function Shell({ session }: { session: Session }) {
       </PageBoundary>
     </AppShell>
   );
+}
+
+// JobRedirect sends /jobs/:name (and the old /jobs/:name?version=N) to the
+// overview, keeping the query string.
+function JobRedirect() {
+  const name = useParams().name ?? "";
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: `/jobs/${encodeURIComponent(name)}/overview`, search }} replace />;
 }
 
 function SignIn() {

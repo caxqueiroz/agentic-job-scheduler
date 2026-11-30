@@ -1,5 +1,25 @@
+// The fake backend of the UI tests. Every answer is a field of Backend that a
+// test sets before (or during) the test; every RPC has a vi.fn spy named after
+// it that records its request.
+//
+// Job page tabs (settable answers, then their spies):
+//   taskGrid        GetTaskGrid response init     spy getTaskGrid(req)
+//   taskStats       GetTaskStats response init    spy getTaskStats(req)
+//   jobFailures     JobFailure[] (newest first)   spy listJobFailures(req)
+//   jobEvents       Record<job, JobEvent[]>       spy listJobEvents(req)
+//                   (newest first; honours name, pageSize, pageToken)
+//   jobEventWaits   Record<job, EventWait[]>      spy listJobEventWaits(req)
+//                   (honours openOnly: only WAITING; pageSize, pageToken)
+//   webhooks        Webhook[] (by jobName)        spy listWebhooks(req)
+//                   (PermissionDenied unless scopes holds ADMIN, but the
+//                   spy still records the call: assert not.toHaveBeenCalled())
+//   insightsError   fails the three Insights RPCs; eventsError the two event
+//                   RPCs; webhooksError ListWebhooks.
+// Builders: runBrief, taskCell, gridRow, taskStats, jobFailure, jobEvent,
+// webhook, plus the existing eventWait. renderPage renders a component inside
+// the session, like renderApp renders the whole app.
 import { create, type JsonObject, type MessageInitShape } from "@bufbuild/protobuf";
-import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
 import { vi } from "vitest";
 
@@ -9,11 +29,27 @@ import { CalendarSchema, CalendarService, HolidaySchema, Weekday, type Calendar 
 import {
   GetRunStatsResponseSchema,
   GetSystemHealthResponseSchema,
+  GetTaskGridResponseSchema,
+  GetTaskStatsResponseSchema,
+  GridRowSchema,
   InsightsService,
+  JobFailureSchema,
+  ListJobFailuresResponseSchema,
   ListJobSummariesResponseSchema,
   ListSchedulesResponseSchema,
+  RunBriefSchema,
+  TaskCellSchema,
+  TaskStatsSchema,
   type GetRunStatsRequest,
+  type GetTaskGridRequest,
+  type GetTaskStatsRequest,
+  type GridRow,
+  type JobFailure,
   type JobSummary,
+  type ListJobFailuresRequest,
+  type RunBrief,
+  type TaskCell,
+  type TaskStats,
   type ListJobSummariesRequest,
   type ListSchedulesRequest,
   type ScheduledJob,
@@ -26,6 +62,7 @@ import {
   EventWaitStatus,
   FailureClass,
   FailureExplanationSchema,
+  JobEventSchema,
   LlmSummaryStatus,
   LogLevel,
   RunSchema,
@@ -40,6 +77,9 @@ import {
   type EventWait,
   type ExplainFailureRequest,
   type FailureExplanation,
+  type JobEvent,
+  type ListJobEventsRequest,
+  type ListJobEventWaitsRequest,
   type ListRunsRequest,
   type ListTaskLogsRequest,
   type RetryRunRequest,
@@ -50,6 +90,10 @@ import {
 } from "../gen/ajs/v1/run_pb";
 import { ScheduleService, type JobSchedule } from "../gen/ajs/v1/schedule_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
+import { WebhookSchema, WebhookService, type ListWebhooksRequest, type Webhook } from "../gen/ajs/v1/webhook_pb";
+import { hasScope } from "../api";
+import { SessionProvider } from "../session";
+import type { ReactElement } from "react";
 import { renderApp as renderWithProviders } from "./render";
 
 // Synthetic data only.
@@ -151,6 +195,70 @@ export function eventWait(taskId: string, over: Partial<Omit<EventWait, "$typeNa
   });
 }
 
+// runBrief is a run of the grid's columns, created at t0 + startS seconds.
+export function runBrief(id: string, over: Partial<Omit<RunBrief, "$typeName" | "$unknown">> = {}): RunBrief {
+  return create(RunBriefSchema, {
+    id,
+    status: RunStatus.SUCCEEDED,
+    createdAt: timestampFromMs(t0),
+    startedAt: timestampFromMs(t0),
+    finishedAt: timestampFromMs(t0 + 60_000),
+    duration: durationFromMs(60_000),
+    ...over,
+  });
+}
+
+// taskCell is one cell of the grid; UNSPECIFIED means the task did not run.
+export function taskCell(status: TaskRunStatus, over: Partial<Omit<TaskCell, "$typeName" | "$unknown">> = {}): TaskCell {
+  return create(TaskCellSchema, { status, attempts: status === TaskRunStatus.UNSPECIFIED ? 0 : 1, ...over });
+}
+
+// gridRow is a task's cells, one per run of the response.
+export function gridRow(taskId: string, cells: TaskCell[]): GridRow {
+  return create(GridRowSchema, { taskId, cells });
+}
+
+// taskStats is the statistics of a task: 10 runs, 1 failed, p50 12 s.
+export function taskStats(taskId: string, over: Partial<Omit<TaskStats, "$typeName" | "$unknown">> = {}): TaskStats {
+  return create(TaskStatsSchema, {
+    taskId,
+    runs: 10,
+    failed: 1,
+    durationP50: durationFromMs(12_000),
+    durationP95: durationFromMs(30_000),
+    ...over,
+  });
+}
+
+// jobFailure is a failed run of a job, finished at t0 + 60 s.
+export function jobFailure(runId: string, over: Partial<Omit<JobFailure, "$typeName" | "$unknown">> = {}): JobFailure {
+  return create(JobFailureSchema, {
+    runId,
+    finishedAt: timestampFromMs(t0 + 60_000),
+    failureClass: FailureClass.RATE_LIMIT,
+    taskId: "summarize",
+    summary: "Task summarize failed after 2 attempt(s): quota (HTTP 429).",
+    ...over,
+  });
+}
+
+// jobEvent is an event a job received at t0.
+export function jobEvent(id: string, name: string, over: Partial<Omit<JobEvent, "$typeName" | "$unknown">> = {}): JobEvent {
+  return create(JobEventSchema, { id, name, receivedAt: timestampFromMs(t0), source: "api", ...over });
+}
+
+// webhook is a job's run webhook (or, with eventName, an event webhook).
+export function webhook(id: string, jobName: string, over: Partial<Omit<Webhook, "$typeName" | "$unknown">> = {}): Webhook {
+  return create(WebhookSchema, { id, jobName, path: `/hooks/${id}`, createdAt: timestampFromMs(t0), ...over });
+}
+
+// page serves one page of all: the token is the offset of the next page.
+function page<T>(all: T[], pageSize: number, pageToken: string, max = 200): { items: T[]; next: string } {
+  const from = Number(pageToken || "0");
+  const size = Math.min(pageSize > 0 ? pageSize : 50, max);
+  return { items: all.slice(from, from + size), next: from + size < all.length ? String(from + size) : "" };
+}
+
 const instanceRow = /^(.*)\[(\d+)\]$/;
 
 // logLine builds a stored log line of a task row ("task" or "task[i]").
@@ -204,6 +312,21 @@ export type Backend = {
   pauseSchedule: ReturnType<typeof vi.fn<(jobName: string, note: string) => void>>;
   resumeSchedule: ReturnType<typeof vi.fn<(jobName: string) => void>>;
   scheduleError?: ConnectError;
+  // Job page tabs; see the comment at the top of this file.
+  taskGrid: MessageInitShape<typeof GetTaskGridResponseSchema>;
+  taskStats: MessageInitShape<typeof GetTaskStatsResponseSchema>;
+  jobFailures: JobFailure[];
+  jobEvents: Record<string, JobEvent[]>;
+  jobEventWaits: Record<string, EventWait[]>;
+  webhooks: Webhook[];
+  eventsError?: ConnectError;
+  webhooksError?: ConnectError;
+  getTaskGrid: ReturnType<typeof vi.fn<(req: GetTaskGridRequest) => void>>;
+  getTaskStats: ReturnType<typeof vi.fn<(req: GetTaskStatsRequest) => void>>;
+  listJobFailures: ReturnType<typeof vi.fn<(req: ListJobFailuresRequest) => void>>;
+  listJobEvents: ReturnType<typeof vi.fn<(req: ListJobEventsRequest) => void>>;
+  listJobEventWaits: ReturnType<typeof vi.fn<(req: ListJobEventWaitsRequest) => void>>;
+  listWebhooks: ReturnType<typeof vi.fn<(req: ListWebhooksRequest) => void>>;
   getSystemHealth: ReturnType<typeof vi.fn<() => void>>;
   listJobSummaries: ReturnType<typeof vi.fn<(req: ListJobSummariesRequest) => void>>;
   getRunStats: ReturnType<typeof vi.fn<(req: GetRunStatsRequest) => void>>;
@@ -247,6 +370,18 @@ export function backend(over: Partial<Backend> = {}): Backend {
     jobSummaries: [],
     runStats: { buckets: [] },
     scheduledJobs: [],
+    taskGrid: { runs: [], rows: [] },
+    taskStats: { tasks: [] },
+    jobFailures: [],
+    jobEvents: {},
+    jobEventWaits: {},
+    webhooks: [],
+    getTaskGrid: vi.fn(),
+    getTaskStats: vi.fn(),
+    listJobFailures: vi.fn(),
+    listJobEvents: vi.fn(),
+    listJobEventWaits: vi.fn(),
+    listWebhooks: vi.fn(),
     getSystemHealth: vi.fn(),
     pauseSchedule: vi.fn(),
     resumeSchedule: vi.fn(),
@@ -327,6 +462,10 @@ export function failedRunBackend(over: Partial<Backend> = {}): Backend {
   });
 }
 
+function unimplemented(): never {
+  throw new ConnectError("not in tests", Code.Unimplemented);
+}
+
 function notFound(what: string): ConnectError {
   return new ConnectError(`${what} not found`, Code.NotFound);
 }
@@ -405,6 +544,43 @@ export function transportFor(b: Backend) {
             if (b.insightsError) throw b.insightsError;
             return create(ListSchedulesResponseSchema, { schedules: b.scheduledJobs });
           },
+          getTaskGrid(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getTaskGrid(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(GetTaskGridResponseSchema, b.taskGrid);
+          },
+          getTaskStats(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getTaskStats(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(GetTaskStatsResponseSchema, b.taskStats);
+          },
+          listJobFailures(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listJobFailures(req);
+            if (b.insightsError) throw b.insightsError;
+            const limit = req.limit > 0 ? Math.min(req.limit, 20) : 5;
+            return create(ListJobFailuresResponseSchema, { failures: b.jobFailures.slice(0, limit) });
+          },
+        });
+        router.service(WebhookService, {
+          listWebhooks(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listWebhooks(req);
+            if (b.webhooksError) throw b.webhooksError;
+            // Like the API: listing webhooks needs admin.
+            if (!hasScope(b.scopes, Scope.ADMIN)) {
+              throw new ConnectError("token lacks scope admin", Code.PermissionDenied);
+            }
+            return { webhooks: b.webhooks.filter((w) => w.jobName === req.jobName) };
+          },
+          createWebhook: unimplemented,
+          getWebhook: unimplemented,
+          deleteWebhook: unimplemented,
+          createEventWebhook: unimplemented,
+          getEventWebhook: unimplemented,
+          deleteEventWebhook: unimplemented,
         });
         router.service(CalendarService, {
           listCalendars(_req, ctx) {
@@ -501,6 +677,22 @@ export function transportFor(b: Backend) {
             await b.holdListRuns?.(req);
             return { runs: req.pageSize > 0 ? runs.slice(0, req.pageSize) : runs };
           },
+          listJobEvents(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listJobEvents(req);
+            if (b.eventsError) throw b.eventsError;
+            const all = (b.jobEvents[req.jobName] ?? []).filter((e) => !req.name || e.name === req.name);
+            const p = page(all, req.pageSize, req.pageToken);
+            return { events: p.items, nextPageToken: p.next };
+          },
+          listJobEventWaits(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listJobEventWaits(req);
+            if (b.eventsError) throw b.eventsError;
+            const all = (b.jobEventWaits[req.jobName] ?? []).filter((w) => !req.openOnly || w.status === EventWaitStatus.WAITING);
+            const p = page(all, req.pageSize, req.pageToken);
+            return { waits: p.items, nextPageToken: p.next };
+          },
           getRun(req, ctx) {
             authed(ctx.requestHeader);
             b.getRun();
@@ -579,4 +771,15 @@ export function renderApp(b: Backend, path: string, signedIn = true) {
     sessionStorage.setItem("ajs.token", validToken);
   }
   return renderWithProviders(<App makeTransport={transportFor(b)} />, { initialEntries: [path] });
+}
+
+// renderPage renders ui (a page or a component, with its own Routes if it
+// reads route params) inside the signed-in session, at path.
+export function renderPage(b: Backend, ui: ReactElement, path = "/") {
+  sessionStorage.setItem("ajs.token", validToken);
+  const makeTransport = transportFor(b);
+  return renderWithProviders(
+    <SessionProvider makeTransport={makeTransport}>{({ ready, session }) => (ready && session ? ui : null)}</SessionProvider>,
+    { initialEntries: [path] },
+  );
 }

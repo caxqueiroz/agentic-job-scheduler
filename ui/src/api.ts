@@ -8,6 +8,7 @@ import { JobService } from "./gen/ajs/v1/job_pb";
 import { RunService } from "./gen/ajs/v1/run_pb";
 import { ScheduleService } from "./gen/ajs/v1/schedule_pb";
 import { Scope } from "./gen/ajs/v1/token_pb";
+import { WebhookService } from "./gen/ajs/v1/webhook_pb";
 
 export type Clients = {
   auth: Client<typeof AuthService>;
@@ -16,6 +17,7 @@ export type Clients = {
   jobs: Client<typeof JobService>;
   runs: Client<typeof RunService>;
   schedules: Client<typeof ScheduleService>;
+  webhooks: Client<typeof WebhookService>;
 };
 
 export function makeClients(transport: Transport): Clients {
@@ -26,6 +28,7 @@ export function makeClients(transport: Transport): Clients {
     jobs: createClient(JobService, transport),
     runs: createClient(RunService, transport),
     schedules: createClient(ScheduleService, transport),
+    webhooks: createClient(WebhookService, transport),
   };
 }
 

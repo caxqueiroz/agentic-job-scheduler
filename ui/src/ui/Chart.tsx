@@ -1,0 +1,153 @@
+import { Chart, useChart } from "@chakra-ui/charts";
+import { Box, VisuallyHidden } from "@chakra-ui/react";
+import {
+  Bar,
+  BarChart as RechartsBarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart as RechartsLineChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+
+// Charts live in the tabs' own chunks: import this module only from a lazy
+// page, so recharts stays out of the first load.
+
+export type ChartRow = Record<string, string | number>;
+
+export type ChartSeries = {
+  // The field of a row that holds the value.
+  key: string;
+  // The name shown in the legend, the tooltip and the table.
+  label: string;
+  // A colour token ("status.red.fg", "blue.solid") or a CSS colour.
+  color: string;
+};
+
+type CommonProps = {
+  data: ChartRow[];
+  series: ChartSeries[];
+  // The field of a row that holds its x label.
+  xKey: string;
+  // In pixels; default 240.
+  height?: number;
+  // What the chart shows, for screen readers.
+  ariaLabel: string;
+};
+
+type Format = (value: number) => string;
+
+// DataTable is the chart's data as a table, visually hidden, for screen
+// readers (the picture itself is one image to them).
+function DataTable({ data, series, xKey, ariaLabel, format }: CommonProps & { format: Format }) {
+  return (
+    <VisuallyHidden>
+      <table aria-label={ariaLabel}>
+        <thead>
+          <tr>
+            <th scope="col">{xKey}</th>
+            {series.map((s) => (
+              <th key={s.key} scope="col">
+                {s.label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {data.map((row, i) => (
+            <tr key={i}>
+              <th scope="row">{String(row[xKey])}</th>
+              {series.map((s) => (
+                <td key={s.key}>{typeof row[s.key] === "number" ? format(row[s.key] as number) : String(row[s.key] ?? "")}</td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </VisuallyHidden>
+  );
+}
+
+const plain: Format = (v) => String(v);
+
+function useSeriesChart(data: ChartRow[], series: ChartSeries[], stacked: boolean) {
+  return useChart<ChartRow>({
+    data,
+    series: series.map((s) => ({ name: s.key, label: s.label, color: s.color, stackId: stacked ? "stack" : undefined })),
+  });
+}
+
+// BarChart draws one bar per series for each row, stacked or side by side.
+export function BarChart({ stacked = false, height = 240, ...props }: CommonProps & { stacked?: boolean }) {
+  const { data, series, xKey, ariaLabel } = props;
+  const chart = useSeriesChart(data, series, stacked);
+  return (
+    <Box>
+      <Box role="img" aria-label={ariaLabel}>
+        <Chart.Root chart={chart} h={`${height}px`}>
+          <RechartsBarChart data={chart.data} margin={{ left: 0, right: 8 }}>
+            <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
+            <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
+            <YAxis axisLine={false} tickLine={false} allowDecimals={false} />
+            <Tooltip cursor={false} animationDuration={100} content={<Chart.Tooltip />} />
+            {series.length > 1 && <Legend content={<Chart.Legend />} />}
+            {chart.series.map((s) => (
+              <Bar
+                key={s.name}
+                isAnimationActive={false}
+                dataKey={chart.key(s.name)}
+                fill={chart.color(s.color)}
+                stackId={s.stackId}
+              />
+            ))}
+          </RechartsBarChart>
+        </Chart.Root>
+      </Box>
+      <DataTable {...props} format={plain} />
+    </Box>
+  );
+}
+
+// LineChart draws one line per series. valueFormat formats the y axis, the
+// tooltip and the table (a duration, a cost).
+export function LineChart({
+  height = 240,
+  valueFormat = plain,
+  ...props
+}: CommonProps & { valueFormat?: Format }) {
+  const { data, series, xKey, ariaLabel } = props;
+  const chart = useSeriesChart(data, series, false);
+  return (
+    <Box>
+      <Box role="img" aria-label={ariaLabel}>
+        <Chart.Root chart={chart} h={`${height}px`}>
+          <RechartsLineChart data={chart.data} margin={{ left: 0, right: 8 }}>
+            <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
+            <XAxis dataKey={chart.key(xKey)} axisLine={false} tickLine={false} />
+            <YAxis axisLine={false} tickLine={false} tickFormatter={(v: number) => valueFormat(v)} />
+            <Tooltip
+              cursor={false}
+              animationDuration={100}
+              content={<Chart.Tooltip formatter={(v: string | number) => (typeof v === "number" ? valueFormat(v) : String(v))} />}
+            />
+            {series.length > 1 && <Legend content={<Chart.Legend />} />}
+            {chart.series.map((s) => (
+              <Line
+                key={s.name}
+                type="monotone"
+                isAnimationActive={false}
+                dataKey={chart.key(s.name)}
+                stroke={chart.color(s.color)}
+                strokeWidth={2}
+                dot={false}
+              />
+            ))}
+          </RechartsLineChart>
+        </Chart.Root>
+      </Box>
+      <DataTable {...props} format={valueFormat} />
+    </Box>
+  );
+}

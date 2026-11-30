@@ -1,6 +1,5 @@
 import { timestampFromMs, timestampMs } from "@bufbuild/protobuf/wkt";
 import { Alert, Box, Flex, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import type { ReactNode } from "react";
 
 import { lateText } from "../format";
 import { HealthState, StatsBucket, type ComponentHealth, type RunStats, type ScheduledJob } from "../gen/ajs/v1/insights_pb";
@@ -11,26 +10,14 @@ import { AppLink } from "../ui/AppLink";
 import { DataTable, type DataColumn } from "../ui/DataTable";
 import { HealthTile } from "../ui/HealthTile";
 import { PageHeader } from "../ui/PageHeader";
-import { Section } from "../ui/Section";
+import { Panel } from "../ui/Panel";
 import { StatusBadge } from "../ui/StatusBadge";
-import { ErrorState, Loading } from "../ui/States";
-import { useQuery, type Query } from "../useQuery";
+import { useQuery } from "../useQuery";
 import { useClients } from "../useSession";
 
 const pollMs = () => 30_000;
 const day = 24 * 3_600_000;
 const jobLink = (name: string) => `/jobs/${encodeURIComponent(name)}`;
-
-// Panel is a Section that loads on its own: its error, with Retry, stays here.
-function Panel<T>({ title, q, children }: { title: string; q: Query<T>; children: (data: T) => ReactNode }) {
-  return (
-    <Section title={title}>
-      {q.error && <ErrorState message={q.error} onRetry={q.reload} />}
-      {q.loading && !q.data && <Loading />}
-      {q.data !== undefined && children(q.data)}
-    </Section>
-  );
-}
 
 // upcoming is one call for the coverage warnings and the Next runs list.
 function useUpcoming() {

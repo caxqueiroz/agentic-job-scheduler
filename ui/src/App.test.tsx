@@ -20,7 +20,6 @@ import {
   version,
   type Backend,
 } from "./test/backend";
-import { accent } from "./test/style";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -96,30 +95,15 @@ describe("sign-out", () => {
 });
 
 describe("job page", () => {
-  it("shows versions, the graph's tasks and recent runs", async () => {
+  it("opens the old /jobs/:name URL on the overview", async () => {
     renderApp(backend(), "/jobs/digest");
     expect(await screen.findByRole("heading", { name: "digest" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "v1" })).toBeInTheDocument();
-    const tasks = await screen.findByRole("list", { name: "Tasks" });
-    expect(within(tasks).getByText("summarize")).toBeInTheDocument();
-    expect(within(tasks).getByText(/llm, after fetch/)).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: "11111111" })).toHaveAttribute("href", `/runs/${runID}`);
+    expect(await screen.findByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("styles the other versions as links and the selected one as the current version", async () => {
-    renderApp(backend(), "/jobs/digest");
-    const other = await screen.findByRole("button", { name: "v1" });
-    const selected = screen.getByRole("button", { name: "v2" });
-    await waitFor(() => expect(selected).toHaveAttribute("aria-current", "true"));
-    expect(getComputedStyle(other).color).toBe(accent());
-    expect(getComputedStyle(other).textDecorationLine).toBe("underline");
-    expect(getComputedStyle(selected).color).not.toBe(accent());
-    expect(getComputedStyle(selected).fontWeight).toBe("700");
-  });
-
-  it("says when a version's spec cannot be read", async () => {
-    renderApp(backend({ versions: [version("digest", 2, { tasks: "broken" })] }), "/jobs/digest");
-    expect(await screen.findByText(/graph is unavailable/)).toBeInTheDocument();
+  it("links a run's job to the job page", async () => {
+    renderApp(backend(), "/runs");
+    expect(await screen.findByRole("link", { name: "digest" })).toHaveAttribute("href", "/jobs/digest");
   });
 });
 
@@ -482,22 +466,6 @@ describe("fan-out tasks", () => {
     expect(rows).toHaveLength(2);
     expect(screen.getByText("RateLimitError: slow down", { selector: "td" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "All instances" })).toHaveAttribute("href", `/runs/${runID}/tasks/summarize`);
-  });
-});
-
-describe("job versions", () => {
-  it("pages through more versions than fit on one page", async () => {
-    const versions = Array.from({ length: 60 }, (_, i) => version("digest", 60 - i));
-    renderApp(backend({ jobs: [job("digest", 60)], versions }), "/jobs/digest");
-    expect(await screen.findByRole("button", { name: "v60" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "v11" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "v10" })).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Older versions" }));
-    await userEvent.click(await screen.findByRole("button", { name: "v1" }));
-    expect(await screen.findByRole("heading", { name: "Version 1" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "v1" })).toHaveAttribute("aria-current", "true");
-    expect(screen.queryByRole("button", { name: "Older versions" })).not.toBeInTheDocument();
   });
 });
 
