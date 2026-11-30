@@ -29,7 +29,7 @@ type Props = {
 export function Sidebar({ onNavigate }: Props) {
   return (
     <Flex direction="column" w="16" h="full" bg="rail.bg" color="fg" align="stretch">
-      <Link asChild h="14" display="flex" alignItems="center" justifyContent="center" fontWeight="bold" fontSize="sm" color="rail.active" textDecoration="none" _hover={{ textDecoration: "none" }}>
+      <Link asChild h="14" display="flex" alignItems="center" justifyContent="center" fontWeight="bold" fontSize="sm" color={{ base: "rail.active", _dark: "link" }} textDecoration="none" _hover={{ textDecoration: "none" }}>
         <NavLink to="/" aria-label="Home" title="Agentic Job Scheduler" onClick={onNavigate}>
           AJS
         </NavLink>
