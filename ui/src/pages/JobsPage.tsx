@@ -1,7 +1,7 @@
 import { timestampDate, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Alert, Badge, Box, Button, Flex, Grid, Icon, IconButton, Input, Link, NativeSelect, Switch, Text } from "@chakra-ui/react";
 import type { SortingState } from "@tanstack/react-table";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { LuCalendarClock, LuLayoutGrid, LuList, LuPause, LuPlay, LuSearch } from "react-icons/lu";
 import { Link as RouterLink } from "react-router";
 
@@ -139,12 +139,22 @@ export function JobsPage() {
     error: null,
   });
   const extra = more.key === filterKey ? more : null;
+  // A response for an older filter is dropped, not shown under the new one.
+  const keyNow = useRef(filterKey);
+  keyNow.current = filterKey;
   const loadMore = async (token: string) => {
     setMore({ key: filterKey, rows: extra?.rows ?? [], next: token, busy: true, error: null, pages: extra?.pages ?? 0 });
+    const key = filterKey;
     try {
       const res = await request(token);
+      if (keyNow.current !== key) {
+        return;
+      }
       setMore((m) => ({ key: filterKey, rows: [...(m.key === filterKey ? m.rows : []), ...res.jobs], next: res.nextPageToken, busy: false, error: null, pages: (m.key === filterKey ? m.pages : 0) + 1 }));
     } catch (err) {
+      if (keyNow.current !== key) {
+        return;
+      }
       setMore((m) => ({ ...m, busy: false, error: errorMessage(err) }));
     }
   };
@@ -259,17 +269,17 @@ export function JobsPage() {
         <Loading />
       ) : (
         first.data &&
-        (table ? (
+        (rows.length === 0 && nextToken ? null : table ? (
           <DataTable
             columns={columns}
             data={rows}
             caption="Jobs"
-            empty={autoLoading ? "Loading more…" : filtered ? "No job matches." : "No jobs deployed yet."}
+            empty={filtered ? "No job matches." : "No jobs deployed yet."}
             getRowId={(j) => j.name}
             sorting={sorting}
             onSortingChange={(s) => set({ sort: s[0]?.id ?? "name", desc: s[0]?.desc ? "1" : "" })}
           />
-        ) : cards.length === 0 && autoLoading ? null : cards.length === 0 ? (
+        ) : cards.length === 0 ? (
           <EmptyState>{filtered ? "No job matches." : "No jobs deployed yet."}</EmptyState>
         ) : (
           <Flex direction="column" gap="3" role="list" aria-label="Jobs">
@@ -284,7 +294,7 @@ export function JobsPage() {
       {autoLoading && <Text fontSize="sm" color="fg.muted">Loading more…</Text>}
       {capped && (
         <Text fontSize="sm" color="fg.muted" role="status">
-          Showing the first {rows.length} scheduled jobs; refine the search.
+          Showing the first {rows.length} paused jobs; refine the search.
         </Text>
       )}
       {nextToken && !extra?.busy && !autoLoading && !capped && (
