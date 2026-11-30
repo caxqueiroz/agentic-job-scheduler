@@ -6,7 +6,6 @@ import { useNavigate } from "react-router";
 import { errorMessage } from "./api";
 import { formatTime } from "./format";
 import {
-  FailureClass,
   LlmSummaryStatus,
   RunTrigger,
   type Approval,
@@ -21,12 +20,9 @@ import { JsonView } from "./ui/JsonView";
 import { ErrorState, Loading } from "./ui/States";
 import { StatusBadge } from "./ui/StatusBadge";
 import { useClients } from "./useSession";
+import { classLabel } from "./failureClass";
 import { useQuery } from "./useQuery";
 
-// classLabel turns FailureClass.RATE_LIMIT into "rate limit".
-function classLabel(c: FailureClass): string {
-  return (FailureClass[c] ?? "UNSPECIFIED").toLowerCase().replace(/_/g, " ");
-}
 
 function taskLink(runId: string, rowId: string): string {
   return `/runs/${runId}/tasks/${encodeURIComponent(rowId)}`;
