@@ -4,6 +4,9 @@ package main
 
 import (
 	"os"
+	// Embeds the IANA time zone database, so schedules in any zone load
+	// even on an image without system zoneinfo.
+	_ "time/tzdata"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/app"
