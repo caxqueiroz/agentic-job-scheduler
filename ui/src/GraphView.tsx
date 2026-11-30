@@ -64,7 +64,9 @@ export function GraphView({ graph, statusOf, statuses, linkFor, onSelect }: Prop
         >
           <Background variant={BackgroundVariant.Dots} />
           <Controls showInteractive={false} position="bottom-left" />
-          <MiniMap pannable zoomable position="bottom-right" nodeColor={minimapColor} />
+          {/* Small, so it stays clear of the nodes in a 360 px pane; the
+              default 200 x 150 covered the right-hand node. */}
+          <MiniMap pannable zoomable position="bottom-right" nodeColor={minimapColor} style={{ width: 120, height: 72 }} />
         </ReactFlow>
       </Box>
       <List.Root aria-label="Tasks" ps="5" gap="1">
