@@ -173,6 +173,10 @@ func (s *WebhookIngestServer) Deliver(ctx context.Context, req *connect.Request[
 		return nil, connect.NewError(connect.CodeInternal, errors.New("no webhook caller"))
 	}
 	j, err := s.q.GetJobByID(ctx, db.GetJobByIDParams{NamespaceID: c.NamespaceID, ID: c.JobID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The job was deleted after webhookAuth checked the caller.
+		return nil, notFound("job")
+	}
 	if err != nil {
 		return nil, s.internalError(ctx, "get webhook job failed", err)
 	}
