@@ -332,6 +332,8 @@ message ListRunsRequest {
   // Only runs with an event wait in status waiting. When both waiting
   // filters are set, runs waiting for either are returned.
   bool waiting_for_event = 10;
+  // Failed runs whose stored cause is one of these; empty: no filter.
+  repeated FailureClass failure_classes = 11;
 }
 
 message ListRunsResponse {

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
-import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
+import { FailureClass, RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { backend, renderApp, run, t0 } from "../test/backend";
 import { rgb, rootToken, underlinesOnFocus } from "../test/style";
 
@@ -23,6 +23,16 @@ describe("RunsPage", () => {
     // A custom range opens its two inputs, set from the link.
     const field = (await screen.findByLabelText("Created after")) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe("2026-11-30T10:00"));
+  });
+
+  it("sends failureClasses from ?class=", async () => {
+    const b = backend();
+    renderApp(b, "/runs?class=timeout&class=rate_limit");
+    await waitFor(() =>
+      expect(b.listRuns).toHaveBeenCalledWith(
+        expect.objectContaining({ failureClasses: [FailureClass.TIMEOUT, FailureClass.RATE_LIMIT] }),
+      ),
+    );
   });
 
   it("shows the Jobs | Runs tabs with Runs selected", async () => {

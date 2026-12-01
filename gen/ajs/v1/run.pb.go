@@ -1958,8 +1958,10 @@ type ListRunsRequest struct {
 	// Only runs with an event wait in status waiting. When both waiting
 	// filters are set, runs waiting for either are returned.
 	WaitingForEvent bool `protobuf:"varint,10,opt,name=waiting_for_event,json=waitingForEvent,proto3" json:"waiting_for_event,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Failed runs whose stored cause is one of these; empty: no filter.
+	FailureClasses []FailureClass `protobuf:"varint,11,rep,packed,name=failure_classes,json=failureClasses,proto3,enum=ajs.v1.FailureClass" json:"failure_classes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ListRunsRequest) Reset() {
@@ -2060,6 +2062,13 @@ func (x *ListRunsRequest) GetWaitingForEvent() bool {
 		return x.WaitingForEvent
 	}
 	return false
+}
+
+func (x *ListRunsRequest) GetFailureClasses() []FailureClass {
+	if x != nil {
+		return x.FailureClasses
+	}
+	return nil
 }
 
 type ListRunsResponse struct {
@@ -3246,7 +3255,7 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x06inputs\x18\x03 \x01(\v2\x17.google.protobuf.StructR\x06inputs\x12,\n" +
 	"\atrigger\x18\x04 \x01(\x0e2\x12.ajs.v1.RunTriggerR\atrigger\"1\n" +
 	"\x10StartRunResponse\x12\x1d\n" +
-	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\xbd\x03\n" +
+	"\x03run\x18\x01 \x01(\v2\v.ajs.v1.RunR\x03run\"\xfc\x03\n" +
 	"\x0fListRunsRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12-\n" +
 	"\bstatuses\x18\x02 \x03(\x0e2\x11.ajs.v1.RunStatusR\bstatuses\x12?\n" +
@@ -3259,7 +3268,8 @@ const file_ajs_v1_run_proto_rawDesc = "" +
 	"\x04late\x18\b \x01(\bR\x04late\x120\n" +
 	"\x14waiting_for_approval\x18\t \x01(\bR\x12waitingForApproval\x12*\n" +
 	"\x11waiting_for_event\x18\n" +
-	" \x01(\bR\x0fwaitingForEvent\"[\n" +
+	" \x01(\bR\x0fwaitingForEvent\x12=\n" +
+	"\x0ffailure_classes\x18\v \x03(\x0e2\x14.ajs.v1.FailureClassR\x0efailureClasses\"[\n" +
 	"\x10ListRunsResponse\x12\x1f\n" +
 	"\x04runs\x18\x01 \x03(\v2\v.ajs.v1.RunR\x04runs\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"&\n" +
@@ -3523,59 +3533,60 @@ var file_ajs_v1_run_proto_depIdxs = []int32{
 	42, // 33: ajs.v1.ListRunsRequest.created_after:type_name -> google.protobuf.Timestamp
 	42, // 34: ajs.v1.ListRunsRequest.created_before:type_name -> google.protobuf.Timestamp
 	3,  // 35: ajs.v1.ListRunsRequest.triggers:type_name -> ajs.v1.RunTrigger
-	22, // 36: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
-	22, // 37: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
-	23, // 38: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
-	21, // 39: ajs.v1.GetRunResponse.usage:type_name -> ajs.v1.Usage
-	16, // 40: ajs.v1.GetRunResponse.approvals:type_name -> ajs.v1.Approval
-	8,  // 41: ajs.v1.GetRunResponse.event_waits:type_name -> ajs.v1.EventWait
-	22, // 42: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
-	42, // 43: ajs.v1.LogLine.time:type_name -> google.protobuf.Timestamp
-	5,  // 44: ajs.v1.LogLine.level:type_name -> ajs.v1.LogLevel
-	32, // 45: ajs.v1.TaskLog.line:type_name -> ajs.v1.LogLine
-	33, // 46: ajs.v1.ListTaskLogsResponse.logs:type_name -> ajs.v1.TaskLog
-	6,  // 47: ajs.v1.FailedTaskExplanation.classification:type_name -> ajs.v1.FailureClass
-	23, // 48: ajs.v1.FailedTaskExplanation.history:type_name -> ajs.v1.TaskRun
-	32, // 49: ajs.v1.FailedTaskExplanation.last_logs:type_name -> ajs.v1.LogLine
-	44, // 50: ajs.v1.FailedTaskExplanation.inputs:type_name -> google.protobuf.Struct
-	2,  // 51: ajs.v1.FailureExplanation.status:type_name -> ajs.v1.RunStatus
-	6,  // 52: ajs.v1.FailureExplanation.classification:type_name -> ajs.v1.FailureClass
-	36, // 53: ajs.v1.FailureExplanation.failed_task:type_name -> ajs.v1.FailedTaskExplanation
-	36, // 54: ajs.v1.FailureExplanation.other_failed_tasks:type_name -> ajs.v1.FailedTaskExplanation
-	44, // 55: ajs.v1.FailureExplanation.run_inputs:type_name -> google.protobuf.Struct
-	7,  // 56: ajs.v1.FailureExplanation.llm_summary_status:type_name -> ajs.v1.LlmSummaryStatus
-	37, // 57: ajs.v1.ExplainFailureResponse.explanation:type_name -> ajs.v1.FailureExplanation
-	3,  // 58: ajs.v1.RetryRunRequest.trigger:type_name -> ajs.v1.RunTrigger
-	22, // 59: ajs.v1.RetryRunResponse.run:type_name -> ajs.v1.Run
-	24, // 60: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
-	26, // 61: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
-	28, // 62: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
-	30, // 63: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
-	34, // 64: ajs.v1.RunService.ListTaskLogs:input_type -> ajs.v1.ListTaskLogsRequest
-	17, // 65: ajs.v1.RunService.Approve:input_type -> ajs.v1.ApproveRequest
-	19, // 66: ajs.v1.RunService.Reject:input_type -> ajs.v1.RejectRequest
-	38, // 67: ajs.v1.RunService.ExplainFailure:input_type -> ajs.v1.ExplainFailureRequest
-	40, // 68: ajs.v1.RunService.RetryRun:input_type -> ajs.v1.RetryRunRequest
-	14, // 69: ajs.v1.RunService.SendEvent:input_type -> ajs.v1.SendEventRequest
-	10, // 70: ajs.v1.RunService.ListJobEvents:input_type -> ajs.v1.ListJobEventsRequest
-	12, // 71: ajs.v1.RunService.ListJobEventWaits:input_type -> ajs.v1.ListJobEventWaitsRequest
-	25, // 72: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
-	27, // 73: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
-	29, // 74: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
-	31, // 75: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
-	35, // 76: ajs.v1.RunService.ListTaskLogs:output_type -> ajs.v1.ListTaskLogsResponse
-	18, // 77: ajs.v1.RunService.Approve:output_type -> ajs.v1.ApproveResponse
-	20, // 78: ajs.v1.RunService.Reject:output_type -> ajs.v1.RejectResponse
-	39, // 79: ajs.v1.RunService.ExplainFailure:output_type -> ajs.v1.ExplainFailureResponse
-	41, // 80: ajs.v1.RunService.RetryRun:output_type -> ajs.v1.RetryRunResponse
-	15, // 81: ajs.v1.RunService.SendEvent:output_type -> ajs.v1.SendEventResponse
-	11, // 82: ajs.v1.RunService.ListJobEvents:output_type -> ajs.v1.ListJobEventsResponse
-	13, // 83: ajs.v1.RunService.ListJobEventWaits:output_type -> ajs.v1.ListJobEventWaitsResponse
-	72, // [72:84] is the sub-list for method output_type
-	60, // [60:72] is the sub-list for method input_type
-	60, // [60:60] is the sub-list for extension type_name
-	60, // [60:60] is the sub-list for extension extendee
-	0,  // [0:60] is the sub-list for field type_name
+	6,  // 36: ajs.v1.ListRunsRequest.failure_classes:type_name -> ajs.v1.FailureClass
+	22, // 37: ajs.v1.ListRunsResponse.runs:type_name -> ajs.v1.Run
+	22, // 38: ajs.v1.GetRunResponse.run:type_name -> ajs.v1.Run
+	23, // 39: ajs.v1.GetRunResponse.task_runs:type_name -> ajs.v1.TaskRun
+	21, // 40: ajs.v1.GetRunResponse.usage:type_name -> ajs.v1.Usage
+	16, // 41: ajs.v1.GetRunResponse.approvals:type_name -> ajs.v1.Approval
+	8,  // 42: ajs.v1.GetRunResponse.event_waits:type_name -> ajs.v1.EventWait
+	22, // 43: ajs.v1.CancelRunResponse.run:type_name -> ajs.v1.Run
+	42, // 44: ajs.v1.LogLine.time:type_name -> google.protobuf.Timestamp
+	5,  // 45: ajs.v1.LogLine.level:type_name -> ajs.v1.LogLevel
+	32, // 46: ajs.v1.TaskLog.line:type_name -> ajs.v1.LogLine
+	33, // 47: ajs.v1.ListTaskLogsResponse.logs:type_name -> ajs.v1.TaskLog
+	6,  // 48: ajs.v1.FailedTaskExplanation.classification:type_name -> ajs.v1.FailureClass
+	23, // 49: ajs.v1.FailedTaskExplanation.history:type_name -> ajs.v1.TaskRun
+	32, // 50: ajs.v1.FailedTaskExplanation.last_logs:type_name -> ajs.v1.LogLine
+	44, // 51: ajs.v1.FailedTaskExplanation.inputs:type_name -> google.protobuf.Struct
+	2,  // 52: ajs.v1.FailureExplanation.status:type_name -> ajs.v1.RunStatus
+	6,  // 53: ajs.v1.FailureExplanation.classification:type_name -> ajs.v1.FailureClass
+	36, // 54: ajs.v1.FailureExplanation.failed_task:type_name -> ajs.v1.FailedTaskExplanation
+	36, // 55: ajs.v1.FailureExplanation.other_failed_tasks:type_name -> ajs.v1.FailedTaskExplanation
+	44, // 56: ajs.v1.FailureExplanation.run_inputs:type_name -> google.protobuf.Struct
+	7,  // 57: ajs.v1.FailureExplanation.llm_summary_status:type_name -> ajs.v1.LlmSummaryStatus
+	37, // 58: ajs.v1.ExplainFailureResponse.explanation:type_name -> ajs.v1.FailureExplanation
+	3,  // 59: ajs.v1.RetryRunRequest.trigger:type_name -> ajs.v1.RunTrigger
+	22, // 60: ajs.v1.RetryRunResponse.run:type_name -> ajs.v1.Run
+	24, // 61: ajs.v1.RunService.StartRun:input_type -> ajs.v1.StartRunRequest
+	26, // 62: ajs.v1.RunService.ListRuns:input_type -> ajs.v1.ListRunsRequest
+	28, // 63: ajs.v1.RunService.GetRun:input_type -> ajs.v1.GetRunRequest
+	30, // 64: ajs.v1.RunService.CancelRun:input_type -> ajs.v1.CancelRunRequest
+	34, // 65: ajs.v1.RunService.ListTaskLogs:input_type -> ajs.v1.ListTaskLogsRequest
+	17, // 66: ajs.v1.RunService.Approve:input_type -> ajs.v1.ApproveRequest
+	19, // 67: ajs.v1.RunService.Reject:input_type -> ajs.v1.RejectRequest
+	38, // 68: ajs.v1.RunService.ExplainFailure:input_type -> ajs.v1.ExplainFailureRequest
+	40, // 69: ajs.v1.RunService.RetryRun:input_type -> ajs.v1.RetryRunRequest
+	14, // 70: ajs.v1.RunService.SendEvent:input_type -> ajs.v1.SendEventRequest
+	10, // 71: ajs.v1.RunService.ListJobEvents:input_type -> ajs.v1.ListJobEventsRequest
+	12, // 72: ajs.v1.RunService.ListJobEventWaits:input_type -> ajs.v1.ListJobEventWaitsRequest
+	25, // 73: ajs.v1.RunService.StartRun:output_type -> ajs.v1.StartRunResponse
+	27, // 74: ajs.v1.RunService.ListRuns:output_type -> ajs.v1.ListRunsResponse
+	29, // 75: ajs.v1.RunService.GetRun:output_type -> ajs.v1.GetRunResponse
+	31, // 76: ajs.v1.RunService.CancelRun:output_type -> ajs.v1.CancelRunResponse
+	35, // 77: ajs.v1.RunService.ListTaskLogs:output_type -> ajs.v1.ListTaskLogsResponse
+	18, // 78: ajs.v1.RunService.Approve:output_type -> ajs.v1.ApproveResponse
+	20, // 79: ajs.v1.RunService.Reject:output_type -> ajs.v1.RejectResponse
+	39, // 80: ajs.v1.RunService.ExplainFailure:output_type -> ajs.v1.ExplainFailureResponse
+	41, // 81: ajs.v1.RunService.RetryRun:output_type -> ajs.v1.RetryRunResponse
+	15, // 82: ajs.v1.RunService.SendEvent:output_type -> ajs.v1.SendEventResponse
+	11, // 83: ajs.v1.RunService.ListJobEvents:output_type -> ajs.v1.ListJobEventsResponse
+	13, // 84: ajs.v1.RunService.ListJobEventWaits:output_type -> ajs.v1.ListJobEventWaitsResponse
+	73, // [73:85] is the sub-list for method output_type
+	61, // [61:73] is the sub-list for method input_type
+	61, // [61:61] is the sub-list for extension type_name
+	61, // [61:61] is the sub-list for extension extendee
+	0,  // [0:61] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_run_proto_init() }
