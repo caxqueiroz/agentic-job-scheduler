@@ -426,6 +426,8 @@ export type Backend = {
   webhooksError?: ConnectError;
   // jobsPageError fails ListJobs for every page after the first.
   jobsPageError?: ConnectError;
+  // jobsPageSize makes ListJobs answer pages of this size whatever was asked.
+  jobsPageSize?: number;
   getTaskGrid: ReturnType<typeof vi.fn<(req: GetTaskGridRequest) => void>>;
   getTaskStats: ReturnType<typeof vi.fn<(req: GetTaskStatsRequest) => void>>;
   getFailureStats: ReturnType<typeof vi.fn<(req: GetFailureStatsRequest) => void>>;
@@ -475,6 +477,8 @@ export type Backend = {
   // Likewise for ListJobEvents: the answer waits for the returned promise.
   holdListJobEvents?: (req: ListJobEventsRequest) => Promise<void> | undefined;
   holdListJobSummaries?: (req: ListJobSummariesRequest) => Promise<void> | undefined;
+  holdListTokens?: (req: ListTokensRequest) => Promise<void> | undefined;
+  holdListWebhooks?: (req: ListWebhooksRequest) => Promise<void> | undefined;
   holdCreateToken?: (req: CreateTokenRequest) => Promise<void> | undefined;
   holdCreateWebhook?: (jobName: string, eventName: string) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<(runId: string) => void>>;
@@ -785,9 +789,10 @@ export function transportFor(b: Backend) {
           },
         });
         router.service(WebhookService, {
-          listWebhooks(req, ctx) {
+          async listWebhooks(req, ctx) {
             authed(ctx.requestHeader);
             b.listWebhooks(req);
+            await b.holdListWebhooks?.(req);
             if (b.webhooksError) throw b.webhooksError;
             // Like the API: listing webhooks needs admin.
             needScope(b, Scope.ADMIN);
@@ -821,9 +826,10 @@ export function transportFor(b: Backend) {
           },
         });
         router.service(TokenService, {
-          listTokens(req, ctx) {
+          async listTokens(req, ctx) {
             authed(ctx.requestHeader);
             b.listTokens(req);
+            await b.holdListTokens?.(req);
             if (b.tokensError) throw b.tokensError;
             needScope(b, Scope.ADMIN);
             const p = page(b.tokens, req.pageSize, req.pageToken);
@@ -982,7 +988,7 @@ export function transportFor(b: Backend) {
             if (req.pageToken && b.jobsPageError) throw b.jobsPageError;
             // Without a page size, everything; with one, pages of that size.
             if (req.pageSize <= 0) return { jobs: b.jobs };
-            const p = page(b.jobs, req.pageSize, req.pageToken);
+            const p = page(b.jobs, b.jobsPageSize ?? req.pageSize, req.pageToken, b.jobsPageSize ?? 200);
             return { jobs: p.items, nextPageToken: p.next };
           },
           getJob(req, ctx) {

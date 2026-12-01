@@ -1,4 +1,5 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { Code, ConnectError } from "@connectrpc/connect";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -367,5 +368,27 @@ describe("TokensTab", () => {
     await userEvent.click(screen.getByRole("button", { name: "Load more" }));
     expect(await screen.findByText("tok-100")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+
+  it("keeps Refresh and New token visible while the list loads", async () => {
+    const b = fake();
+    let release = () => {};
+    b.holdListTokens = () => new Promise<void>((r) => (release = r));
+    show(b);
+    await waitFor(() => expect(b.listTokens).toHaveBeenCalled());
+    expect(screen.queryByRole("table", { name: "Tokens" })).toBeNull();
+    expect(screen.getByRole("button", { name: /New token/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Refresh/ })).toBeVisible();
+    release();
+    await screen.findByRole("table", { name: "Tokens" });
+  });
+
+  it("keeps Refresh and New token visible after the list fails", async () => {
+    const b = fake();
+    b.tokensError = new ConnectError("list broke", Code.Internal);
+    show(b);
+    expect(await screen.findByText(/list broke/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /New token/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /Refresh/ })).toBeVisible();
   });
 });

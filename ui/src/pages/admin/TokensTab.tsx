@@ -152,38 +152,37 @@ export function TokensTab() {
 
   return (
     <>
-      <Panel title="Tokens" q={first}>
+      <Panel
+        title="Tokens"
+        q={first}
+        actions={
+          <Flex align="center" gap="4" wrap="wrap">
+            <Checkbox.Root
+              size="sm"
+              checked={showRevoked}
+              onCheckedChange={(e) => setShowRevoked(e.checked === true)}
+            >
+              <Checkbox.HiddenInput />
+              <Checkbox.Control />
+              <Checkbox.Label>Show revoked</Checkbox.Label>
+            </Checkbox.Root>
+            <HStack gap="2">
+              <Button size="sm" variant="outline" onClick={first.reload}>
+                <LuRefreshCw aria-hidden /> Refresh
+              </Button>
+              <Button
+                size="sm"
+                colorPalette="blue"
+                onClick={() => setCreating(true)}
+              >
+                <LuPlus aria-hidden /> New token
+              </Button>
+            </HStack>
+          </Flex>
+        }
+      >
         {() => (
           <>
-            <Flex
-              justify="space-between"
-              align="center"
-              mb="3"
-              gap="3"
-              wrap="wrap"
-            >
-              <Checkbox.Root
-                size="sm"
-                checked={showRevoked}
-                onCheckedChange={(e) => setShowRevoked(e.checked === true)}
-              >
-                <Checkbox.HiddenInput />
-                <Checkbox.Control />
-                <Checkbox.Label>Show revoked</Checkbox.Label>
-              </Checkbox.Root>
-              <HStack gap="2">
-                <Button size="sm" variant="outline" onClick={first.reload}>
-                  <LuRefreshCw aria-hidden /> Refresh
-                </Button>
-                <Button
-                  size="sm"
-                  colorPalette="blue"
-                  onClick={() => setCreating(true)}
-                >
-                  <LuPlus aria-hidden /> New token
-                </Button>
-              </HStack>
-            </Flex>
             <DataTable
               columns={cols}
               data={rows}
