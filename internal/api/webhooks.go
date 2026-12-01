@@ -222,7 +222,9 @@ func (s *WebhookServer) GetEventWebhook(ctx context.Context, req *connect.Reques
 }
 
 // ListWebhooks lists a job's active webhooks: the run webhook first, then the
-// event webhooks by event name. No secret is stored or returned.
+// event webhooks by event name. With an empty job_name it lists the active
+// webhooks of every job in the namespace, by job name first. No secret is
+// stored or returned.
 func (s *WebhookServer) ListWebhooks(ctx context.Context, req *connect.Request[ajsv1.ListWebhooksRequest]) (*connect.Response[ajsv1.ListWebhooksResponse], error) {
 	p, err := principal(ctx)
 	if err != nil {

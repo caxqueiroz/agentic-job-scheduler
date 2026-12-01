@@ -403,8 +403,7 @@ job's active webhooks: the run webhook first, then the event webhooks by
 event name. With an empty `job_name` it lists the active webhooks of every job
 in the namespace, ordered by job name, then the run webhook first, then the
 event webhooks by event name; each carries its `job_name`. It returns paths
-only and never a secret. The UI's Events tab
-calls it for admin tokens only.
+only and never a secret. The UI's Events tab calls it for admin tokens only.
 
 ## Webhooks
 

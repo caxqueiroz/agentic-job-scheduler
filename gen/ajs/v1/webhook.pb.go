@@ -755,7 +755,8 @@ func (x *ListWebhooksRequest) GetJobName() string {
 
 type ListWebhooksResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Active only; the run webhook first, then event webhooks by event_name.
+	// Active only. For all jobs: by job name first. Within a job, the run
+	// webhook first, then event webhooks by event_name.
 	Webhooks      []*Webhook `protobuf:"bytes,1,rep,name=webhooks,proto3" json:"webhooks,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
