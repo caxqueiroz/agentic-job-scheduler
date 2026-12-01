@@ -19,6 +19,8 @@
 //                   job, each job's run webhook first, then events by name)
 //   holdListJobEvents  holds a ListJobEvents answer until its promise settles.
 //   holdListJobSummaries  likewise for ListJobSummaries.
+//   holdCreateToken  likewise for CreateToken; holdCreateWebhook for
+//                   CreateWebhook and CreateEventWebhook.
 //   insightsError   fails the Insights RPCs; eventsError the two event
 //                   RPCs; webhooksError every WebhookService RPC.
 //
@@ -390,6 +392,8 @@ export type Backend = {
   // The current schedule of each job, by job name; a job without one has none.
   schedules: Record<string, JobSchedule>;
   namespace: string;
+  // WhoAmI answers these as the session's token (default id "tok-1").
+  tokenId: string;
   tokenName: string;
   scopes: Scope[];
   // Answers of InsightsService. Each can be set before or during a test.
@@ -467,6 +471,8 @@ export type Backend = {
   // Likewise for ListJobEvents: the answer waits for the returned promise.
   holdListJobEvents?: (req: ListJobEventsRequest) => Promise<void> | undefined;
   holdListJobSummaries?: (req: ListJobSummariesRequest) => Promise<void> | undefined;
+  holdCreateToken?: (req: CreateTokenRequest) => Promise<void> | undefined;
+  holdCreateWebhook?: (jobName: string, eventName: string) => Promise<void> | undefined;
   getRun: ReturnType<typeof vi.fn<(runId: string) => void>>;
   cancelRun: ReturnType<typeof vi.fn<(id: string) => void>>;
   listTaskLogs: ReturnType<typeof vi.fn<(req: ListTaskLogsRequest) => void>>;
@@ -496,6 +502,7 @@ export type Backend = {
 export function backend(over: Partial<Backend> = {}): Backend {
   return {
     namespace: "team-a",
+    tokenId: "tok-1",
     tokenName: "ui-token",
     health: { apiVersion: "test", components: [] },
     jobSummaries: [],
@@ -702,7 +709,7 @@ export function transportFor(b: Backend) {
         router.service(AuthService, {
           whoAmI(_req, ctx) {
             authed(ctx.requestHeader);
-            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1", tokenName: b.tokenName });
+            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: b.tokenId, tokenName: b.tokenName });
           },
         });
         router.service(InsightsService, {
@@ -784,9 +791,10 @@ export function transportFor(b: Backend) {
             const hooks = req.jobName === "" ? b.webhooks : b.webhooks.filter((w) => w.jobName === req.jobName);
             return { webhooks: [...hooks].sort(byJobThenEvent) };
           },
-          createWebhook(req, ctx) {
+          async createWebhook(req, ctx) {
             authed(ctx.requestHeader);
             b.createWebhook(req);
+            await b.holdCreateWebhook?.(req.jobName, "");
             return createHook(b, req.jobName, "");
           },
           getWebhook: unimplemented,
@@ -795,9 +803,10 @@ export function transportFor(b: Backend) {
             b.deleteWebhook(req);
             return deleteHook(b, req.jobName, "");
           },
-          createEventWebhook(req, ctx) {
+          async createEventWebhook(req, ctx) {
             authed(ctx.requestHeader);
             b.createEventWebhook(req);
+            await b.holdCreateWebhook?.(req.jobName, req.eventName);
             return createHook(b, req.jobName, req.eventName);
           },
           getEventWebhook: unimplemented,
@@ -816,9 +825,10 @@ export function transportFor(b: Backend) {
             const p = page(b.tokens, req.pageSize, req.pageToken);
             return { tokens: p.items, nextPageToken: p.next };
           },
-          createToken(req, ctx) {
+          async createToken(req, ctx) {
             authed(ctx.requestHeader);
             b.createToken(req);
+            await b.holdCreateToken?.(req);
             if (b.tokensError) throw b.tokensError;
             needScope(b, Scope.ADMIN);
             const n = nextSeq(b);

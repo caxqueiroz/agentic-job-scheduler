@@ -15,6 +15,7 @@ import { LuX } from "react-icons/lu";
 import { errorMessage } from "../../api";
 import { Scope, type Token } from "../../gen/ajs/v1/token_pb";
 import { useClients } from "../../useSession";
+import { dismissProps, type Stage } from "./dialogStage";
 import { maxNameLength, scopeOptions } from "./scopes";
 import { SecretBox } from "../../ui/SecretBox";
 
@@ -28,14 +29,18 @@ type Props = {
 // NewTokenDialog creates a token and shows its secret once. The secret lives
 // only in the dialog's state, so it is gone when the dialog closes.
 export function NewTokenDialog({ open, onClose, onCreated }: Props) {
+  // Only the stage is lifted here, never the secret.
+  const [stage, setStage] = useState<Stage>("form");
+  const close = () => {
+    setStage("form");
+    onClose();
+  };
   return (
     <Dialog.Root
       lazyMount
       unmountOnExit
       open={open}
-      onOpenChange={(e) => {
-        if (!e.open) onClose();
-      }}
+      {...dismissProps(stage, close)}
       placement="center"
       scrollBehavior="inside"
     >
@@ -44,7 +49,13 @@ export function NewTokenDialog({ open, onClose, onCreated }: Props) {
         <Dialog.Positioner>
           <Dialog.Content maxW="lg" aria-label="New token">
             {/* Mounted only while open, so the secret is dropped the moment the dialog closes, not after its exit animation. */}
-            {open && <NewTokenBody onClose={onClose} onCreated={onCreated} />}
+            {open && (
+              <NewTokenBody
+                onClose={close}
+                onCreated={onCreated}
+                onStage={setStage}
+              />
+            )}
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>
@@ -52,7 +63,11 @@ export function NewTokenDialog({ open, onClose, onCreated }: Props) {
   );
 }
 
-function NewTokenBody({ onClose, onCreated }: Omit<Props, "open">) {
+function NewTokenBody({
+  onClose,
+  onCreated,
+  onStage,
+}: Omit<Props, "open"> & { onStage: (s: Stage) => void }) {
   const { tokens } = useClients();
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<Scope[]>([Scope.READ]);
@@ -79,6 +94,8 @@ function NewTokenBody({ onClose, onCreated }: Omit<Props, "open">) {
     setServerError(null);
     if (nameError || scopeError) return;
     setBusy(true);
+    onStage("busy");
+    let shown = false;
     try {
       // The scopes go in the order of the list, whatever order they were ticked in.
       const out = await tokens.createToken({
@@ -87,12 +104,16 @@ function NewTokenBody({ onClose, onCreated }: Omit<Props, "open">) {
           .map((o) => o.scope)
           .filter((s) => scopes.includes(s)),
       });
-      if (out.token) setCreated({ token: out.token, secret: out.secret });
+      if (out.token) {
+        setCreated({ token: out.token, secret: out.secret });
+        shown = true;
+      }
       onCreated();
     } catch (err) {
       setServerError(errorMessage(err));
     } finally {
       setBusy(false);
+      onStage(shown ? "secret" : "form");
     }
   };
 
@@ -100,7 +121,13 @@ function NewTokenBody({ onClose, onCreated }: Omit<Props, "open">) {
     <Dialog.Header justifyContent="space-between" gap="3">
       <Dialog.Title>New token</Dialog.Title>
       <Dialog.CloseTrigger asChild>
-        <Button aria-label="Close" size="xs" variant="ghost" type="button">
+        <Button
+          aria-label="Close"
+          size="xs"
+          variant="ghost"
+          type="button"
+          disabled={busy}
+        >
           <LuX />
         </Button>
       </Dialog.CloseTrigger>
@@ -218,7 +245,12 @@ function NewTokenBody({ onClose, onCreated }: Omit<Props, "open">) {
         </Flex>
       </Dialog.Body>
       <Dialog.Footer>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onClose}
+          disabled={busy}
+        >
           Cancel
         </Button>
         <Button

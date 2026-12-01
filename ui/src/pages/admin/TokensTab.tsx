@@ -18,7 +18,7 @@ import { scopeLabel } from "./scopes";
 const pageSize = 100;
 
 function columns(
-  currentName: string,
+  currentId: string,
   revoke: (t: Token) => void,
 ): DataColumn<Token>[] {
   return [
@@ -28,7 +28,7 @@ function columns(
       cell: ({ row: { original: t } }) => (
         <HStack gap="2">
           <Text as="span">{t.name}</Text>
-          {t.name === currentName && !t.revokedAt && (
+          {t.id === currentId && !t.revokedAt && (
             <Badge variant="subtle" colorPalette="blue">
               This token
             </Badge>
@@ -88,7 +88,7 @@ function columns(
 // them. AdminPage renders it only for an admin token.
 export function TokensTab() {
   const { tokens } = useClients();
-  const { session } = useSession();
+  const { session, signOut } = useSession();
   const first = useQuery("admin-tokens", () => tokens.listTokens({ pageSize }));
   const [showRevoked, setShowRevoked] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -135,11 +135,11 @@ export function TokensTab() {
     [all, showRevoked],
   );
   const cols = useMemo(
-    () => columns(session?.tokenName ?? "", setRevoking),
-    [session?.tokenName],
+    () => columns(session?.tokenId ?? "", setRevoking),
+    [session?.tokenId],
   );
 
-  const isCurrent = revoking !== null && revoking.name === session?.tokenName;
+  const isCurrent = revoking !== null && revoking.id === session?.tokenId;
 
   return (
     <Section title="Tokens">
@@ -219,6 +219,12 @@ export function TokensTab() {
         onConfirm={async () => {
           if (!revoking) return;
           await tokens.revokeToken({ id: revoking.id });
+          // The session's own token no longer works: sign out now rather
+          // than wait for the next call to be refused.
+          if (isCurrent) {
+            signOut();
+            return;
+          }
           first.reload();
         }}
         onClose={() => setRevoking(null)}

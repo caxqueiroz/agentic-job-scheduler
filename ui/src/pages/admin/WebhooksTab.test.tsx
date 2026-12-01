@@ -1,5 +1,5 @@
 import { Code, ConnectError } from "@connectrpc/connect";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,18 @@ function seeded() {
     scopes: [Scope.ADMIN],
     jobs: [job("alpha"), job("beta"), job("gamma")],
     webhooks: [webhook("w1", "alpha"), webhook("w2", "alpha", { eventName: "go" }), webhook("w3", "beta")],
+  });
+}
+
+// clickOutside presses outside the open dialog. A modal dialog sets
+// pointer-events: none on the page behind it, which userEvent refuses to
+// click through, so fire the events directly.
+async function clickOutside() {
+  await act(async () => {
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(document.body);
+    await new Promise((r) => setTimeout(r, 50));
   });
 }
 
@@ -37,6 +49,15 @@ describe("WebhooksTab", () => {
     expect(within(rows[0]).getByText("Runs")).toBeInTheDocument();
     expect(within(rows[1]).getByText("Event: go")).toBeInTheDocument();
     expect(within(table).getAllByRole("button", { name: /^Copy \/hooks\// })).toHaveLength(3);
+  });
+
+  it("copies a webhook's path", async () => {
+    show(seeded());
+    const user = userEvent.setup();
+    const table = await screen.findByRole("table", { name: "Webhooks" });
+    await user.click(within(table).getByRole("button", { name: "Copy /hooks/w3" }));
+    expect(await navigator.clipboard.readText()).toBe("/hooks/w3");
+    expect(within(table).getByRole("button", { name: "Copy /hooks/w3" })).toHaveTextContent("Copied");
   });
 
   it("says so when there are no webhooks", async () => {
@@ -111,6 +132,21 @@ describe("WebhooksTab", () => {
     expect(opts).toEqual(["Select a job", "gamma"]);
   });
 
+  it("says how to send the secret: in the Ajs-Webhook-Secret header to the path", async () => {
+    const b = seeded();
+    show(b);
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "gamma");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create webhook" }));
+    await within(dlg).findByText("whsec_new");
+    const path = b.webhooks.find((w) => w.jobName === "gamma")!.path;
+    expect(path).not.toBe("");
+    expect(
+      within(dlg).getByText(`Send this secret in the Ajs-Webhook-Secret header when you POST to ${path}.`, { exact: false }),
+    ).toBeInTheDocument();
+    expect(within(dlg).queryByText(/Sign requests/)).toBeNull();
+  });
+
   it("drops the secret when the dialog closes and reopens", async () => {
     show(seeded());
     let dlg = await openDialog();
@@ -123,6 +159,50 @@ describe("WebhooksTab", () => {
     dlg = await openDialog();
     expect(within(dlg).queryByText("whsec_new")).toBeNull();
     expect(within(dlg).queryByRole("group", { name: "New webhook secret" })).toBeNull();
+  });
+
+  it("keeps the secret on screen on Escape or an outside click; only Done closes", async () => {
+    show(seeded());
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "gamma");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create webhook" }));
+    await within(dlg).findByText("whsec_new");
+
+    await userEvent.keyboard("{Escape}");
+    await clickOutside();
+    expect(screen.getByText("whsec_new")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "New webhook" })).toBeVisible();
+
+    await userEvent.click(within(dlg).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText("whsec_new")).toBeNull());
+  });
+
+  it("cannot be dismissed while a create is in flight", async () => {
+    const b = seeded();
+    let release = () => {};
+    b.holdCreateWebhook = () => new Promise<void>((r) => (release = r));
+    show(b);
+    let dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "gamma");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create webhook" }));
+    await waitFor(() => expect(b.createWebhook).toHaveBeenCalledOnce());
+    expect(within(dlg).getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    await userEvent.keyboard("{Escape}");
+    await clickOutside();
+    expect(screen.getByRole("dialog", { name: "New webhook" })).toBeVisible();
+    expect(within(dlg).getByLabelText("Job")).toHaveValue("gamma");
+
+    release();
+    expect(await within(dlg).findByText("whsec_new")).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(screen.queryByText("whsec_new")).toBeNull());
+
+    // A fresh form can be dismissed with Escape again.
+    dlg = await openDialog();
+    await within(dlg).findByLabelText("Job");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByLabelText("Job")).toBeNull());
   });
 
   it("shows a server error in the dialog", async () => {
