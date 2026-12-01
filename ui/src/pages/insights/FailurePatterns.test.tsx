@@ -85,15 +85,41 @@ describe("FailurePatterns", () => {
       .flatMap((x) => Array.from(x.cssRules).map((r) => r.cssText))
       .join("\n");
     expect(css).toMatch(/\[data-step="4"\][^{]*\{[^}]*background:\s*var\(--chakra-colors-state-failed-solid\)/);
-    expect(css).toMatch(/\[data-step="1"\][^{]*\{[^}]*color-mix\(in srgb, var\(--chakra-colors-state-failed-solid\) 25%/);
+    expect(css).toMatch(/\[data-step="1"\][^{]*\{[^}]*color-mix\(in srgb, var\(--chakra-colors-state-failed-solid\) 40%/);
+    // Zero is a slate grey apart from the card in both themes, not the card's own colour.
+    expect(css).toMatch(/\[data-step="0"\][^{]*\{[^}]*background:\s*rgb\(226, 232, 240\)/);
+    expect(css).toMatch(/\.dark [^{]*\[data-step="0"\][^{]*\{[^}]*background:\s*rgb\(51, 65, 85\)/);
   });
 
-  it("shows the hour of week counts on hover, without links", async () => {
+  it("weekly ranges sum each job's days into weeks that open that week's failed runs", async () => {
+    // Over 120 days: the range is shown by week. 2026-01-05 is a Monday.
+    const b = backend({
+      failureStats: {
+        byJobDay: [
+          { jobName: "job-a", day: at(2026, 1, 6), failed: 2 },
+          { jobName: "job-a", day: at(2026, 1, 9), failed: 3 },
+        ],
+        total: 5,
+      },
+    });
+    open(b, "/insights?range=custom&from=2026-01-05&to=2026-06-30");
+    const s = await section();
+    expect(await s.findByRole("heading", { name: "Failures by job and week" })).toBeInTheDocument();
+    expect(await s.findByRole("link", { name: "job-a, week of 2026-01-05: 5 failed" })).toHaveAttribute(
+      "href",
+      "/runs?job=job-a&status=failed&after=2026-01-05T00%3A00&before=2026-01-12T00%3A00",
+    );
+  });
+
+  it("shows the hour of week counts on hover and to screen readers, without links", async () => {
     const b = backend({ failureStats: { byHourOfWeek: [{ weekday: 0, hour: 9, failed: 4 }], total: 4 } });
     open(b);
     const s = await section();
     const card = (await s.findByRole("heading", { name: "Failures by hour of week" })).closest("section") as HTMLElement;
-    expect(within(card).getByTitle("Mon 09:00: 4 failed")).toBeInTheDocument();
+    expect(await within(card).findByRole("img", { name: "Mon 09:00: 4 failed" })).toHaveAttribute("title", "Mon 09:00: 4 failed");
+    // Zero cells keep their hover count but are not announced.
+    expect(within(card).getByTitle("Mon 10:00: 0 failed")).not.toHaveAttribute("role");
+    expect(within(card).getAllByRole("img")).toHaveLength(1);
     expect(within(card).queryAllByRole("link")).toHaveLength(0);
   });
 
@@ -113,6 +139,33 @@ describe("FailurePatterns", () => {
     const href = bar.getAttribute("href") ?? "";
     expect(href).toBe("/runs?job=job-a&status=failed&class=timeout&after=2026-11-01T00%3A00&before=2026-11-08T00%3A00");
     expect(s.getByRole("link", { name: "rate limit: 2 failed" })).toHaveAttribute("href", expect.stringContaining("class=rate_limit"));
+  });
+
+  it("shows failures of unknown cause as a bar that opens the range's failed runs, with no class", async () => {
+    const b = backend({
+      failureStats: {
+        byClass: [
+          { failureClass: FailureClass.TIMEOUT, failed: 3 },
+          { failureClass: FailureClass.UNSPECIFIED, failed: 2 },
+        ],
+        total: 5,
+      },
+    });
+    open(b, `${week}&job=job-a`);
+    const s = await section();
+    const bar = await s.findByRole("link", { name: "unknown cause: 2 failed" });
+    expect(bar).toBeVisible();
+    expect(bar).toHaveAttribute("href", "/runs?job=job-a&status=failed&after=2026-11-01T00%3A00&before=2026-11-08T00%3A00");
+    expect(bar.getAttribute("href")).not.toContain("class=");
+  });
+
+  it("is never blank when every failure has an unknown cause", async () => {
+    const b = backend({ failureStats: { byClass: [{ failureClass: FailureClass.UNSPECIFIED, failed: 4 }], total: 4 } });
+    open(b);
+    const s = await section();
+    const card = (await s.findByRole("heading", { name: "Failures by cause" })).closest("section") as HTMLElement;
+    expect(await within(card).findByRole("link", { name: "unknown cause: 4 failed" })).toBeInTheDocument();
+    expect(within(card).getByText("unknown cause")).toBeVisible();
   });
 
   it("says how many failures are still being classified", async () => {
