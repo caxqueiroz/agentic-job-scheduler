@@ -37,7 +37,9 @@ function Cell({ step, label, href, h = "14px", children, color }: { step: number
   const box = { display: "flex", alignItems: "center", justifyContent: "center", h, minW: "0", rounded: "2px", fontSize: "11px", fontVariantNumeric: "tabular-nums" } as const;
   if (href) {
     return (
-      <Link asChild css={linkStyle} {...box} color={color} _hover={{ textDecoration: "none", color }}>
+      // One style object, so the cell's text colour (readable on the red)
+      // plainly overrides the link blue.
+      <Link asChild css={{ ...linkStyle, ...box, ...(color ? { color, _hover: { textDecoration: "none", color } } : {}) }}>
         <RouterLink to={href} aria-label={label} title={label} data-step={step}>
           {children}
         </RouterLink>
@@ -89,7 +91,7 @@ export function FailurePatterns({ range, job }: Props) {
   const cells: JobDay[] = (data?.byJobDay ?? []).map((c) => ({ job: c.jobName, day: new Date(c.day ? timestampMs(c.day) : 0), failed: c.failed }));
   const weekly = range.bucket === StatsBucket.WEEK;
   const card = (title: string, icon: typeof LuClock, body: (d: GetFailureStatsResponse) => ReactNode, actions?: ReactNode) => (
-    <HomeCard title={title} icon={icon} q={panel} actions={!empty && actions}>
+    <HomeCard title={title} icon={icon} q={panel} actions={data && !empty && actions}>
       {empty ? (
         <Text color="fg.muted" fontSize="13px">
           {emptyText}
@@ -118,7 +120,8 @@ export function FailurePatterns({ range, job }: Props) {
 function JobDayHeatmap({ cells, range, weekly }: { cells: JobDay[]; range: InsightsRange; weekly: boolean }) {
   const cols = columnsFor(range);
   const rows = jobDayGrid(cells, cols);
-  const max = Math.max(0, ...rows.flatMap((r) => r.counts));
+  // A loop, not Math.max(...): jobs × days can pass the argument limit.
+  const max = rows.reduce((m, r) => r.counts.reduce((a, n) => Math.max(a, n), m), 0);
   const name = (i: number) => (weekly ? `week of ${localDayKey(cols[i].from)}` : localDayKey(cols[i].from));
   return (
     <Box overflowX="auto" pb="1">
@@ -232,7 +235,7 @@ function MonthGrid({ month, totals, max, inRange, dateOf, job }: MonthProps) {
             const day = String(from.getDate());
             if (!inRange(from)) {
               return (
-                <Flex key={key} h="28px" align="center" justify="center" fontSize="11px" color="fg.subtle">
+                <Flex key={key} h="28px" align="center" justify="center" fontSize="11px" color="fg.muted">
                   {day}
                 </Flex>
               );

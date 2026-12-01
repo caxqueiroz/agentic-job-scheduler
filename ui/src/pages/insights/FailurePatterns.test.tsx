@@ -7,6 +7,7 @@ import { App } from "../../App";
 import { FailureClass } from "../../gen/ajs/v1/run_pb";
 import { backend, transportFor, validToken, type Backend } from "../../test/backend";
 import { renderApp } from "../../test/render";
+import { rgb, rootToken } from "../../test/style";
 
 // A fixed week, so the days and the links do not depend on today.
 const week = "/insights?range=custom&from=2026-11-01&to=2026-11-07";
@@ -72,6 +73,14 @@ describe("FailurePatterns", () => {
     expect(await s.findByRole("link", { name: "job-a, 2026-11-03: 8 failed" })).toHaveAttribute("data-step", "4");
     expect(s.getByRole("link", { name: "job-a, 2026-11-04: 1 failed" })).toHaveAttribute("data-step", "1");
     expect(s.getByTitle("job-a, 2026-11-05: 0 failed")).toHaveAttribute("data-step", "0");
+    // Calendar day numbers stay readable on the red: white on the solid
+    // step, the normal text colour on lighter ones, never the link blue.
+    const linkBlue = rootToken("--chakra-colors-link").trim();
+    expect(linkBlue).toMatch(/^#/);
+    expect(getComputedStyle(s.getByRole("link", { name: "2026-11-03: 8 failed" })).color).toBe("rgb(255, 255, 255)");
+    const light = getComputedStyle(s.getByRole("link", { name: "2026-11-04: 1 failed" })).color;
+    expect(light).not.toBe(rgb(linkBlue));
+    expect(light).not.toBe("rgb(255, 255, 255)");
     const css = Array.from(document.styleSheets)
       .flatMap((x) => Array.from(x.cssRules).map((r) => r.cssText))
       .join("\n");
