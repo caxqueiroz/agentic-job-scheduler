@@ -160,6 +160,9 @@ type Querier interface {
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
 	// A job's active webhooks: the run webhook first, then event webhooks by event name.
 	ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWebhooksParams) ([]JobWebhook, error)
+	// Every job's active webhooks in a namespace: by job name, then the run
+	// webhook first, then event webhooks by event name.
+	ListActiveNamespaceWebhooks(ctx context.Context, namespaceID uuid.UUID) ([]ListActiveNamespaceWebhooksRow, error)
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
 	// Current business-day schedules naming the calendar, for checking that a
 	// weekend change leaves their Nth business day reachable.
