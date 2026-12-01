@@ -114,6 +114,9 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 		}
 		params.Triggers = append(params.Triggers, v)
 	}
+	if params.FailureClasses, err = failureClassesFromProto(m.GetFailureClasses()); err != nil {
+		return nil, err
+	}
 	if params.CreatedAfter, err = optTime(m.GetCreatedAfter()); err != nil {
 		return nil, err
 	}
@@ -128,6 +131,7 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 			JobID: params.JobID, Statuses: params.Statuses, Triggers: params.Triggers, LateOnly: params.LateOnly,
 			CreatedAfter: params.CreatedAfter, CreatedBefore: params.CreatedBefore, HasCursor: params.HasCursor,
 			CursorCreatedAt: params.CursorCreatedAt, CursorID: params.CursorID, RowLimit: params.RowLimit,
+			FailureClasses: params.FailureClasses,
 		}
 		var wrows []db.ListWaitingRunsRow
 		if wrows, err = s.q.ListWaitingRuns(ctx, wp); err == nil {
@@ -155,6 +159,19 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 		resp.Runs = append(resp.Runs, out)
 	}
 	return connect.NewResponse(resp), nil
+}
+
+// failureClassesFromProto is the stored form of a failure-cause filter:
+// the enum numbers. Unknown values are refused.
+func failureClassesFromProto(classes []ajsv1.FailureClass) ([]int16, error) {
+	out := make([]int16, 0, len(classes))
+	for _, c := range classes {
+		if _, ok := ajsv1.FailureClass_name[int32(c)]; !ok {
+			return nil, invalidArgument("unknown failure class %v", c)
+		}
+		out = append(out, int16(c))
+	}
+	return out, nil
 }
 
 // GetRun returns a run and its task attempts.

@@ -80,6 +80,15 @@ start at local midnight or hour in that zone.
 - `GetRunStats` returns run counts, duration percentiles, tokens and cost per
   bucket (hour, day, week or month) over a range, for one job or the namespace. A
   range is at most 400 days and at most 400 buckets.
+- `GetFailureStats` returns where and when failed runs created in a range
+  fall, for one job or the namespace: counts by job and day, by hour of the
+  week (Monday 0, local hour), by stored failure class, the number still
+  without a class (`unclassified`, the classifier has not reached them) and
+  the `total`. Only non-zero cells are listed. A range is at most 400 days.
+- `GetJobStats` returns, per job with at least one run in the range, run and
+  failure counts, duration p50 and p95 of succeeded runs, tokens and cost.
+  The previous period's p50 is reported only when both periods have at least
+  5 succeeded runs. Jobs are ordered by name.
 - `ListSchedules` returns every schedule of the namespace with its run times
   in a window. The window is at most 32 days (768 hours, so a local month
   with a fall-back hour fits) and each schedule gets at most 200 times; when
@@ -119,8 +128,18 @@ the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
 `ListRuns` filters by job, statuses, triggers, creation time, `late`
 (only runs that went past their job's `late_after`), `waiting_for_approval`
-(runs with an approval still waiting) and `waiting_for_event` (runs waiting
-for an event), newest first.
+(runs with an approval still waiting), `waiting_for_event` (runs waiting
+for an event) and `failure_classes` (failed runs whose stored cause is one of
+these), newest first. A background classifier in the API stores each failed
+run's cause in `run_failure_classes` with the same rules as
+`ExplainFailure` (never a language model), one namespace at a time. When
+the API starts it works through each namespace's failed runs without a
+cause, newest first, a batch per pass; once done it reads only failures
+settled since its last pass (less a 10-minute margin), and the next start
+picks up any older run still left. A run it cannot explain is stored as
+`FAILURE_CLASS_UNSPECIFIED`; a run it could not read for a database error
+is tried again on the next pass. Once the backlog is done, a fresh failure
+matches the filter within one `AJS_FAILURE_CLASSIFIER_INTERVAL`.
 A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
 late it is: until it ends, now minus `late_at`; after, `finished_at` minus
 `late_at`.
@@ -466,6 +485,7 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
 | `PORT` | `8080` | API port |
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
+| `AJS_FAILURE_CLASSIFIER_INTERVAL` | `30s` | How often failed runs get their cause stored for the Insights page and the `failure_classes` filter |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
 | `AJS_SECRET_KEY` | unset | Base64 of 32 bytes (`openssl rand -base64 32`) that seals Slack webhook URLs. Unset: Slack alerts are off |
 | `AJS_UI_URL` | unset | UI base URL for the run link in alerts |

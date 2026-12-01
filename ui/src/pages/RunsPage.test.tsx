@@ -1,10 +1,13 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
-import { RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
-import { backend, renderApp, run, t0 } from "../test/backend";
+import { App } from "../App";
+import { FailureClass, RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
+import { backend, renderApp, run, t0, transportFor, validToken } from "../test/backend";
+import { renderApp as renderWithProviders } from "../test/render";
 import { rgb, rootToken, underlinesOnFocus } from "../test/style";
 
 const id = (n: number) => `${String(n).repeat(8)}-0000-0000-0000-00000000000${n}`;
@@ -23,6 +26,51 @@ describe("RunsPage", () => {
     // A custom range opens its two inputs, set from the link.
     const field = (await screen.findByLabelText("Created after")) as HTMLInputElement;
     await waitFor(() => expect(field.value).toBe("2026-11-30T10:00"));
+  });
+
+  it("sends failureClasses from ?class=", async () => {
+    const b = backend();
+    renderApp(b, "/runs?class=timeout&class=rate_limit");
+    await waitFor(() =>
+      expect(b.listRuns).toHaveBeenCalledWith(
+        expect.objectContaining({ failureClasses: [FailureClass.TIMEOUT, FailureClass.RATE_LIMIT] }),
+      ),
+    );
+  });
+
+  it("?class=unspecified (an unknown cause, from Insights) is sent and clearable, but not in the Cause menu", async () => {
+    const b = backend();
+    renderApp(b, "/runs?status=failed&class=unspecified");
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ failureClasses: [FailureClass.UNSPECIFIED] })));
+    const cause = await screen.findByRole("button", { name: /Cause · 1/ });
+    await userEvent.click(cause);
+    const items = await screen.findAllByRole("menuitemcheckbox");
+    expect(items.map((i) => i.textContent)).not.toContainEqual(expect.stringMatching(/unspecified|unknown/i));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ failureClasses: [] })));
+  });
+
+  it("choosing a cause puts ?class= in the URL and sends failureClasses", async () => {
+    function Probe() {
+      const l = useLocation();
+      return <output data-testid="url">{l.pathname + l.search}</output>;
+    }
+    const b = backend();
+    sessionStorage.setItem("ajs.token", validToken);
+    renderWithProviders(
+      <>
+        <App makeTransport={transportFor(b)} />
+        <Probe />
+      </>,
+      { initialEntries: ["/runs"] },
+    );
+    await screen.findByText("1 runs");
+    await userEvent.click(screen.getByRole("button", { name: "Cause" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /timeout/i }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ failureClasses: [FailureClass.TIMEOUT] })));
+    expect(screen.getByTestId("url").textContent).toBe("/runs?class=timeout");
+    expect(await screen.findByRole("button", { name: /Cause · 1/ })).toBeInTheDocument();
   });
 
   it("shows the Jobs | Runs tabs with Runs selected", async () => {

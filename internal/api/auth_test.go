@@ -174,6 +174,14 @@ var calls = map[string]call{
 		_, err := c.insights.ListJobFailures(ctx, connect.NewRequest(&ajsv1.ListJobFailuresRequest{JobName: "none"}))
 		return err
 	},
+	"/ajs.v1.InsightsService/GetFailureStats": func(ctx context.Context, c clients) error {
+		_, err := c.insights.GetFailureStats(ctx, connect.NewRequest(&ajsv1.GetFailureStatsRequest{}))
+		return err
+	},
+	"/ajs.v1.InsightsService/GetJobStats": func(ctx context.Context, c clients) error {
+		_, err := c.insights.GetJobStats(ctx, connect.NewRequest(&ajsv1.GetJobStatsRequest{}))
+		return err
+	},
 	"/ajs.v1.ScheduleService/GetSchedule": func(ctx context.Context, c clients) error {
 		_, err := c.schedules.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: "none"}))
 		return err

@@ -6,6 +6,8 @@
 //   taskGrid        GetTaskGrid response init     spy getTaskGrid(req)
 //   taskStats       GetTaskStats response init    spy getTaskStats(req)
 //   jobFailures     JobFailure[] (newest first)   spy listJobFailures(req)
+//   failureStats    GetFailureStats response init  spy getFailureStats(req)
+//   jobStats        GetJobStats response init     spy getJobStats(req)
 //   jobEvents       Record<job, JobEvent[]>       spy listJobEvents(req)
 //                   (newest first; honours name, pageSize, pageToken)
 //   jobEventWaits   Record<job, EventWait[]>      spy listJobEventWaits(req)
@@ -15,7 +17,7 @@
 //                   spy still records the call: assert not.toHaveBeenCalled())
 //   holdListJobEvents  holds a ListJobEvents answer until its promise settles.
 //   holdListJobSummaries  likewise for ListJobSummaries.
-//   insightsError   fails the three Insights RPCs; eventsError the two event
+//   insightsError   fails the Insights RPCs; eventsError the two event
 //                   RPCs; webhooksError ListWebhooks.
 // Builders: runBrief, taskCell, gridRow, taskStats, jobFailure, jobEvent,
 // webhook, plus the existing eventWait. renderPage renders a component inside
@@ -46,6 +48,8 @@ import {
   GridRowSchema,
   InsightsService,
   JobFailureSchema,
+  GetFailureStatsResponseSchema,
+  GetJobStatsResponseSchema,
   ListJobFailuresResponseSchema,
   ListJobSummariesResponseSchema,
   ListSchedulesResponseSchema,
@@ -58,6 +62,8 @@ import {
   type GridRow,
   type JobFailure,
   type JobSummary,
+  type GetFailureStatsRequest,
+  type GetJobStatsRequest,
   type ListJobFailuresRequest,
   type RunBrief,
   type TaskCell,
@@ -340,6 +346,8 @@ export type Backend = {
   // Job page tabs; see the comment at the top of this file.
   taskGrid: MessageInitShape<typeof GetTaskGridResponseSchema>;
   taskStats: MessageInitShape<typeof GetTaskStatsResponseSchema>;
+  failureStats: MessageInitShape<typeof GetFailureStatsResponseSchema>;
+  jobStats: MessageInitShape<typeof GetJobStatsResponseSchema>;
   jobFailures: JobFailure[];
   jobEvents: Record<string, JobEvent[]>;
   jobEventWaits: Record<string, EventWait[]>;
@@ -348,6 +356,8 @@ export type Backend = {
   webhooksError?: ConnectError;
   getTaskGrid: ReturnType<typeof vi.fn<(req: GetTaskGridRequest) => void>>;
   getTaskStats: ReturnType<typeof vi.fn<(req: GetTaskStatsRequest) => void>>;
+  getFailureStats: ReturnType<typeof vi.fn<(req: GetFailureStatsRequest) => void>>;
+  getJobStats: ReturnType<typeof vi.fn<(req: GetJobStatsRequest) => void>>;
   listJobFailures: ReturnType<typeof vi.fn<(req: ListJobFailuresRequest) => void>>;
   listJobEvents: ReturnType<typeof vi.fn<(req: ListJobEventsRequest) => void>>;
   listJobEventWaits: ReturnType<typeof vi.fn<(req: ListJobEventWaitsRequest) => void>>;
@@ -410,12 +420,16 @@ export function backend(over: Partial<Backend> = {}): Backend {
     scheduledJobs: [],
     taskGrid: { runs: [], rows: [] },
     taskStats: { tasks: [] },
+    failureStats: {},
+    jobStats: { jobs: [] },
     jobFailures: [],
     jobEvents: {},
     jobEventWaits: {},
     webhooks: [],
     getTaskGrid: vi.fn(),
     getTaskStats: vi.fn(),
+    getFailureStats: vi.fn(),
+    getJobStats: vi.fn(),
     listJobFailures: vi.fn(),
     listJobEvents: vi.fn(),
     listJobEventWaits: vi.fn(),
@@ -598,6 +612,18 @@ export function transportFor(b: Backend) {
             b.getTaskStats(req);
             if (b.insightsError) throw b.insightsError;
             return create(GetTaskStatsResponseSchema, b.taskStats);
+          },
+          getFailureStats(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getFailureStats(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(GetFailureStatsResponseSchema, b.failureStats);
+          },
+          getJobStats(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getJobStats(req);
+            if (b.insightsError) throw b.insightsError;
+            return create(GetJobStatsResponseSchema, b.jobStats);
           },
           listJobFailures(req, ctx) {
             authed(ctx.requestHeader);

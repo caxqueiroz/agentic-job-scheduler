@@ -9,6 +9,7 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
@@ -69,6 +70,36 @@ func nextWall(w time.Time, b ajsv1.StatsBucket) time.Time {
 	}
 }
 
+// statsRange validates the [from, to) window every aggregate RPC takes: both
+// ends are required, to is after from, and the range is at most 400 days.
+func statsRange(fromTS, toTS *timestamppb.Timestamp) (from, to time.Time, err error) {
+	if fromTS == nil || toTS == nil {
+		return from, to, invalidArgument("from and to are required")
+	}
+	from, to = fromTS.AsTime(), toTS.AsTime()
+	switch {
+	case !to.After(from):
+		return from, to, invalidArgument("to must be after from")
+	case to.Sub(from) > maxStatsRange:
+		return from, to, invalidArgument("the range must not exceed 400 days")
+	}
+	return from, to, nil
+}
+
+// statsZone loads the request's IANA zone; empty means UTC. "Local" is
+// rejected: Go loads it as the server's zone, but it is not an IANA name
+// and Postgres does not know it.
+func statsZone(tz string) (string, *time.Location, error) {
+	if tz == "" {
+		tz = "UTC"
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil || tz == "Local" {
+		return "", nil, invalidArgument("time_zone is not an IANA zone")
+	}
+	return tz, loc, nil
+}
+
 // GetRunStats counts the runs created in [from, to) per bucket and in total.
 func (s *InsightsServer) GetRunStats(ctx context.Context, req *connect.Request[ajsv1.GetRunStatsRequest]) (*connect.Response[ajsv1.GetRunStatsResponse], error) {
 	p, err := principal(ctx)
@@ -76,27 +107,17 @@ func (s *InsightsServer) GetRunStats(ctx context.Context, req *connect.Request[a
 		return nil, err
 	}
 	m := req.Msg
-	if m.GetFrom() == nil || m.GetTo() == nil {
-		return nil, invalidArgument("from and to are required")
-	}
-	from, to := m.GetFrom().AsTime(), m.GetTo().AsTime()
-	switch {
-	case !to.After(from):
-		return nil, invalidArgument("to must be after from")
-	case to.Sub(from) > maxStatsRange:
-		return nil, invalidArgument("the range must not exceed 400 days")
+	from, to, err := statsRange(m.GetFrom(), m.GetTo())
+	if err != nil {
+		return nil, err
 	}
 	name, ok := statsBucketNames[m.GetBucket()]
 	if !ok {
 		return nil, invalidArgument("bucket is required")
 	}
-	tz := m.GetTimeZone()
-	if tz == "" {
-		tz = "UTC"
-	}
-	loc, err := time.LoadLocation(tz)
+	tz, loc, err := statsZone(m.GetTimeZone())
 	if err != nil {
-		return nil, invalidArgument("time_zone is not an IANA zone")
+		return nil, err
 	}
 
 	// Every bucket from the one holding from to the one holding the instant before to.

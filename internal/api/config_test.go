@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 )
@@ -80,6 +81,37 @@ func TestConfigURLs(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestConfigFailureClassifierInterval(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://example.test/ajs")
+	tests := []struct {
+		name, val, wantErr string
+		want               time.Duration
+	}{
+		{"unset", "", "", 30 * time.Second},
+		{"set", "2s", "", 2 * time.Second},
+		{"zero", "0s", "invalid AJS_FAILURE_CLASSIFIER_INTERVAL", 0},
+		{"garbage", "often", "invalid AJS_FAILURE_CLASSIFIER_INTERVAL", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("AJS_FAILURE_CLASSIFIER_INTERVAL", tt.val)
+			cfg, err := api.ConfigFromEnv()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.FailureClassifierInterval != tt.want {
+				t.Fatalf("interval = %v, want %v", cfg.FailureClassifierInterval, tt.want)
 			}
 		})
 	}

@@ -197,6 +197,14 @@ type Run struct {
 	LateAt             pgtype.Timestamptz
 }
 
+type RunFailureClass struct {
+	NamespaceID  uuid.UUID
+	RunID        uuid.UUID
+	FailureClass int16
+	TaskID       string
+	ClassifiedAt time.Time
+}
+
 type RunFailureSummary struct {
 	NamespaceID     uuid.UUID
 	RunID           uuid.UUID

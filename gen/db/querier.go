@@ -36,6 +36,19 @@ type Querier interface {
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
+	// Background classifier only: one namespace's failed runs with no stored
+	// cause, newest settled first (settled_at is finished_at, or created_at when
+	// a failed run has none), settled after @after_at and strictly before the
+	// keyset (@before_at, @before_id). The classifier drains old runs by moving
+	// the keyset down, then reads only recent ones with @after_at. "No bound" is
+	// a far-future keyset or a zero @after_at, never an OR, so every bound stays
+	// an index condition on runs_failed_settled_idx. Run inside a transaction:
+	// the row locks keep API replicas from classifying the same run, and NO KEY
+	// UPDATE still lets other tables insert rows that reference the run
+	// (retries, alerts, summaries). A run that finished in the last 10 seconds
+	// waits, so task rows the orchestrator indexes late land before it is
+	// classified.
+	ClaimUnclassifiedFailedRuns(ctx context.Context, arg ClaimUnclassifiedFailedRunsParams) ([]ClaimUnclassifiedFailedRunsRow, error)
 	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
 	// Finished runs created since from, by outcome, per job.
 	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
@@ -70,9 +83,25 @@ type Querier interface {
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
 	GetCalendarByID(ctx context.Context, arg GetCalendarByIDParams) (Calendar, error)
 	GetCalendarByName(ctx context.Context, arg GetCalendarByNameParams) (Calendar, error)
+	// The failed runs created in [from, to), counted per (job, local day), per
+	// (local weekday, hour) and per stored failure class, plus one total row, in
+	// one pass. kind names the grouping set: 'job_day', 'hour', 'class' or
+	// 'total'. day_start is the instant the local day starts in the zone; weekday is 0 = Monday ... 6 = Sunday. failure_class is the
+	// ajs.v1.FailureClass number, or -1 for runs with no run_failure_classes row
+	// yet (unclassified). A NULL job_id means every job. Unused columns of a row
+	// hold placeholders ('', epoch, -1).
+	GetFailureStats(ctx context.Context, arg GetFailureStatsParams) ([]GetFailureStatsRow, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
+	// Per job over the runs created in [prev_from, to_time): current is
+	// created_at >= from_time, previous is before it. Counts, duration
+	// percentiles of succeeded runs and usage of the current period, the number
+	// of succeeded runs with a duration in each period, and the previous period's
+	// p50. Durations, usage and cost_incomplete follow GetRunStats (same lateral
+	// usage sum and the GetRunUsage rule). The duration columns are -1 when no
+	// succeeded run has both timestamps. Jobs with no current run are left out.
+	GetJobStats(ctx context.Context, arg GetJobStatsParams) ([]GetJobStatsRow, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
@@ -114,6 +143,7 @@ type Querier interface {
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
 	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
 	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
+	InsertFailureClass(ctx context.Context, arg InsertFailureClassParams) (int64, error)
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
 	InsertJobEvent(ctx context.Context, arg InsertJobEventParams) (InsertJobEventRow, error)
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)

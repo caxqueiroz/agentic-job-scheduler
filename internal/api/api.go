@@ -65,20 +65,22 @@ type Deps struct {
 // outside in: OpenTelemetry, the RPC log line, authentication and scope
 // checks, then the handler.
 func Register(mux *http.ServeMux, d Deps) error {
-	otelI, err := otelconnect.NewInterceptor()
+	h, err := newHandlers(d)
 	if err != nil {
-		return fmt.Errorf("create otel interceptor: %w", err)
+		return err
 	}
-	q := db.New(d.Pool)
-	authI := auth.NewInterceptor(tokens.NewStore(q), Scopes, d.Logger)
-	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger), authI)
+	return h.register(mux)
+}
 
+// newHandlers builds what every service needs from d.
+func newHandlers(d Deps) (*handlers, error) {
+	q := db.New(d.Pool)
 	logs := d.Logs
 	if logs == nil {
 		logs = q
 	}
 	if d.Summaries.Enabled && d.Summaries.Summarizer == nil {
-		return errors.New("failure summaries are enabled without a summarizer")
+		return nil, errors.New("failure summaries are enabled without a summarizer")
 	}
 	now := d.Now
 	if now == nil {
@@ -86,16 +88,28 @@ func Register(mux *http.ServeMux, d Deps) error {
 	}
 	notifyMetrics := d.NotifyMetrics
 	if notifyMetrics == nil {
+		var err error
 		if notifyMetrics, err = notify.NewMetrics(otel.Meter(notify.MeterName)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	h := &handlers{
+	return &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
 		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
 		secretKey: d.SecretKey, slack: d.Slack, notifyMetrics: notifyMetrics,
 		temporal: d.Temporal, orchestratorQueue: d.OrchestratorTaskQueue,
+	}, nil
+}
+
+// register mounts every API service on mux, served by h.
+func (h *handlers) register(mux *http.ServeMux) error {
+	otelI, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otel interceptor: %w", err)
 	}
+	authI := auth.NewInterceptor(tokens.NewStore(h.q), Scopes, h.logger)
+	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(h.logger), authI)
+
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
@@ -113,13 +127,13 @@ func Register(mux *http.ServeMux, d Deps) error {
 	} {
 		path, handler := svc()
 		mux.Handle(path, handler)
-		d.Logger.Info("registered service", "path", path)
+		h.logger.Info("registered service", "path", path)
 	}
 
 	// Webhook calls carry a webhook secret instead of an API token: they get
 	// their own chain, and the secret is checked before the body is read.
 	ingestOpts := connect.WithHandlerOptions(
-		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger)),
+		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(h.logger)),
 		connect.WithReadMaxBytes(maxInputBytes),
 	)
 	path, ingest := ajsv1connect.NewWebhookIngestServiceHandler(&WebhookIngestServer{h}, ingestOpts)
@@ -127,7 +141,7 @@ func Register(mux *http.ServeMux, d Deps) error {
 	mux.Handle(path, ingest)
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/events/{webhook_id}", eventWebhookAlias(ingest))
-	d.Logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
+	h.logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
 	return nil
 }
 

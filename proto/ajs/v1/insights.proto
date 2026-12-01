@@ -42,6 +42,67 @@ service InsightsService {
   // class and a one-line explanation, for the job page's Overview. It never
   // asks for a language model summary.
   rpc ListJobFailures(ListJobFailuresRequest) returns (ListJobFailuresResponse) {}
+
+  // GetFailureStats returns where and when failed runs created in a range fall.
+  rpc GetFailureStats(GetFailureStatsRequest) returns (GetFailureStatsResponse) {}
+
+  // GetJobStats returns per-job run counts, failures, duration percentiles, tokens and cost in a range.
+  rpc GetJobStats(GetJobStatsRequest) returns (GetJobStatsResponse) {}
+}
+
+message GetFailureStatsRequest {
+  string job_name = 1;                // empty: every job
+  google.protobuf.Timestamp from = 2; // required, [from, to)
+  google.protobuf.Timestamp to = 3;   // required, at most 400 days after from
+  string time_zone = 4;               // IANA; empty means UTC
+}
+
+message JobDayFailures {
+  string job_name = 1;
+  google.protobuf.Timestamp day = 2;
+  int32 failed = 3;
+}
+
+message HourOfWeekFailures {
+  int32 weekday = 1; // 0 = Monday ... 6 = Sunday
+  int32 hour = 2;    // 0-23 local
+  int32 failed = 3;
+}
+
+message ClassFailures {
+  FailureClass failure_class = 1;
+  int32 failed = 2;
+}
+
+message GetFailureStatsResponse {
+  repeated JobDayFailures by_job_day = 1;          // non-zero cells only, ordered by job_name, day
+  repeated HourOfWeekFailures by_hour_of_week = 2; // non-zero cells only
+  repeated ClassFailures by_class = 3;             // non-zero, ordered by failed desc
+  int32 unclassified = 4;                          // failed runs with no stored class yet
+  int32 total = 5;
+}
+
+message GetJobStatsRequest {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  string time_zone = 3;
+}
+
+message JobStats {
+  string job_name = 1;
+  int32 runs = 2;
+  int32 failed = 3;
+  google.protobuf.Duration duration_p50 = 4; // of succeeded runs; unset with none
+  google.protobuf.Duration duration_p95 = 5;
+  google.protobuf.Duration previous_p50 = 6; // previous equal-length period; unset unless both periods have >= 5 succeeded runs
+  int64 input_tokens = 7;
+  int64 output_tokens = 8;
+  int64 cost_pusd = 9;
+  bool cost_incomplete = 10;
+}
+
+message GetJobStatsResponse {
+  repeated JobStats jobs = 1; // jobs with >= 1 run in range, ordered by job_name
 }
 
 enum HealthState {

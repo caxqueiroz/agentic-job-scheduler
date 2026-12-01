@@ -195,6 +195,8 @@ func TestRunStatsValidation(t *testing.T) {
 		{"401 days", &ajsv1.GetRunStatsRequest{From: tsOf(0), To: tsOf(401 * day), Bucket: ajsv1.StatsBucket_STATS_BUCKET_WEEK}, connect.CodeInvalidArgument},
 		{"hour over 400 buckets", &ajsv1.GetRunStatsRequest{From: tsOf(0), To: tsOf(17 * day), Bucket: ajsv1.StatsBucket_STATS_BUCKET_HOUR}, connect.CodeInvalidArgument},
 		{"unknown zone", &ajsv1.GetRunStatsRequest{From: tsOf(0), To: tsOf(day), Bucket: ajsv1.StatsBucket_STATS_BUCKET_DAY, TimeZone: "Mars/Base"}, connect.CodeInvalidArgument},
+		// Go loads "Local", Postgres rejects it.
+		{"Local zone", &ajsv1.GetRunStatsRequest{From: tsOf(0), To: tsOf(day), Bucket: ajsv1.StatsBucket_STATS_BUCKET_DAY, TimeZone: "Local"}, connect.CodeInvalidArgument},
 		{"unspecified bucket", &ajsv1.GetRunStatsRequest{From: tsOf(0), To: tsOf(day)}, connect.CodeInvalidArgument},
 		{"unknown job", &ajsv1.GetRunStatsRequest{JobName: "nope", From: tsOf(0), To: tsOf(day), Bucket: ajsv1.StatsBucket_STATS_BUCKET_DAY}, connect.CodeNotFound},
 	}

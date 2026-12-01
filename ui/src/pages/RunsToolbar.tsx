@@ -1,7 +1,8 @@
 import { Box, Button, chakra, Flex, Icon, Input, Menu, Portal } from "@chakra-ui/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { LuCheck, LuChevronDown, LuSearch } from "react-icons/lu";
+import { LuCheck, LuChevronDown, LuSearch, LuTriangleAlert } from "react-icons/lu";
 
+import { classLabel, failureClasses } from "../failureClass";
 import { filterableRunStatuses, filterableRunTriggers, runStatus, runTrigger } from "../status";
 import { StateIcon } from "../ui/StateIcon";
 import { triggerIcons } from "./runsFilters";
@@ -170,6 +171,14 @@ export function RunsToolbar({
           onChange={(triggers) => onChange({ ...filters, triggers })}
           name={runTrigger}
           icon={(t) => <Icon as={triggerIcons[t]} aria-hidden color="fg.muted" />}
+        />
+        <MultiMenu
+          label="Cause"
+          options={failureClasses}
+          selected={filters.classes}
+          onChange={(classes) => onChange({ ...filters, classes })}
+          name={classLabel}
+          icon={() => <Icon as={LuTriangleAlert} aria-hidden color="fg.muted" />}
         />
         <RangeMenu filters={filters} custom={custom} onPick={pickRange} />
         <Button
