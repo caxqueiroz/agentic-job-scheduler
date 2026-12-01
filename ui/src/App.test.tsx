@@ -255,7 +255,7 @@ describe("shell pages", () => {
   it("lists Home, Jobs, Runs, Schedules and Calendars in the sidebar, in that order", async () => {
     renderApp(backend(), "/jobs");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Calendars"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Insights", "Calendars"]);
   });
 
   it("shows Home at / instead of redirecting to the jobs", async () => {

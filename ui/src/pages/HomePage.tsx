@@ -1,6 +1,6 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Box, Flex, Grid, Heading, Icon, Link, NativeSelect, Stack, Text, VisuallyHidden } from "@chakra-ui/react";
-import { Component, lazy, Suspense, useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import type { IconType } from "react-icons";
 import { LuActivity, LuCalendarClock, LuChartColumn, LuChartPie, LuCircleCheck, LuTriangleAlert, LuX } from "react-icons/lu";
 import { Link as RouterLink } from "react-router";
@@ -8,6 +8,7 @@ import { Link as RouterLink } from "react-router";
 import { StatsBucket, type JobSummary } from "../gen/ajs/v1/insights_pb";
 import { usePageChrome } from "../shell/pageChrome";
 import { statusStyle } from "../theme";
+import { ChartBoundary } from "../ui/ChartBoundary";
 import { CountBadge } from "../ui/CountBadge";
 import { PageHeader } from "../ui/PageHeader";
 import { StateIcon } from "../ui/StateIcon";
@@ -257,24 +258,6 @@ function Kpis({ failed }: { failed: Query<JobSummary[]> }) {
       </Grid>
     </Box>
   );
-}
-
-// ChartBoundary keeps a chart chunk that fails to load inside its card.
-class ChartBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (this.state.failed) {
-      return (
-        <Text color="fg.muted" fontSize="13px" role="alert">
-          The chart could not be loaded. Reload the page to try again.
-        </Text>
-      );
-    }
-    return this.props.children;
-  }
 }
 
 function RunsOverTime({ range, setRange }: { range: RangeKey; setRange: (r: RangeKey) => void }) {

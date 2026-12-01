@@ -14,6 +14,7 @@ const pages = [
   { label: "Jobs", to: "/jobs" },
   { label: "Runs", to: "/runs" },
   { label: "Schedules", to: "/schedules" },
+  { label: "Insights", to: "/insights" },
   { label: "Calendars", to: "/calendars" },
 ];
 

@@ -15,6 +15,7 @@ import { useSession } from "./useSession";
 const CalendarPage = lazyPage(() => import("./pages/CalendarPage").then((m) => m.CalendarPage));
 const CalendarsPage = lazyPage(() => import("./pages/CalendarsPage").then((m) => m.CalendarsPage));
 const HomePage = lazyPage(() => import("./pages/HomePage").then((m) => m.HomePage));
+const InsightsPage = lazyPage(() => import("./pages/InsightsPage").then((m) => m.InsightsPage));
 const JobPage = lazyPage(() => import("./pages/job/JobPage").then((m) => m.JobPage));
 const JobOverviewTab = lazyPage(() => import("./pages/job/OverviewTab").then((m) => m.OverviewTab));
 const JobDetailsTab = lazyPage(() => import("./pages/job/DetailsTab").then((m) => m.DetailsTab));
@@ -79,6 +80,7 @@ function Shell() {
             <Route path="/runs/:id/:view" element={<RunViewRedirect />} />
             <Route path="/runs/:id/*" element={<NotFound />} />
             <Route path="/schedules" element={<SchedulesPage />} />
+            <Route path="/insights" element={<InsightsPage />} />
             <Route path="/calendars" element={<CalendarsPage />} />
             <Route path="/calendars/:name" element={<CalendarPage />} />
             <Route path="*" element={<NotFound />} />
