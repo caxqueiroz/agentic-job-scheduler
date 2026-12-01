@@ -97,10 +97,21 @@ function useSeriesChart(data: ChartRow[], series: ChartSeries[], stacked: boolea
   });
 }
 
+type BarProps = CommonProps & {
+  stacked?: boolean;
+  // Formats the y axis, the tooltip and the table (a cost); without it the
+  // axis counts in whole numbers.
+  valueFormat?: Format;
+  // Called with the row's index and the series' key when a bar is clicked;
+  // the bars then show a pointer.
+  onBarClick?: (index: number, seriesKey: string) => void;
+};
+
 // BarChart draws one bar per series for each row, stacked or side by side.
-export function BarChart({ stacked = false, height = 240, ...props }: CommonProps & { stacked?: boolean }) {
+export function BarChart({ stacked = false, height = 240, valueFormat, onBarClick, ...props }: BarProps) {
   const { data, series, xKey, ariaLabel, yUnit } = props;
   const chart = useSeriesChart(data, series, stacked);
+  const format = valueFormat ?? plain;
   return (
     <Box>
       <Box role="img" aria-label={ariaLabel}>
@@ -109,8 +120,17 @@ export function BarChart({ stacked = false, height = 240, ...props }: CommonProp
           <RechartsBarChart data={chart.data} margin={{ left: 0, right: 12, top: 4 }}>
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
             <XAxis dataKey={chart.key(xKey)} {...xAxisProps} />
-            <YAxis {...yAxisProps} allowDecimals={false} tickFormatter={(v: number) => `${v}${yUnit ?? ""}`} />
-            <Tooltip cursor={false} animationDuration={100} content={<Chart.Tooltip />} />
+            <YAxis
+              {...yAxisProps}
+              width={valueFormat ? 52 : yAxisProps.width}
+              allowDecimals={valueFormat !== undefined}
+              tickFormatter={(v: number) => (valueFormat ? valueFormat(v) : `${v}${yUnit ?? ""}`)}
+            />
+            <Tooltip
+              cursor={false}
+              animationDuration={100}
+              content={<Chart.Tooltip formatter={valueFormat && ((v: string | number) => (typeof v === "number" ? valueFormat(v) : String(v)))} />}
+            />
             {series.length > 1 && <Legend content={<Chart.Legend />} />}
             {chart.series.map((s) => (
               <Bar
@@ -119,24 +139,29 @@ export function BarChart({ stacked = false, height = 240, ...props }: CommonProp
                 dataKey={chart.key(s.name)}
                 fill={chart.color(s.color)}
                 stackId={s.stackId}
+                cursor={onBarClick ? "pointer" : undefined}
+                onClick={onBarClick && ((_: unknown, index: number) => onBarClick(index, String(s.name)))}
               />
             ))}
           </RechartsBarChart>
           </ResponsiveContainer>
         </Chart.Root>
       </Box>
-      <DataTable {...props} format={plain} />
+      <DataTable {...props} format={format} />
     </Box>
   );
 }
 
 // LineChart draws one line per series. valueFormat formats the y axis, the
-// tooltip and the table (a duration, a cost).
+// tooltip and the table (a duration, a cost). A row without a series' value
+// is a gap in that line. onPointClick is called with the index of the row
+// clicked; the chart then shows a pointer.
 export function LineChart({
   height = 240,
   valueFormat = plain,
+  onPointClick,
   ...props
-}: CommonProps & { valueFormat?: Format }) {
+}: CommonProps & { valueFormat?: Format; onPointClick?: (index: number) => void }) {
   const { data, series, xKey, ariaLabel } = props;
   const chart = useSeriesChart(data, series, false);
   return (
@@ -144,7 +169,18 @@ export function LineChart({
       <Box role="img" aria-label={ariaLabel}>
         <Chart.Root chart={chart} h={`${height}px`} aspectRatio="auto">
           <ResponsiveContainer width="100%" height="100%">
-          <RechartsLineChart data={chart.data} margin={{ left: 0, right: 12, top: 4 }}>
+          <RechartsLineChart
+            data={chart.data}
+            margin={{ left: 0, right: 12, top: 4 }}
+            style={onPointClick ? { cursor: "pointer" } : undefined}
+            onClick={
+              onPointClick &&
+              ((state) => {
+                const i = Number(state.activeTooltipIndex ?? NaN);
+                if (Number.isInteger(i)) onPointClick(i);
+              })
+            }
+          >
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
             <XAxis dataKey={chart.key(xKey)} {...xAxisProps} />
             <YAxis {...yAxisProps} width={52} tickFormatter={(v: number) => valueFormat(v)} />

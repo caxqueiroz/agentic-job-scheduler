@@ -8,7 +8,7 @@ describe("app shell", () => {
   it("links the pages and marks the current one", async () => {
     renderApp(backend({ namespace: "team-blue" }), "/runs");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Calendars"]);
+    expect(within(nav).getAllByRole("link").map((a) => a.textContent)).toEqual(["Home", "Jobs", "Runs", "Schedules", "Insights", "Calendars"]);
     expect(within(nav).getByRole("link", { name: "Runs" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Jobs" })).not.toHaveAttribute("aria-current");
     for (const l of within(nav).getAllByRole("link")) {

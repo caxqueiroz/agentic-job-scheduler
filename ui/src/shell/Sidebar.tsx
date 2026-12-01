@@ -1,18 +1,19 @@
 import { Box, Flex, Link, Text } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
-import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
+import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuChartColumn, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
 import { NavLink } from "react-router";
 
 import { UserMenu } from "./UserMenu";
 
 type RailItem = { to: string; label: string; icon: IconType; end?: boolean };
 
-// Pages that do not exist yet get no item. Admin and Insights come later.
+// Pages that do not exist yet get no item. Admin comes later.
 const railItems: RailItem[] = [
   { to: "/", label: "Home", icon: LuHouse, end: true },
   { to: "/jobs", label: "Jobs", icon: LuListChecks },
   { to: "/runs", label: "Runs", icon: LuPlay },
   { to: "/schedules", label: "Schedules", icon: LuCalendarClock },
+  { to: "/insights", label: "Insights", icon: LuChartColumn },
   { to: "/calendars", label: "Calendars", icon: LuCalendarDays },
 ];
 
