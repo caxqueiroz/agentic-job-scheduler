@@ -16,6 +16,7 @@ import { useSearchState } from "../../useSearchState";
 import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
 import { AppLink } from "../../ui/AppLink";
+import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { JsonView } from "../../ui/JsonView";
 import { Panel } from "../../ui/Panel";
@@ -240,21 +241,6 @@ function EventsSection({ name, version }: { name: string; version: number }) {
         </Button>
       )}
     </Section>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
-  return (
-    <Button size="xs" variant="outline" aria-label={`Copy ${text}`} onClick={copy}>
-      {copied ? "Copied" : "Copy"}
-    </Button>
   );
 }
 
