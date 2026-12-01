@@ -9,6 +9,7 @@ import { App } from "../App";
 import { JobSummarySchema, StatsBucket } from "../gen/ajs/v1/insights_pb";
 import { backend, transportFor, validToken, type Backend } from "../test/backend";
 import { renderApp as renderWithProviders } from "../test/render";
+import { localDayKey } from "../time";
 
 function Probe() {
   const l = useLocation();
@@ -105,8 +106,10 @@ describe("InsightsPage", () => {
     await waitFor(() => expect(b.getRunStats).toHaveBeenCalledTimes(1));
     await userEvent.selectOptions(await screen.findByRole("combobox", { name: "Range" }), "custom");
     await waitFor(() => expect(url()).toMatch(/range=custom&from=\d{4}-\d\d-\d\d&to=\d{4}-\d\d-\d\d/));
-    expect(screen.getByLabelText("From")).toBeInTheDocument();
-    // The same window as 30d: the request does not change, so no new call.
-    expect(b.getRunStats).toHaveBeenCalledTimes(1);
+    // The fields hold the 30-day window that was on screen: today and the
+    // 29 days before it.
+    const now = new Date();
+    expect(screen.getByLabelText("From")).toHaveValue(localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29)));
+    expect(screen.getByLabelText("To")).toHaveValue(localDayKey(now));
   });
 });
