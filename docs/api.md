@@ -119,8 +119,14 @@ the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
 `ListRuns` filters by job, statuses, triggers, creation time, `late`
 (only runs that went past their job's `late_after`), `waiting_for_approval`
-(runs with an approval still waiting) and `waiting_for_event` (runs waiting
-for an event), newest first.
+(runs with an approval still waiting), `waiting_for_event` (runs waiting
+for an event) and `failure_classes` (failed runs whose stored cause is one of
+these), newest first. A background classifier in the API stores each failed
+run's cause in `run_failure_classes` with the same rules as
+`ExplainFailure` (never a language model), newest first, and works through
+older runs the same way; a run it cannot explain is stored as
+`FAILURE_CLASS_UNSPECIFIED`. A fresh failure matches the filter within one
+`AJS_FAILURE_CLASSIFIER_INTERVAL`.
 A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
 late it is: until it ends, now minus `late_at`; after, `finished_at` minus
 `late_at`.
@@ -466,6 +472,7 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
 | `PORT` | `8080` | API port |
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
+| `AJS_FAILURE_CLASSIFIER_INTERVAL` | `30s` | How often failed runs get their cause stored for the Insights page and the `failure_classes` filter |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
 | `AJS_SECRET_KEY` | unset | Base64 of 32 bytes (`openssl rand -base64 32`) that seals Slack webhook URLs. Unset: Slack alerts are off |
 | `AJS_UI_URL` | unset | UI base URL for the run link in alerts |
