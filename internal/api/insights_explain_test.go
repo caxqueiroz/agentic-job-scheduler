@@ -228,6 +228,9 @@ func TestInsightsQueryPlans(t *testing.T) {
 			t.Fatalf("seed open waits: %v", err)
 		}
 	}
+	if _, err := pool.Exec(ctx, seedFailureClasses); err != nil {
+		t.Fatalf("seed failure classes: %v", err)
+	}
 	if _, err := pool.Exec(ctx, "ANALYZE"); err != nil {
 		t.Fatalf("analyze: %v", err)
 	}
@@ -283,6 +286,15 @@ func TestInsightsQueryPlans(t *testing.T) {
 			_, err := q.CountRunOutcomesForJobs(ctx, db.CountRunOutcomesForJobsParams{NamespaceID: nsA, JobIds: allJobs, FromTime: now.AddDate(0, 0, -90)})
 			return err
 		}},
+		// Every job over 7 days reads 14 days of runs (the previous period too).
+		{"GetJobStats all jobs 7d", true, func() error {
+			_, err := q.GetJobStats(ctx, db.GetJobStatsParams{NamespaceID: nsA, FromTime: now.AddDate(0, 0, -7), ToTime: now.Add(time.Hour), PrevFrom: now.AddDate(0, 0, -14)})
+			return err
+		}},
+		{"GetJobStats all jobs 30d (broad)", false, func() error {
+			_, err := q.GetJobStats(ctx, db.GetJobStatsParams{NamespaceID: nsA, FromTime: now.AddDate(0, 0, -30), ToTime: now.Add(time.Hour), PrevFrom: now.AddDate(0, 0, -60)})
+			return err
+		}},
 	}
 	// This PR's queries: selective, bounded by the job (or the 25 runs), and
 	// never reading more of runs or task_runs than that.
@@ -322,6 +334,16 @@ func TestInsightsQueryPlans(t *testing.T) {
 			_, err := q.ListJobEventWaits(ctx, db.ListJobEventWaitsParams{NamespaceID: nsB, JobID: jobB, OpenOnly: true, RowLimit: 51})
 			return err
 		}},
+		// About 3,300 of plan-a's runs in the last 30 days failed: only those are read.
+		{name: "GetFailureStats all jobs 30d", maxRuns: 4000, minRuns: 1000, run: func() error {
+			_, err := q.GetFailureStats(ctx, db.GetFailureStatsParams{Tz: "Europe/Paris", NamespaceID: nsA, FromTime: now.AddDate(0, 0, -30), ToTime: now.Add(time.Hour)})
+			return err
+		}},
+		// The job has about 250 runs in 90 days.
+		{name: "GetFailureStats one job 90d", maxRuns: 300, minRuns: 10, run: func() error {
+			_, err := q.GetFailureStats(ctx, db.GetFailureStatsParams{Tz: "UTC", NamespaceID: nsA, FromTime: now.AddDate(0, 0, -90), ToTime: now.Add(time.Hour), JobID: &oneJob})
+			return err
+		}},
 	}
 	for _, tc := range planCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -344,6 +366,32 @@ func TestInsightsQueryPlans(t *testing.T) {
 			}
 		})
 	}
+	// The classifier's claim in its normal state: every failed run but a few
+	// new ones has a class. It must read failed runs only, through an index,
+	// and not scan runs; with an empty backlog it still walks every failed
+	// run (an anti-join has no shortcut), which the log line records.
+	t.Run("ClaimUnclassifiedFailedRuns", func(t *testing.T) {
+		var nFailed int
+		if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE status = 'failed'").Scan(&nFailed); err != nil {
+			t.Fatal(err)
+		}
+		claimed, err := q.ClaimUnclassifiedFailedRuns(ctx, 100)
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+		if len(claimed) != unclassifiedSeeded {
+			t.Fatalf("claimed %d runs, want the %d unclassified", len(claimed), unclassifiedSeeded)
+		}
+		root, pretty := explainAnalyze(t, ctx, pool, tap)
+		if scans := seqScans(root, "runs", "run_failure_classes"); len(scans) > 0 {
+			t.Errorf("Seq Scan on %v\n%s", scans, pretty)
+		}
+		n := rowsExamined(root, "runs")
+		t.Logf("ClaimUnclassifiedFailedRuns: examined %v rows of runs (%d failed of 55000)\n%s", n, nFailed, pretty)
+		if n > float64(nFailed) {
+			t.Errorf("plan examined %v rows of runs, want at most the %d failed ones\n%s", n, nFailed, pretty)
+		}
+	})
 	// Nothing in the seed waits for an event and no approval waits, the normal
 	// state. The query must start from the small waiting side and not walk the
 	// newest runs one by one looking for a match.
@@ -412,6 +460,19 @@ INSERT INTO event_waits (namespace_id, run_id, task_id, job_id, name, since, sta
 SELECT r.namespace_id, r.id, 'wait', r.job_id, 'close', r.created_at, r.created_at, r.created_at + interval '1 day',
        'timed_out'
 FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '4')`}
+
+// unclassifiedSeeded is how many failed runs seedFailureClasses leaves
+// without a class.
+const unclassifiedSeeded = 5
+
+// seedFailureClasses classifies every failed run but the 5 newest, the
+// classifier's normal state: it keeps up, so only fresh failures wait.
+const seedFailureClasses = `
+INSERT INTO run_failure_classes (namespace_id, run_id, failure_class, task_id)
+SELECT namespace_id, id, 6, ''
+FROM runs WHERE status = 'failed'
+ORDER BY finished_at DESC NULLS LAST, id
+OFFSET 5`
 
 // recentRunIDs returns the IDs of a job's newest runs.
 func recentRunIDs(ctx context.Context, pool *pgxpool.Pool, ns, job uuid.UUID, n int) ([]uuid.UUID, error) {
