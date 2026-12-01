@@ -42,7 +42,12 @@ export function AdminPage() {
   const isAdmin = hasScope(session?.scopes ?? [], Scope.ADMIN);
   const key = useParams().tab ?? "";
   const tab = adminTabs.find((t) => t.key === key);
-  usePageChrome({ crumbs: tab && isAdmin ? [{ value: "Admin" }, { value: tab.label }] : [{ value: "Admin" }] });
+  usePageChrome({
+    crumbs:
+      tab && isAdmin
+        ? [{ value: "Admin" }, { value: tab.label }]
+        : [{ value: "Admin" }],
+  });
 
   if (!isAdmin) {
     return (
@@ -59,7 +64,13 @@ export function AdminPage() {
   return (
     <>
       <PageHeader title="Admin" hideTitle />
-      <Box as="nav" aria-label="Admin pages" overflowX="auto" borderBottomWidth="1px" mb="4">
+      <Box
+        as="nav"
+        aria-label="Admin pages"
+        overflowX="auto"
+        borderBottomWidth="1px"
+        mb="4"
+      >
         <Flex gap="1" minW="max-content">
           {adminTabs.map((t) => (
             <Link
@@ -74,7 +85,13 @@ export function AdminPage() {
               borderColor="transparent"
               mb="-1px"
               _hover={{ color: "fg" }}
-              css={{ "&[aria-current=page]": { color: "var(--chakra-colors-fg)", fontWeight: "semibold", borderColor: "currentColor" } }}
+              css={{
+                "&[aria-current=page]": {
+                  color: "var(--chakra-colors-fg)",
+                  fontWeight: "semibold",
+                  borderColor: "currentColor",
+                },
+              }}
             >
               <NavLink to={`/admin/${t.key}`}>{t.label}</NavLink>
             </Link>
