@@ -1,0 +1,176 @@
+import { timestampFromMs } from "@bufbuild/protobuf/wkt";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+
+import { Scope } from "../../gen/ajs/v1/token_pb";
+import { backend, renderPage, token } from "../../test/backend";
+import { TokensTab } from "./TokensTab";
+
+function fake() {
+  return backend({
+    scopes: [Scope.ADMIN],
+    tokenName: "admin-ui",
+    tokens: [
+      token("t-ci", "ci", { scopes: [Scope.RUN] }),
+      token("t-old", "old", {
+        scopes: [Scope.READ],
+        revokedAt: timestampFromMs(1000),
+      }),
+      token("t-admin", "admin-ui", { scopes: [Scope.ADMIN] }),
+    ],
+  });
+}
+
+function show(b: ReturnType<typeof backend>) {
+  return renderPage(b, <TokensTab />, "/admin/tokens");
+}
+
+describe("TokensTab", () => {
+  it("lists active tokens, marks the current one, and shows revoked on request", async () => {
+    show(fake());
+    const table = await screen.findByRole("table", { name: "Tokens" });
+    expect(within(table).getByText("ci")).toBeInTheDocument();
+    expect(within(table).getByText("admin-ui")).toBeInTheDocument();
+    expect(within(table).getByText("This token")).toBeInTheDocument();
+    expect(within(table).getByText("Run")).toBeInTheDocument();
+    expect(within(table).getByText("Admin")).toBeInTheDocument();
+    expect(within(table).queryByText("old")).toBeNull();
+
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Show revoked" }),
+    );
+    expect(within(table).getByText("old")).toBeInTheDocument();
+    expect(within(table).getByText("Revoked")).toBeInTheDocument();
+  });
+
+  it("validates the new token form", async () => {
+    show(fake());
+    await userEvent.click(
+      await screen.findByRole("button", { name: /New token/ }),
+    );
+    const dlg = await screen.findByRole("dialog", { name: "New token" });
+    expect(within(dlg).getByRole("checkbox", { name: "Read" })).toBeChecked();
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    expect(
+      await within(dlg).findByText("Name is required"),
+    ).toBeInTheDocument();
+
+    await userEvent.type(within(dlg).getByLabelText("Name"), "x".repeat(201));
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    expect(
+      await within(dlg).findByText("At most 200 characters"),
+    ).toBeInTheDocument();
+
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Read" }));
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    expect(
+      await within(dlg).findByText("Pick at least one scope"),
+    ).toBeInTheDocument();
+  });
+
+  it("creates a token, shows the secret once, and drops it on close", async () => {
+    const b = fake();
+    show(b);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /New token/ }),
+    );
+    let dlg = await screen.findByRole("dialog", { name: "New token" });
+    await userEvent.type(within(dlg).getByLabelText("Name"), "deploy-bot");
+    await userEvent.click(within(dlg).getByRole("checkbox", { name: "Run" }));
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    await waitFor(() => expect(b.createToken).toHaveBeenCalledOnce());
+    expect(b.createToken.mock.calls[0]![0]).toMatchObject({
+      name: "deploy-bot",
+      scopes: [Scope.READ, Scope.RUN],
+    });
+    const box = await within(dlg).findByRole("group", { name: "Token secret" });
+    expect(within(box).getByText("ajs_new-secret")).toBeInTheDocument();
+    expect(
+      await screen.findByText("deploy-bot", { selector: "td *, td" }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(within(dlg).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.queryByText("ajs_new-secret")).toBeNull(),
+    );
+
+    await userEvent.click(screen.getByRole("button", { name: /New token/ }));
+    dlg = await screen.findByRole("dialog", { name: "New token" });
+    expect(screen.queryByText("ajs_new-secret")).toBeNull();
+    expect(within(dlg).getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("revokes a token after a confirm that names it", async () => {
+    const b = fake();
+    show(b);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Revoke ci" }),
+    );
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByText(/Revoke ci\?/)).toBeInTheDocument();
+    expect(within(dlg).queryByText(/signs you out/)).toBeNull();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(b.revokeToken).toHaveBeenCalledOnce());
+    expect(b.revokeToken.mock.calls[0]![0]).toMatchObject({ id: "t-ci" });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Revoke ci" })).toBeNull(),
+    );
+    expect(screen.queryByText("ci", { selector: "td *" })).toBeNull();
+  });
+
+  it("warns when the token being revoked is the current one", async () => {
+    show(fake());
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Revoke admin-ui" }),
+    );
+    const dlg = await screen.findByRole("dialog");
+    expect(
+      within(dlg).getByText(
+        "You are signed in with this token. Revoking it signs you out.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("revokes the token whose id was shown even if the list reorders while the confirm is open", async () => {
+    const b = fake();
+    show(b);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Revoke ci" }),
+    );
+    const dlg = await screen.findByRole("dialog");
+    b.tokens = [...b.tokens].reverse();
+    fireEvent.click(
+      screen.getByRole("button", { name: /Refresh/, hidden: true }),
+    );
+    await waitFor(() =>
+      expect(b.listTokens.mock.calls.length).toBeGreaterThan(1),
+    );
+    await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(b.revokeToken).toHaveBeenCalledOnce());
+    expect(b.revokeToken.mock.calls[0]![0]).toMatchObject({ id: "t-ci" });
+  });
+
+  it("loads more pages", async () => {
+    const b = backend({
+      scopes: [Scope.ADMIN],
+      tokens: Array.from({ length: 101 }, (_, i) =>
+        token(`t-${i}`, `tok-${i}`),
+      ),
+    });
+    show(b);
+    await screen.findByText("tok-0");
+    expect(screen.queryByText("tok-100")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("tok-100")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
+  });
+});
