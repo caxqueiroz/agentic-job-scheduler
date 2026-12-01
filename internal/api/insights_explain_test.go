@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -48,6 +49,22 @@ type planNode struct {
 	ActualRows  float64 `json:"Actual Rows"`
 	ActualLoops float64 `json:"Actual Loops"`
 	RowsRemoved float64 `json:"Rows Removed by Filter"`
+
+	IndexName string `json:"Index Name,omitempty"`
+	IndexCond string `json:"Index Cond,omitempty"`
+	Filter    string `json:"Filter,omitempty"`
+}
+
+// indexScansOn returns the index scan nodes on one table.
+func indexScansOn(n planNode, table string) []planNode {
+	var out []planNode
+	if n.Relation == table && n.IndexName != "" {
+		out = append(out, n)
+	}
+	for _, c := range n.Plans {
+		out = append(out, indexScansOn(c, table)...)
+	}
+	return out
 }
 
 // rowsExamined sums the rows the nodes on one table produced or filtered out,
@@ -63,9 +80,15 @@ func rowsExamined(n planNode, table string) float64 {
 	return total
 }
 
+// queryRower is a pool or a transaction.
+type queryRower interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // explainAnalyze executes the query the tap last saw under EXPLAIN (ANALYZE,
-// BUFFERS) and returns the plan root and its pretty text.
-func explainAnalyze(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tap *sqlTap) (planNode, string) {
+// BUFFERS) on pool (or a transaction) and returns the plan root and its
+// pretty text.
+func explainAnalyze(t *testing.T, ctx context.Context, pool queryRower, tap *sqlTap) (planNode, string) {
 	t.Helper()
 	q, args := tap.last()
 	var raw []byte
@@ -366,32 +389,92 @@ func TestInsightsQueryPlans(t *testing.T) {
 			}
 		})
 	}
-	// The classifier's claim in its normal state: every failed run but a few
-	// new ones has a class. It must read failed runs only, through an index,
-	// and not scan runs; with an empty backlog it still walks every failed
-	// run (an anti-join has no shortcut), which the log line records.
-	t.Run("ClaimUnclassifiedFailedRuns", func(t *testing.T) {
-		var nFailed int
-		if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE status = 'failed'").Scan(&nFailed); err != nil {
-			t.Fatal(err)
-		}
-		claimed, err := q.ClaimUnclassifiedFailedRuns(ctx, 100)
-		if err != nil {
-			t.Fatalf("run: %v", err)
-		}
-		if len(claimed) != unclassifiedSeeded {
-			t.Fatalf("claimed %d runs, want the %d unclassified", len(claimed), unclassifiedSeeded)
-		}
-		root, pretty := explainAnalyze(t, ctx, pool, tap)
-		if scans := seqScans(root, "runs", "run_failure_classes"); len(scans) > 0 {
-			t.Errorf("Seq Scan on %v\n%s", scans, pretty)
-		}
-		n := rowsExamined(root, "runs")
-		t.Logf("ClaimUnclassifiedFailedRuns: examined %v rows of runs (%d failed of 55000)\n%s", n, nFailed, pretty)
-		if n > float64(nFailed) {
-			t.Errorf("plan examined %v rows of runs, want at most the %d failed ones\n%s", n, nFailed, pretty)
-		}
-	})
+	// The classifier's claim, one namespace at a time, in its normal state:
+	// every failed run but the 5 newest of each namespace has a class. It reads
+	// failed runs of the namespace only, through an index, never a Seq Scan.
+	// How many it reads depends on the bounds the classifier passes.
+	var nFailedA int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM runs WHERE namespace_id = $1 AND status = 'failed'", nsA).Scan(&nFailedA); err != nil {
+		t.Fatal(err)
+	}
+	endOfTime := time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	claimCases := []struct {
+		name string
+		// prepare runs in the case's transaction and returns the claim's
+		// bounds.
+		prepare     func(t *testing.T, tx pgx.Tx) db.ClaimUnclassifiedFailedRunsParams
+		wantClaimed int
+		maxRuns     float64
+	}{
+		// Steady state: runs settled in the last 3 hours (the classifier uses
+		// the start of its last pass minus 10 minutes; the seed's 5 newest
+		// failed runs of plan-a are within 3 hours). Reads that window only.
+		{name: "steady", wantClaimed: unclassifiedSeeded, maxRuns: 100,
+			prepare: func(*testing.T, pgx.Tx) db.ClaimUnclassifiedFailedRunsParams {
+				return db.ClaimUnclassifiedFailedRunsParams{NamespaceID: nsA, AfterAt: now.Add(-3 * time.Hour), BeforeAt: endOfTime, BeforeID: uuid.Max, RowLimit: 100}
+			}},
+		// Backlog drain, cursor deep in the history with every older run
+		// unclassified: reads one batch below the cursor.
+		{name: "backlog below cursor", wantClaimed: 100, maxRuns: 100,
+			prepare: func(t *testing.T, tx pgx.Tx) db.ClaimUnclassifiedFailedRunsParams {
+				p := db.ClaimUnclassifiedFailedRunsParams{NamespaceID: nsA, RowLimit: 100}
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(finished_at, created_at), id FROM runs
+					WHERE namespace_id = $1 AND status = 'failed'
+					ORDER BY COALESCE(finished_at, created_at) DESC, id DESC OFFSET 2000 LIMIT 1`, nsA).Scan(&p.BeforeAt, &p.BeforeID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := tx.Exec(ctx, `DELETE FROM run_failure_classes c USING runs r
+					WHERE c.namespace_id = $1 AND r.namespace_id = c.namespace_id AND r.id = c.run_id
+					  AND (COALESCE(r.finished_at, r.created_at), r.id) < ($2, $3)`, nsA, p.BeforeAt, p.BeforeID); err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}},
+		// The first pass after a start, with nothing left to drain: walks the
+		// namespace's failed runs once through the index (the anti-join has
+		// no shortcut), then the classifier is in the steady state.
+		{name: "backlog from the top, mostly classified", wantClaimed: unclassifiedSeeded, maxRuns: float64(nFailedA),
+			prepare: func(*testing.T, pgx.Tx) db.ClaimUnclassifiedFailedRunsParams {
+				return db.ClaimUnclassifiedFailedRunsParams{NamespaceID: nsA, BeforeAt: endOfTime, BeforeID: uuid.Max, RowLimit: 100}
+			}},
+	}
+	for _, tc := range claimCases {
+		t.Run("ClaimUnclassifiedFailedRuns "+tc.name, func(t *testing.T) {
+			tx, err := pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			claimed, err := q.WithTx(tx).ClaimUnclassifiedFailedRuns(ctx, tc.prepare(t, tx))
+			if err != nil {
+				t.Fatalf("run: %v", err)
+			}
+			if len(claimed) != tc.wantClaimed {
+				t.Fatalf("claimed %d runs, want %d", len(claimed), tc.wantClaimed)
+			}
+			for _, r := range claimed {
+				if r.NamespaceID != nsA {
+					t.Fatalf("claimed a run of namespace %s", r.NamespaceID)
+				}
+			}
+			root, pretty := explainAnalyze(t, ctx, tx, tap)
+			if scans := seqScans(root, "runs", "run_failure_classes"); len(scans) > 0 {
+				t.Errorf("Seq Scan on %v\n%s", scans, pretty)
+			}
+			n := rowsExamined(root, "runs")
+			t.Logf("examined %v rows of runs (%d failed in the namespace, limit %v)", n, nFailedA, tc.maxRuns)
+			// Every bound, the keyset included, must be an index condition:
+			// as a filter the claim would walk from the top on every pass.
+			scans := indexScansOn(root, "runs")
+			if len(scans) != 1 || scans[0].IndexName != "runs_failed_settled_idx" ||
+				!strings.Contains(scans[0].IndexCond, "ROW(") || !strings.Contains(scans[0].IndexCond, "namespace_id") {
+				t.Errorf("claim does not seek runs_failed_settled_idx with its bounds\n%s", pretty)
+			}
+			if n < float64(tc.wantClaimed) || n > tc.maxRuns {
+				t.Errorf("plan examined %v rows of runs, want %d to %v\n%s", n, tc.wantClaimed, tc.maxRuns, pretty)
+			}
+		})
+	}
 	// Nothing in the seed waits for an event and no approval waits, the normal
 	// state. The query must start from the small waiting side and not walk the
 	// newest runs one by one looking for a match.
@@ -461,18 +544,22 @@ SELECT r.namespace_id, r.id, 'wait', r.job_id, 'close', r.created_at, r.created_
        'timed_out'
 FROM runs r WHERE r.namespace_id = $1 AND (r.job_id = $2 OR right(r.workflow_id, 1) = '4')`}
 
-// unclassifiedSeeded is how many failed runs seedFailureClasses leaves
-// without a class.
+// unclassifiedSeeded is how many failed runs of each namespace
+// seedFailureClasses leaves without a class.
 const unclassifiedSeeded = 5
 
-// seedFailureClasses classifies every failed run but the 5 newest, the
-// classifier's normal state: it keeps up, so only fresh failures wait.
+// seedFailureClasses classifies every failed run but the 5 newest of each
+// namespace, the classifier's normal state: it keeps up, so only fresh
+// failures wait.
 const seedFailureClasses = `
 INSERT INTO run_failure_classes (namespace_id, run_id, failure_class, task_id)
 SELECT namespace_id, id, 6, ''
-FROM runs WHERE status = 'failed'
-ORDER BY finished_at DESC NULLS LAST, id
-OFFSET 5`
+FROM (
+    SELECT namespace_id, id,
+        row_number() OVER (PARTITION BY namespace_id ORDER BY COALESCE(finished_at, created_at) DESC, id DESC) AS rn
+    FROM runs WHERE status = 'failed'
+) f
+WHERE rn > 5`
 
 // recentRunIDs returns the IDs of a job's newest runs.
 func recentRunIDs(ctx context.Context, pool *pgxpool.Pool, ns, job uuid.UUID, n int) ([]uuid.UUID, error) {

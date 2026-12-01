@@ -36,14 +36,19 @@ type Querier interface {
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
-	// Background classifier only: failed runs with no stored cause, newest
-	// first, across namespaces (each row carries its namespace, and every
-	// follow-up query is scoped by it). Run inside a transaction: the row locks
-	// keep API replicas from classifying the same run, and NO KEY UPDATE still
-	// lets other tables insert rows that reference the run (retries, alerts,
-	// summaries). A run that finished in the last 10 seconds waits, so task rows
-	// the orchestrator indexes late land before it is classified.
-	ClaimUnclassifiedFailedRuns(ctx context.Context, rowLimit int32) ([]ClaimUnclassifiedFailedRunsRow, error)
+	// Background classifier only: one namespace's failed runs with no stored
+	// cause, newest settled first (settled_at is finished_at, or created_at when
+	// a failed run has none), settled after @after_at and strictly before the
+	// keyset (@before_at, @before_id). The classifier drains old runs by moving
+	// the keyset down, then reads only recent ones with @after_at. "No bound" is
+	// a far-future keyset or a zero @after_at, never an OR, so every bound stays
+	// an index condition on runs_failed_settled_idx. Run inside a transaction:
+	// the row locks keep API replicas from classifying the same run, and NO KEY
+	// UPDATE still lets other tables insert rows that reference the run
+	// (retries, alerts, summaries). A run that finished in the last 10 seconds
+	// waits, so task rows the orchestrator indexes late land before it is
+	// classified.
+	ClaimUnclassifiedFailedRuns(ctx context.Context, arg ClaimUnclassifiedFailedRunsParams) ([]ClaimUnclassifiedFailedRunsRow, error)
 	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
 	// Finished runs created since from, by outcome, per job.
 	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
