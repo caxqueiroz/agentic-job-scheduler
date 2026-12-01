@@ -97,15 +97,12 @@ describe("InsightsPage", () => {
   });
 
   it("the success rate shows a decimal when some run failed, and the cost is exact", async () => {
-    open(backend({ runStats: { buckets: [{ succeeded: 1316, failed: 4, costPusd: 120_000n }], total: { succeeded: 1316, failed: 4, costPusd: 120_000n } } }));
+    open(backend({ runStats: { buckets: [{ succeeded: 1316, failed: 4 }], total: { succeeded: 1316, failed: 4, costPusd: 120_000n } } }));
     const rate = (await screen.findByRole("heading", { name: "Success rate", level: 2 })).closest("section") as HTMLElement;
     expect(await within(rate).findByText("99.7% of 1320 finished")).toBeInTheDocument();
     const cost = (await screen.findByRole("heading", { name: "Cost", level: 2 })).closest("section") as HTMLElement;
     // The job Overview's exact formatter, never 1.2e-7.
     expect(await within(cost).findByText("$0.00000012")).toBeInTheDocument();
-    // The chart's table (its tooltip and axis format) has no exponent either.
-    const table = await within(cost).findByRole("table", { name: "Cost in dollars" });
-    expect(table.textContent).toContain("$0.00000012");
     expect(screen.getByRole("main").textContent).not.toMatch(/\de-\d/);
   });
 

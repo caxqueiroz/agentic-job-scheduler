@@ -17,7 +17,7 @@ vi.mock("recharts", async (importOriginal) => {
   };
 });
 
-const row = (day: string, rate: number): TrendRow => ({
+const row = (day: string, rate: number, cost = 0): TrendRow => ({
   day,
   window: { from: new Date(day), to: new Date(day) },
   succeeded: 0,
@@ -27,16 +27,26 @@ const row = (day: string, rate: number): TrendRow => ({
   cancelled: 0,
   rate,
   late: 0,
-  cost: 0,
+  cost,
   costIncomplete: false,
 });
+
+const yTicks = (name: string) =>
+  [...screen.getByRole("img", { name }).querySelectorAll(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value")].map((t) => t.textContent ?? "");
 
 describe("TrendChart rate", () => {
   it("tops the y axis at 100%", () => {
     renderApp(<TrendChart kind="rate" rows={[row("2026-11-01", 99.7), row("2026-11-02", 100)]} job="" height={200} />);
-    const ticks = [...screen.getByRole("img", { name: "Success rate" }).querySelectorAll(".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value")].map(
-      (t) => t.textContent ?? "",
-    );
-    expect(ticks).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+    expect(yTicks("Success rate")).toEqual(["0%", "25%", "50%", "75%", "100%"]);
+  });
+});
+
+describe("TrendChart cost", () => {
+  it("never shows a tiny cost in scientific notation, on the axis or in the table", () => {
+    renderApp(<TrendChart kind="cost" rows={[row("2026-11-01", 0, 1.2e-7), row("2026-11-02", 0, 3.4e-7)]} job="" height={200} />);
+    const ticks = yTicks("Cost in dollars");
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const t of ticks) expect(t).not.toMatch(/e-/);
+    expect(screen.getByRole("table", { name: "Cost in dollars" }).textContent).toContain("$0.00000012");
   });
 });
