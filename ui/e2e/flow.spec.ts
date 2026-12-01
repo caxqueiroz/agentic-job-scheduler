@@ -738,7 +738,7 @@ test("insights: trends render, a failed run shows by cause and a heatmap cell op
   for (const title of ["Runs", "Success rate", "Duration", "Late runs", "Cost"]) {
     await expect(trends.getByRole("heading", { name: title, exact: true })).toBeVisible();
   }
-  await expect(trends).toContainText(/\b1 run\b/);
+  await expect(trends.getByText("1 run", { exact: true })).toBeVisible();
 
   // The cause card shows the failure once it is classified (the classifier
   // skips runs that finished in the last 10 seconds).
