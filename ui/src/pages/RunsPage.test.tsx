@@ -1,10 +1,13 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLocation } from "react-router";
 import { describe, expect, it } from "vitest";
 
+import { App } from "../App";
 import { FailureClass, RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
-import { backend, renderApp, run, t0 } from "../test/backend";
+import { backend, renderApp, run, t0, transportFor, validToken } from "../test/backend";
+import { renderApp as renderWithProviders } from "../test/render";
 import { rgb, rootToken, underlinesOnFocus } from "../test/style";
 
 const id = (n: number) => `${String(n).repeat(8)}-0000-0000-0000-00000000000${n}`;
@@ -33,6 +36,28 @@ describe("RunsPage", () => {
         expect.objectContaining({ failureClasses: [FailureClass.TIMEOUT, FailureClass.RATE_LIMIT] }),
       ),
     );
+  });
+
+  it("choosing a cause puts ?class= in the URL and sends failureClasses", async () => {
+    function Probe() {
+      const l = useLocation();
+      return <output data-testid="url">{l.pathname + l.search}</output>;
+    }
+    const b = backend();
+    sessionStorage.setItem("ajs.token", validToken);
+    renderWithProviders(
+      <>
+        <App makeTransport={transportFor(b)} />
+        <Probe />
+      </>,
+      { initialEntries: ["/runs"] },
+    );
+    await screen.findByText("1 runs");
+    await userEvent.click(screen.getByRole("button", { name: "Cause" }));
+    await userEvent.click(await screen.findByRole("menuitemcheckbox", { name: /timeout/i }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ failureClasses: [FailureClass.TIMEOUT] })));
+    expect(screen.getByTestId("url").textContent).toBe("/runs?class=timeout");
+    expect(await screen.findByRole("button", { name: /Cause · 1/ })).toBeInTheDocument();
   });
 
   it("shows the Jobs | Runs tabs with Runs selected", async () => {
