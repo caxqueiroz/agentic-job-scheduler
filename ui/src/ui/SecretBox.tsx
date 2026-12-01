@@ -36,8 +36,10 @@ export function SecretBox({ label, secret }: { label: string; secret: string }) 
           {copied ? "Copied" : "Copy"}
         </Button>
       </Flex>
-      <Flex align="center" gap="1.5" mt="2" fontSize="sm" color="fg.warning">
-        <LuTriangleAlert aria-hidden />
+      <Flex align="center" gap="1.5" mt="2" fontSize="sm">
+        <Box as="span" color="fg.warning" display="inline-flex">
+          <LuTriangleAlert aria-hidden />
+        </Box>
         <Text>Copy this now. You won't see it again.</Text>
       </Flex>
     </Box>

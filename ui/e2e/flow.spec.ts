@@ -939,6 +939,10 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
     ["Schedules (month)", "/schedules?view=month"],
     ["Calendars", "/calendars"],
     ["Calendar", `/calendars/${calendar}`],
+    ["Admin, tokens", "/admin/tokens"],
+    ["Admin, webhooks", "/admin/webhooks"],
+    ["Admin, Slack", "/admin/slack"],
+    ["Admin, about", "/admin/about"],
   ];
 
   await signIn(page);
@@ -976,4 +980,94 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
   for (const p of await lowContrast(page)) problems.push(`Send event dialog: ${p}`);
 
   expect(problems).toEqual([]);
+});
+
+// The Admin page, with the e2e token (scope admin): create and revoke a
+// token, create and delete a run webhook, read the Slack status and the
+// About tab. It never sets a Slack URL: e2e never calls Slack. The secrets
+// shown are the server's own and are not written down anywhere.
+test("admin: tokens, webhooks, Slack status and About", async ({ page, request }, info) => {
+  test.skip(token === "", "AJS_E2E_TOKEN is not set: run through deploy/smoke.sh e2e");
+  const stamp = Date.now();
+  const jobName = `e2e-admin-${info.project.name}-${stamp}`;
+  const tokenName = `e2e-bot-${info.project.name}-${stamp}`;
+  const runID = await deployAndStart(request, jobName);
+  try {
+    await signIn(page);
+    await page.goto("/admin/tokens");
+    await expect(page.getByRole("heading", { name: "Admin", level: 1 })).toBeAttached();
+    await expect(page.getByText("Needs an admin token")).toHaveCount(0);
+
+    // Tokens: create one with the Read scope; its secret shows once.
+    await page.getByRole("button", { name: "New token" }).click();
+    const create = page.getByRole("dialog", { name: "New token" });
+    await create.getByLabel("Name").fill(tokenName);
+    // Read is ticked by default.
+    await expect(create.getByRole("checkbox", { name: "Read" })).toBeChecked();
+    await create.getByRole("button", { name: "Create token" }).click();
+    const secretBox = create.getByRole("group", { name: "Token secret" });
+    await expect(secretBox).toBeVisible();
+    await expect(secretBox.getByRole("button", { name: "Copy" })).toBeVisible();
+    await expect(create).toContainText(tokenName);
+    for (const p of await lowContrast(page)) expect.soft(p, "New token dialog").toBe("");
+    await create.getByRole("button", { name: "Done" }).click();
+    await expect(create).toBeHidden();
+    // The dialog is gone with its secret, and the token is in the table.
+    await expect(page.getByRole("group", { name: "Token secret" })).toHaveCount(0);
+    const tokens = page.getByRole("table", { name: "Tokens" });
+    await expect(tokens.getByRole("row", { name: new RegExp(tokenName) })).toBeVisible();
+
+    // Revoke asks first, and names the token.
+    await page.getByRole("button", { name: `Revoke ${tokenName}` }).click();
+    const confirm = page.getByRole("dialog", { name: `Revoke ${tokenName}?` });
+    await expect(confirm).toBeVisible();
+    await confirm.getByRole("button", { name: "Revoke", exact: true }).click();
+    await expect(confirm).toBeHidden();
+    await expect(tokens.getByRole("row", { name: new RegExp(tokenName) })).toHaveCount(0);
+    // Show revoked brings it back, without a Revoke button.
+    await page.getByText("Show revoked", { exact: true }).click();
+    await expect(tokens.getByRole("row", { name: new RegExp(tokenName) })).toBeVisible();
+    await expect(page.getByRole("button", { name: `Revoke ${tokenName}` })).toHaveCount(0);
+
+    // Webhooks: a run webhook for the job.
+    await page.getByRole("link", { name: "Webhooks", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/webhooks$/);
+    await page.getByRole("button", { name: "New webhook" }).click();
+    const hook = page.getByRole("dialog", { name: "New webhook" });
+    await hook.getByLabel("Job", { exact: true }).selectOption(jobName);
+    await hook.getByRole("button", { name: "Create webhook" }).click();
+    await expect(hook.getByRole("group", { name: "New webhook secret" })).toBeVisible();
+    await hook.getByRole("button", { name: "Done" }).click();
+    await expect(hook).toBeHidden();
+    await expect(page.getByRole("group", { name: "New webhook secret" })).toHaveCount(0);
+    const hooks = page.getByRole("table", { name: "Webhooks" });
+    const row = hooks.getByRole("row", { name: new RegExp(jobName) });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(jobName);
+    await expect(row.locator("code")).toContainText(/\/.+/);
+
+    // Delete asks first.
+    await page.getByRole("button", { name: `Delete Runs webhook of ${jobName}` }).click();
+    const del = page.getByRole("dialog", { name: "Delete webhook" });
+    await expect(del).toContainText(jobName);
+    await del.getByRole("button", { name: "Delete webhook" }).click();
+    await expect(del).toBeHidden();
+    await expect(hooks.getByRole("row", { name: new RegExp(jobName) })).toHaveCount(0);
+
+    // Slack: only the status; no URL is ever set here.
+    await page.getByRole("link", { name: "Slack", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/slack$/);
+    await expect(page.getByRole("heading", { name: "Slack alerts", exact: true })).toBeVisible();
+    await expect(page.getByTestId("slack-status")).toContainText(/Slack alerts are off|Posting to /);
+
+    // About: the API version and a task queue row for the job.
+    await page.getByRole("link", { name: "About", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/about$/);
+    await expect(page.getByText(/API version \S+/)).toBeVisible();
+    const queues = page.getByRole("table", { name: "Task queues" });
+    await expect(queues.getByRole("row", { name: new RegExp(jobName) })).toBeVisible();
+    await settled(page);
+  } finally {
+    await settle(request, runID);
+  }
 });

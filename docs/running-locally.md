@@ -203,6 +203,26 @@ The pages:
   heatmap, the business-day and holiday counts, the next holiday, and the
   jobs that use it. A calendar's page has a full year heatmap, the
   upcoming holidays and, for admin tokens, the weekend and holiday editors.
+- **Admin** (`/admin/tokens`, `/admin/webhooks`, `/admin/slack`,
+  `/admin/about`) needs a token with scope `admin`. With any other token
+  every tab says "Needs an admin token" and makes no admin call. It has
+  four tabs:
+  - *Tokens*: the namespace's API tokens with their scopes, creation and
+    last use. "New token" asks for a name and scopes, then shows the
+    secret once, in a box with a Copy button; it is gone when you close the
+    dialog. "Show revoked" adds revoked tokens. Revoke asks first, and
+    revoking the token you are signed in with signs you out.
+  - *Webhooks*: every run and event webhook with its path, creation and last
+    use. "New webhook" picks a job and, optionally, an event name; the
+    secret is shown once. A job has one run webhook, so creating another
+    replaces it, and the dialog says so first. Delete asks first.
+  - *Slack*: whether Slack alerts are on, the host they post to, which
+    alerts and which jobs. Set the webhook URL, pick at least one alert
+    and optionally some jobs; the URL is never shown again. "Send test"
+    posts a test message and shows what Slack answered; "Remove" asks first
+    and turns the alerts off. See [Slack alerts](#slack-alerts).
+  - *About*: the API version, the health of each component, how many
+    active jobs have workers polling, and the task queue of each job.
 - **Theme:** it follows your system setting. You can choose light, dark or
   system in the User menu; the choice is kept in `localStorage` under
   `ajs.colorMode`.
