@@ -16,8 +16,13 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
-// eventStart is the workflow start time of the event tests.
-var eventStart = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+// eventStart is the workflow start time of the event tests: a whole hour a
+// day from now, never a fixed date. The Temporal test environment checks a
+// local activity's deadline (workflow time plus its start-to-close timeout)
+// against the wall clock, so once a fixed start falls into the past every
+// local activity times out at once and the index-failure tests see
+// StartToClose timeouts instead of their errors.
+var eventStart = time.Now().UTC().Add(24 * time.Hour).Truncate(time.Hour)
 
 // Synthetic event ids.
 const (
@@ -91,7 +96,7 @@ func TestEventReceivedBySignal(t *testing.T) {
 	}
 	wantRows(t, h, map[string]string{"wait#1": "succeeded", "report#1": "succeeded"})
 	body := map[string]any{"period": "2026-11", "ok": true}
-	want := map[string]any{"event_id": eventOne, "received_at": "2026-12-01T11:00:00Z", "body": body}
+	want := map[string]any{"event_id": eventOne, "received_at": at.Format(time.RFC3339), "body": body}
 	if got := taskOutputs(t, h, "wait"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("outputs %v, want %v", got, want)
 	}
@@ -130,7 +135,7 @@ func TestEventFoundAtStart(t *testing.T) {
 	if _, err := h.run(); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]any{"event_id": eventOne, "received_at": "2026-12-01T09:30:00Z", "body": []any{1.0, 2.0}}
+	want := map[string]any{"event_id": eventOne, "received_at": eventStart.Add(-30 * time.Minute).Format(time.RFC3339), "body": []any{1.0, 2.0}}
 	if got := taskOutputs(t, h, "wait"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("outputs %v, want %v", got, want)
 	}
@@ -152,7 +157,7 @@ func TestEventTimesOut(t *testing.T) {
 		t.Fatal("want failure")
 	}
 	wantRows(t, h, map[string]string{"wait#1": "failed", "report#1": "skipped"})
-	const msg = "event month_end_close was not received within 10h (waited since 2026-12-01T10:00:00Z)"
+	msg := "event month_end_close was not received within 10h (waited since " + eventStart.Format(time.RFC3339) + ")"
 	rows := h.store.attemptRows("wait")
 	if rows[0].ErrorType.String != ErrTypeEventNotReceived || rows[0].Error.String != msg {
 		t.Fatalf("wait row %+v", rows[0])
