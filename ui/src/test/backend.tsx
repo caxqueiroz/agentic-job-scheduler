@@ -390,6 +390,8 @@ export type Backend = {
   // The current schedule of each job, by job name; a job without one has none.
   schedules: Record<string, JobSchedule>;
   namespace: string;
+  // WhoAmI answers these as the session's token (default id "tok-1").
+  tokenId: string;
   tokenName: string;
   scopes: Scope[];
   // Answers of InsightsService. Each can be set before or during a test.
@@ -496,6 +498,7 @@ export type Backend = {
 export function backend(over: Partial<Backend> = {}): Backend {
   return {
     namespace: "team-a",
+    tokenId: "tok-1",
     tokenName: "ui-token",
     health: { apiVersion: "test", components: [] },
     jobSummaries: [],
@@ -702,7 +705,7 @@ export function transportFor(b: Backend) {
         router.service(AuthService, {
           whoAmI(_req, ctx) {
             authed(ctx.requestHeader);
-            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: "tok-1", tokenName: b.tokenName });
+            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: b.tokenId, tokenName: b.tokenName });
           },
         });
         router.service(InsightsService, {

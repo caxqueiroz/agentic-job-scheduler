@@ -10,6 +10,7 @@ import { TokensTab } from "./TokensTab";
 function fake() {
   return backend({
     scopes: [Scope.ADMIN],
+    tokenId: "t-admin",
     tokenName: "admin-ui",
     tokens: [
       token("t-ci", "ci", { scopes: [Scope.RUN] }),
@@ -135,6 +136,44 @@ describe("TokensTab", () => {
     const dlg = await screen.findByRole("dialog");
     expect(
       within(dlg).getByText(
+        "You are signed in with this token. Revoking it signs you out.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("marks the current token by id, not by name", async () => {
+    show(
+      backend({
+        scopes: [Scope.ADMIN],
+        tokenId: "t-ops-2",
+        tokenName: "ops",
+        tokens: [
+          token("t-ops-1", "ops", { scopes: [Scope.READ] }),
+          token("t-ops-2", "ops", { scopes: [Scope.ADMIN] }),
+        ],
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "Tokens" });
+    const badges = within(table).getAllByText("This token");
+    expect(badges).toHaveLength(1);
+    const current = badges[0]!.closest("tr")!;
+    expect(within(current).getByText("Admin")).toBeInTheDocument();
+    const other = within(table)
+      .getAllByRole("row")
+      .find((r) => r !== current && within(r).queryByText("ops"))!;
+
+    await userEvent.click(within(other).getByRole("button", { name: "Revoke ops" }));
+    const dlg = await screen.findByRole("dialog");
+    expect(within(dlg).getByText(/Revoke ops\?/)).toBeInTheDocument();
+    expect(within(dlg).queryByText(/signs you out/)).toBeNull();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByText(/Revoke ops\?/)).toBeNull());
+
+    await userEvent.click(
+      within(current).getByRole("button", { name: "Revoke ops", hidden: true }),
+    );
+    expect(
+      await screen.findByText(
         "You are signed in with this token. Revoking it signs you out.",
       ),
     ).toBeInTheDocument();
