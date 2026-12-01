@@ -83,7 +83,8 @@ type WebhookServiceClient interface {
 	// DeleteEventWebhook revokes the webhook of a job's event.
 	DeleteEventWebhook(context.Context, *connect.Request[v1.DeleteEventWebhookRequest]) (*connect.Response[v1.DeleteEventWebhookResponse], error)
 	// ListWebhooks lists a job's active webhooks: the run webhook first, then
-	// the event webhooks by event name. Secrets are never returned.
+	// the event webhooks by event name. With an empty job_name it lists every
+	// job's webhooks. Secrets are never returned.
 	ListWebhooks(context.Context, *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error)
 }
 
@@ -207,7 +208,8 @@ type WebhookServiceHandler interface {
 	// DeleteEventWebhook revokes the webhook of a job's event.
 	DeleteEventWebhook(context.Context, *connect.Request[v1.DeleteEventWebhookRequest]) (*connect.Response[v1.DeleteEventWebhookResponse], error)
 	// ListWebhooks lists a job's active webhooks: the run webhook first, then
-	// the event webhooks by event name. Secrets are never returned.
+	// the event webhooks by event name. With an empty job_name it lists every
+	// job's webhooks. Secrets are never returned.
 	ListWebhooks(context.Context, *connect.Request[v1.ListWebhooksRequest]) (*connect.Response[v1.ListWebhooksResponse], error)
 }
 

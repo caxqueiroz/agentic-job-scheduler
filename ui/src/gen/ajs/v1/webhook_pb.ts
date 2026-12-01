@@ -309,6 +309,8 @@ export const DeleteEventWebhookResponseSchema: GenMessage<DeleteEventWebhookResp
  */
 export type ListWebhooksRequest = Message<"ajs.v1.ListWebhooksRequest"> & {
   /**
+   * Empty lists every job's webhooks.
+   *
    * @generated from field: string job_name = 1;
    */
   jobName: string;
@@ -326,7 +328,8 @@ export const ListWebhooksRequestSchema: GenMessage<ListWebhooksRequest> = /*@__P
  */
 export type ListWebhooksResponse = Message<"ajs.v1.ListWebhooksResponse"> & {
   /**
-   * Active only; the run webhook first, then event webhooks by event_name.
+   * Active only. For all jobs: by job name first. Within a job, the run
+   * webhook first, then event webhooks by event_name.
    *
    * @generated from field: repeated ajs.v1.Webhook webhooks = 1;
    */
@@ -436,7 +439,8 @@ export const WebhookService: GenService<{
   },
   /**
    * ListWebhooks lists a job's active webhooks: the run webhook first, then
-   * the event webhooks by event name. Secrets are never returned.
+   * the event webhooks by event name. With an empty job_name it lists every
+   * job's webhooks. Secrets are never returned.
    *
    * @generated from rpc ajs.v1.WebhookService.ListWebhooks
    */

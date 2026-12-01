@@ -31,3 +31,12 @@ WHERE namespace_id = @namespace_id AND id = @id;
 SELECT * FROM job_webhooks
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND revoked_at IS NULL
 ORDER BY (event_name IS NOT NULL), event_name, id;
+
+-- name: ListActiveNamespaceWebhooks :many
+-- Every job's active webhooks in a namespace: by job name, then the run
+-- webhook first, then event webhooks by event name.
+SELECT w.*, j.name AS job_name
+FROM job_webhooks w
+JOIN jobs j ON j.namespace_id = w.namespace_id AND j.id = w.job_id
+WHERE w.namespace_id = @namespace_id AND w.revoked_at IS NULL
+ORDER BY j.name, (w.event_name IS NOT NULL), w.event_name, w.id;

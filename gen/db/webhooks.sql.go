@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -142,6 +143,58 @@ func (q *Queries) ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWe
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.EventName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveNamespaceWebhooks = `-- name: ListActiveNamespaceWebhooks :many
+SELECT w.id, w.namespace_id, w.job_id, w.secret_hash, w.created_at, w.last_used_at, w.revoked_at, w.event_name, j.name AS job_name
+FROM job_webhooks w
+JOIN jobs j ON j.namespace_id = w.namespace_id AND j.id = w.job_id
+WHERE w.namespace_id = $1 AND w.revoked_at IS NULL
+ORDER BY j.name, (w.event_name IS NOT NULL), w.event_name, w.id
+`
+
+type ListActiveNamespaceWebhooksRow struct {
+	ID          uuid.UUID
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+	SecretHash  []byte
+	CreatedAt   time.Time
+	LastUsedAt  pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+	EventName   pgtype.Text
+	JobName     string
+}
+
+// Every job's active webhooks in a namespace: by job name, then the run
+// webhook first, then event webhooks by event name.
+func (q *Queries) ListActiveNamespaceWebhooks(ctx context.Context, namespaceID uuid.UUID) ([]ListActiveNamespaceWebhooksRow, error) {
+	rows, err := q.db.Query(ctx, listActiveNamespaceWebhooks, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveNamespaceWebhooksRow{}
+	for rows.Next() {
+		var i ListActiveNamespaceWebhooksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.SecretHash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.EventName,
+			&i.JobName,
 		); err != nil {
 			return nil, err
 		}

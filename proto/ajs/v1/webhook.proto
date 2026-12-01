@@ -26,7 +26,8 @@ service WebhookService {
   // DeleteEventWebhook revokes the webhook of a job's event.
   rpc DeleteEventWebhook(DeleteEventWebhookRequest) returns (DeleteEventWebhookResponse) {}
   // ListWebhooks lists a job's active webhooks: the run webhook first, then
-  // the event webhooks by event name. Secrets are never returned.
+  // the event webhooks by event name. With an empty job_name it lists every
+  // job's webhooks. Secrets are never returned.
   rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {}
 }
 
@@ -120,11 +121,13 @@ message DeleteEventWebhookRequest {
 message DeleteEventWebhookResponse {}
 
 message ListWebhooksRequest {
+  // Empty lists every job's webhooks.
   string job_name = 1;
 }
 
 message ListWebhooksResponse {
-  // Active only; the run webhook first, then event webhooks by event_name.
+  // Active only. For all jobs: by job name first. Within a job, the run
+  // webhook first, then event webhooks by event_name.
   repeated Webhook webhooks = 1;
 }
 
