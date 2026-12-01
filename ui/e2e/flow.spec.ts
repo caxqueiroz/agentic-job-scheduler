@@ -983,29 +983,55 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
 });
 
 // cleanupAdmin removes what the admin flow may have left behind: the token
-// named tokenName (never the one the test signs in with) and the run webhook
-// of jobName. A thing already gone is fine; nothing here fails the test.
+// named tokenName and the run webhook of jobName. It never revokes
+// keepTokenID, the token the test signs in with, even if the name matches.
+// It never throws: an unexpected status is logged with console.warn (the
+// method and the HTTP status only, no secrets or tokens), and a thing
+// already gone is fine.
 async function cleanupAdmin(request: APIRequestContext, jobName: string, tokenName: string) {
   const post = (method: string, data: object) =>
     request.post(`${apiURL}/${method}`, {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       data,
     });
-  const notFound = (status: number) => status === 404;
-  let pageToken = "";
-  do {
-    const res = await post("ajs.v1.TokenService/ListTokens", { pageSize: 100, pageToken });
-    if (!res.ok()) break;
-    const body = (await res.json()) as { tokens?: { id: string; name: string; revokedAt?: string }[]; nextPageToken?: string };
-    for (const t of body.tokens ?? []) {
-      if (t.name !== tokenName || t.revokedAt) continue;
-      const r = await post("ajs.v1.TokenService/RevokeToken", { id: t.id });
-      expect(r.ok() || notFound(r.status()), `RevokeToken: HTTP ${r.status()}`).toBeTruthy();
+  const check = (method: string, status: number, ok: boolean) => {
+    if (!ok && status !== 404) console.warn(`e2e admin cleanup: ${method}: HTTP ${status}`);
+  };
+  try {
+    const who = await post("ajs.v1.AuthService/WhoAmI", {});
+    if (!who.ok()) {
+      check("WhoAmI", who.status(), false);
+    } else {
+      const keepTokenID = ((await who.json()) as { tokenId?: string }).tokenId ?? "";
+      if (keepTokenID === "") {
+        console.warn("e2e admin cleanup: WhoAmI returned no token id; no token revoked");
+      } else {
+        let pageToken = "";
+        do {
+          const res = await post("ajs.v1.TokenService/ListTokens", { pageSize: 100, pageToken });
+          if (!res.ok()) {
+            check("ListTokens", res.status(), false);
+            break;
+          }
+          const body = (await res.json()) as { tokens?: { id: string; name: string; revokedAt?: string }[]; nextPageToken?: string };
+          for (const t of body.tokens ?? []) {
+            if (t.name !== tokenName || t.revokedAt || t.id === keepTokenID) continue;
+            const r = await post("ajs.v1.TokenService/RevokeToken", { id: t.id });
+            check("RevokeToken", r.status(), r.ok());
+          }
+          pageToken = body.nextPageToken ?? "";
+        } while (pageToken !== "");
+      }
     }
-    pageToken = body.nextPageToken ?? "";
-  } while (pageToken !== "");
-  const del = await post("ajs.v1.WebhookService/DeleteWebhook", { jobName });
-  expect(del.ok() || notFound(del.status()), `DeleteWebhook: HTTP ${del.status()}`).toBeTruthy();
+  } catch (err) {
+    console.warn(`e2e admin cleanup: tokens: ${err instanceof Error ? err.name : "error"}`);
+  }
+  try {
+    const del = await post("ajs.v1.WebhookService/DeleteWebhook", { jobName });
+    check("DeleteWebhook", del.status(), del.ok());
+  } catch (err) {
+    console.warn(`e2e admin cleanup: webhook: ${err instanceof Error ? err.name : "error"}`);
+  }
 }
 
 // The Admin page, with the e2e token (scope admin): create and revoke a
@@ -1046,7 +1072,7 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
 
     // Revoke asks first, and names the token.
     await page.getByRole("button", { name: `Revoke ${tokenName}` }).click();
-    const confirm = page.getByRole("dialog", { name: `Revoke ${tokenName}?` });
+    const confirm = page.getByRole("dialog", { name: `Revoke token ${tokenName}?` });
     await expect(confirm).toBeVisible();
     await confirm.getByRole("button", { name: "Revoke", exact: true }).click();
     await expect(confirm).toBeHidden();
@@ -1097,8 +1123,11 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
     await settled(page);
     expect(problems).toEqual([]);
   } finally {
-    await settle(request, runID);
-    await cleanupAdmin(request, jobName, tokenName);
+    try {
+      await settle(request, runID);
+    } finally {
+      await cleanupAdmin(request, jobName, tokenName);
+    }
     // The API has no job delete (proto/ajs/v1/job.proto), so the e2e-admin job stays.
   }
 });
