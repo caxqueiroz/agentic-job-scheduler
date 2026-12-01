@@ -30,6 +30,15 @@ describe("SlackTab", () => {
     expect(screen.getByLabelText("Webhook URL")).toHaveAttribute("type", "password");
   });
 
+  it("keeps the URL field out of password managers", async () => {
+    await open();
+    const field = await screen.findByLabelText("Webhook URL");
+    expect(field).toHaveAttribute("type", "password");
+    expect(field).toHaveAttribute("autocomplete", "new-password");
+    expect(field).toHaveAttribute("data-1p-ignore");
+    expect(field).toHaveAttribute("data-lpignore", "true");
+  });
+
   it("saves the URL, the alerts and the jobs, then clears the URL and never shows it", async () => {
     const b = await open();
     const user = userEvent.setup();

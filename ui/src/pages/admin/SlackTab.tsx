@@ -171,7 +171,11 @@ function SlackForm({ settings, onSaved }: { settings: NotificationSettings | nul
             <Input
               id="slack-url"
               type="password"
-              autoComplete="off"
+              // The URL is a secret, not a login: keep browsers and password
+              // managers from saving or filling it.
+              autoComplete="new-password"
+              data-1p-ignore
+              data-lpignore="true"
               size="sm"
               fontFamily="mono"
               value={url}
