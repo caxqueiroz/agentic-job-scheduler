@@ -1,5 +1,5 @@
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
@@ -20,6 +20,18 @@ function fake() {
       }),
       token("t-admin", "admin-ui", { scopes: [Scope.ADMIN] }),
     ],
+  });
+}
+
+// clickOutside presses outside the open dialog. A modal dialog sets
+// pointer-events: none on the page behind it, which userEvent refuses to
+// click through, so fire the events directly.
+async function clickOutside() {
+  await act(async () => {
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerUp(document.body);
+    fireEvent.click(document.body);
+    await new Promise((r) => setTimeout(r, 50));
   });
 }
 
@@ -108,6 +120,66 @@ describe("TokensTab", () => {
     dlg = await screen.findByRole("dialog", { name: "New token" });
     expect(screen.queryByText("ajs_new-secret")).toBeNull();
     expect(within(dlg).getByLabelText("Name")).toHaveValue("");
+  });
+
+  it("keeps the secret on screen on Escape or an outside click; only Done closes", async () => {
+    show(fake());
+    await userEvent.click(
+      await screen.findByRole("button", { name: /New token/ }),
+    );
+    const dlg = await screen.findByRole("dialog", { name: "New token" });
+    await userEvent.type(within(dlg).getByLabelText("Name"), "deploy-bot");
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    await within(dlg).findByText("ajs_new-secret");
+
+    await userEvent.keyboard("{Escape}");
+    await clickOutside();
+    expect(screen.getByText("ajs_new-secret")).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "New token" })).toBeVisible();
+
+    await userEvent.click(within(dlg).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.queryByText("ajs_new-secret")).toBeNull(),
+    );
+  });
+
+  it("cannot be dismissed while a create is in flight", async () => {
+    const b = fake();
+    let release = () => {};
+    b.holdCreateToken = () => new Promise<void>((r) => (release = r));
+    show(b);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /New token/ }),
+    );
+    const dlg = await screen.findByRole("dialog", { name: "New token" });
+    await userEvent.type(within(dlg).getByLabelText("Name"), "deploy-bot");
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    await waitFor(() => expect(b.createToken).toHaveBeenCalledOnce());
+    expect(within(dlg).getByRole("button", { name: "Cancel" })).toBeDisabled();
+
+    await userEvent.keyboard("{Escape}");
+    await clickOutside();
+    expect(screen.getByRole("dialog", { name: "New token" })).toBeVisible();
+    expect(within(dlg).getByLabelText("Name")).toHaveValue("deploy-bot");
+
+    release();
+    expect(await within(dlg).findByText("ajs_new-secret")).toBeInTheDocument();
+    await userEvent.click(within(dlg).getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.queryByText("ajs_new-secret")).toBeNull(),
+    );
+
+    // A fresh form can be dismissed with Escape again.
+    await userEvent.click(screen.getByRole("button", { name: /New token/ }));
+    await within(
+      await screen.findByRole("dialog", { name: "New token" }),
+    ).findByLabelText("Name");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByLabelText("Name")).toBeNull());
   });
 
   it("revokes a token after a confirm that names it", async () => {

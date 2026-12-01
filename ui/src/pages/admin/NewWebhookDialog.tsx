@@ -7,6 +7,7 @@ import type { Webhook } from "../../gen/ajs/v1/webhook_pb";
 import { SecretBox } from "../../ui/SecretBox";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
+import { dismissProps, type Stage } from "./dialogStage";
 
 // The server's jobspec.EventNameRE.
 const eventNamePattern = /^[a-z][a-z0-9_]{0,62}$/;
@@ -27,14 +28,18 @@ type Props = {
 // webhook, for a job. The new secret lives only in the dialog body's state,
 // so it is gone once the dialog closes.
 export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) {
+  // Only the stage is lifted here, never the secret.
+  const [stage, setStage] = useState<Stage>("form");
+  const close = () => {
+    setStage("form");
+    onClose();
+  };
   return (
     <Dialog.Root
       lazyMount
       unmountOnExit
       open={open}
-      onOpenChange={(e) => {
-        if (!e.open) onClose();
-      }}
+      {...dismissProps(stage, close)}
       placement="center"
       scrollBehavior="inside"
     >
@@ -43,7 +48,7 @@ export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) 
         <Dialog.Positioner>
           <Dialog.Content maxW="lg" aria-label="New webhook">
             {/* Only while open, so the secret is dropped at once on close, not after the exit animation. */}
-            {open && <NewBody onClose={onClose} existing={existing} onCreated={onCreated} />}
+            {open && <NewBody onClose={close} existing={existing} onCreated={onCreated} onStage={setStage} />}
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>
@@ -51,7 +56,7 @@ export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) 
   );
 }
 
-function NewBody({ onClose, existing, onCreated }: Omit<Props, "open">) {
+function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> & { onStage: (s: Stage) => void }) {
   const { jobs, webhooks } = useClients();
   const names = useQuery("admin-webhook-jobs", async () => {
     const out: string[] = [];
@@ -84,16 +89,20 @@ function NewBody({ onClose, existing, onCreated }: Omit<Props, "open">) {
     setServerError(null);
     if (jobError || eventError) return;
     setBusy(true);
+    onStage("busy");
+    let shown = false;
     try {
       const res = eventName
         ? await webhooks.createEventWebhook({ jobName, eventName })
         : await webhooks.createWebhook({ jobName });
       setSecret({ secret: res.secret, path: res.webhook?.path ?? "" });
+      shown = true;
       onCreated();
     } catch (err) {
       setServerError(errorMessage(err));
     } finally {
       setBusy(false);
+      onStage(shown ? "secret" : "form");
     }
   };
 
@@ -108,7 +117,7 @@ function NewBody({ onClose, existing, onCreated }: Omit<Props, "open">) {
       <Dialog.Header justifyContent="space-between" gap="3">
         <Dialog.Title>New webhook</Dialog.Title>
         <Dialog.CloseTrigger asChild>
-          <Button aria-label="Close" size="xs" variant="ghost" type="button">
+          <Button aria-label="Close" size="xs" variant="ghost" type="button" disabled={busy}>
             <LuX />
           </Button>
         </Dialog.CloseTrigger>
@@ -196,7 +205,7 @@ function NewBody({ onClose, existing, onCreated }: Omit<Props, "open">) {
         )}
       </Dialog.Body>
       <Dialog.Footer>
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
           {secret ? "Done" : "Cancel"}
         </Button>
         {!secret && (
