@@ -3,20 +3,11 @@ import type { IconType } from "react-icons";
 import { LuCheck, LuCircleHelp, LuHeart, LuMinus, LuTriangleAlert, LuX } from "react-icons/lu";
 
 import { HealthState, type ComponentHealth, type WorkerHealth } from "../../gen/ajs/v1/insights_pb";
+import { healthLabels } from "../../ui/health";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
 import { panelOf } from "./panel";
 import { HomeCard, HomeLink } from "./parts";
-
-const healthLabels: [string, string][] = [
-  ["api", "API"],
-  ["postgres", "Postgres"],
-  ["temporal", "Temporal"],
-  ["orchestrator", "Orchestrator"],
-  ["run_reconciler", "Run reconciler"],
-  ["schedule_reconciler", "Schedule reconciler"],
-  ["slack_sender", "Slack alerts"],
-];
 
 type HealthLook = { key: string; word: string; icon: IconType; fill: string | null };
 
