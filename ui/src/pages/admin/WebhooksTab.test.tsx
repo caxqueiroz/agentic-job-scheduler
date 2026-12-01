@@ -123,6 +123,21 @@ describe("WebhooksTab", () => {
     expect(opts).toEqual(["Select a job", "gamma"]);
   });
 
+  it("says how to send the secret: in the Ajs-Webhook-Secret header to the path", async () => {
+    const b = seeded();
+    show(b);
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "gamma");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create webhook" }));
+    await within(dlg).findByText("whsec_new");
+    const path = b.webhooks.find((w) => w.jobName === "gamma")!.path;
+    expect(path).not.toBe("");
+    expect(
+      within(dlg).getByText(`Send this secret in the Ajs-Webhook-Secret header when you POST to ${path}.`, { exact: false }),
+    ).toBeInTheDocument();
+    expect(within(dlg).queryByText(/Sign requests/)).toBeNull();
+  });
+
   it("drops the secret when the dialog closes and reopens", async () => {
     show(seeded());
     let dlg = await openDialog();

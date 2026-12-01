@@ -127,7 +127,8 @@ function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> 
           <Flex direction="column" gap="3">
             <Text fontSize="sm">
               Webhook created for {jobName}
-              {eventName ? ` (event ${eventName})` : ""}. Sign requests to {secret.path} with this secret.
+              {eventName ? ` (event ${eventName})` : ""}. Send this secret in the Ajs-Webhook-Secret header when you POST to{" "}
+              {secret.path}.
             </Text>
             <SecretBox label="New webhook secret" secret={secret.secret} />
           </Flex>
