@@ -3,21 +3,21 @@ import type { IconType } from "react-icons";
 import { LuCheck, LuCircleHelp, LuHeart, LuMinus, LuTriangleAlert, LuX } from "react-icons/lu";
 
 import { HealthState, type ComponentHealth, type WorkerHealth } from "../../gen/ajs/v1/insights_pb";
-import { healthLabels } from "../../ui/health";
+import { healthLabels, healthWord } from "../../ui/health";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
 import { panelOf } from "./panel";
 import { HomeCard, HomeLink } from "./parts";
 
-type HealthLook = { key: string; word: string; icon: IconType; fill: string | null };
+type HealthLook = { key: string; icon: IconType; fill: string | null };
 
 const looks: Record<HealthState, HealthLook> = {
-  [HealthState.UNSPECIFIED]: { key: "unknown", word: "Unknown", icon: LuCircleHelp, fill: null },
-  [HealthState.OK]: { key: "ok", word: "OK", icon: LuCheck, fill: "state.succeeded.solid" },
-  [HealthState.DEGRADED]: { key: "degraded", word: "Degraded", icon: LuTriangleAlert, fill: "state.retrying.solid" },
-  [HealthState.DOWN]: { key: "down", word: "Down", icon: LuX, fill: "state.failed.solid" },
-  [HealthState.UNKNOWN]: { key: "unknown", word: "Unknown", icon: LuCircleHelp, fill: null },
-  [HealthState.OFF]: { key: "off", word: "Off", icon: LuMinus, fill: null },
+  [HealthState.UNSPECIFIED]: { key: "unknown", icon: LuCircleHelp, fill: null },
+  [HealthState.OK]: { key: "ok", icon: LuCheck, fill: "state.succeeded.solid" },
+  [HealthState.DEGRADED]: { key: "degraded", icon: LuTriangleAlert, fill: "state.retrying.solid" },
+  [HealthState.DOWN]: { key: "down", icon: LuX, fill: "state.failed.solid" },
+  [HealthState.UNKNOWN]: { key: "unknown", icon: LuCircleHelp, fill: null },
+  [HealthState.OFF]: { key: "off", icon: LuMinus, fill: null },
 };
 
 const lookOf = (s: HealthState) => looks[s] ?? looks[HealthState.UNSPECIFIED];
@@ -41,7 +41,7 @@ function Row({ label, state, detail }: { label: string; state: HealthState; deta
       </Text>
       <Flex as="span" align="center" gap="1" flexShrink={0} fontSize="12px" fontWeight="semibold">
         <Icon as={look.icon} aria-hidden="true" boxSize="3.5" color={look.fill ?? "fg.muted"} />
-        <span>{look.word}</span>
+        <span>{healthWord(state)}</span>
       </Flex>
     </Flex>
   );

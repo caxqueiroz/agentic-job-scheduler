@@ -4,8 +4,11 @@ import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
+
 import { HealthState, JobSummarySchema } from "../../gen/ajs/v1/insights_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";
+import { iconPaths } from "../../test/icons";
 import { backend, renderPage, t0, type Backend } from "../../test/backend";
 import { stamp } from "../../time";
 import { AboutTab } from "./AboutTab";
@@ -121,7 +124,33 @@ describe("AboutTab", () => {
     const row = within(table).getByRole("row", { name: /beta/ });
     const dash = within(row).getByText("—");
     expect(dash.getAttribute("title")).toContain("no such queue");
+    // The reason is visible text too, not only a tooltip.
+    expect(within(row).getByText(/no such queue/)).toBeVisible();
     expect(within(table).getByText("ajs-gamma")).toBeInTheDocument();
+  });
+
+  it("shows each component's state with the shared icon, never colour alone", async () => {
+    renderPage(withHealth(), <AboutTab />);
+    const table = await screen.findByRole("table", { name: "Components" });
+    const rows = within(table).getAllByRole("row").slice(1);
+    const ok = within(rows[0]).getByText("OK");
+    expect(ok.parentElement?.querySelector("svg")?.innerHTML).toBe(iconPaths(LuCircleCheck));
+    const degraded = within(rows[1]).getByText("Degraded");
+    expect(degraded.parentElement?.querySelector("svg")?.innerHTML).toBe(iconPaths(LuTriangleAlert));
+  });
+
+  it("asks for at most 25 jobs a page, first page and the next", async () => {
+    const b = withHealth({
+      jobSummaries: Array.from({ length: 30 }, (_, i) => create(JobSummarySchema, { name: `job${String(i).padStart(2, "0")}` })),
+    });
+    // The fake honours pageSize when summaryPageSize is unset.
+    renderPage(b, <AboutTab />);
+    await screen.findByText("ajs-job00");
+    expect(b.listJobSummaries.mock.calls[0][0].pageSize).toBe(25);
+    expect(b.getTaskQueue).toHaveBeenCalledTimes(25);
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }));
+    await screen.findByText("ajs-job29");
+    expect(b.listJobSummaries.mock.calls[1][0].pageSize).toBe(25);
   });
 
   it("polls the health every 30 seconds", async () => {
