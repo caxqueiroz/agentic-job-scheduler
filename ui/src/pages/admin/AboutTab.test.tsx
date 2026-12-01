@@ -2,9 +2,8 @@ import { create } from "@bufbuild/protobuf";
 import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError } from "@connectrpc/connect";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
 import { LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
+import { describe, expect, it, vi } from "vitest";
 
 import { HealthState, JobSummarySchema } from "../../gen/ajs/v1/insights_pb";
 import { Scope } from "../../gen/ajs/v1/token_pb";

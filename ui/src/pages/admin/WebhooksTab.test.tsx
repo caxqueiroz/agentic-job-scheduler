@@ -292,9 +292,26 @@ describe("WebhooksTab", () => {
 
   it("stops the job list at 500 names", async () => {
     const b = backend({ scopes: [Scope.ADMIN], jobs: Array.from({ length: 600 }, (_, i) => job(`job-${String(i).padStart(3, "0")}`)) });
+    // Pages of 150 end at 450 and then 600 names, so the last page overshoots
+    // the cap and only the slice keeps the list at 500.
+    b.jobsPageSize = 150;
     show(b);
     const dlg = await openDialog();
     const select = await within(dlg).findByLabelText("Job");
     await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(501));
+  });
+
+  it("says it is checking and disables Create while the webhook list loads", async () => {
+    const b = seeded();
+    let release = () => {};
+    b.holdListWebhooks = () => new Promise<void>((r) => (release = r));
+    show(b);
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "beta");
+    expect(within(dlg).getByText("Checking existing webhooks…")).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: "Create webhook" })).toBeDisabled();
+    release();
+    await waitFor(() => expect(within(dlg).queryByText("Checking existing webhooks…")).toBeNull());
+    expect(within(dlg).getByRole("button", { name: "Create webhook" })).toBeEnabled();
   });
 });
