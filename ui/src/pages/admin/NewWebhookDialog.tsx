@@ -18,8 +18,10 @@ const jobPageSize = 100;
 type Props = {
   open: boolean;
   onClose: () => void;
-  // The webhooks the table shows, to warn before one is replaced.
-  existing: readonly Webhook[];
+  // The webhooks the table shows, to warn before one is replaced. Undefined
+  // until the list has loaded; existingError is set when loading it failed.
+  existing: readonly Webhook[] | undefined;
+  existingError: string | null;
   // Called after a webhook was created, so the table reloads.
   onCreated: () => void;
 };
@@ -27,7 +29,7 @@ type Props = {
 // NewWebhookDialog creates a run webhook, or with an event name an event
 // webhook, for a job. The new secret lives only in the dialog body's state,
 // so it is gone once the dialog closes.
-export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) {
+export function NewWebhookDialog({ open, onClose, existing, existingError, onCreated }: Props) {
   // Only the stage is lifted here, never the secret.
   const [stage, setStage] = useState<Stage>("form");
   const close = () => {
@@ -48,7 +50,7 @@ export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) 
         <Dialog.Positioner>
           <Dialog.Content maxW="lg" aria-label="New webhook">
             {/* Only while open, so the secret is dropped at once on close, not after the exit animation. */}
-            {open && <NewBody onClose={close} existing={existing} onCreated={onCreated} onStage={setStage} />}
+            {open && <NewBody onClose={close} existing={existing} existingError={existingError} onCreated={onCreated} onStage={setStage} />}
           </Dialog.Content>
         </Dialog.Positioner>
       </Portal>
@@ -56,30 +58,40 @@ export function NewWebhookDialog({ open, onClose, existing, onCreated }: Props) 
   );
 }
 
-function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> & { onStage: (s: Stage) => void }) {
+function NewBody({ onClose, existing, existingError, onCreated, onStage }: Omit<Props, "open"> & { onStage: (s: Stage) => void }) {
   const { jobs, webhooks } = useClients();
   const names = useQuery("admin-webhook-jobs", async () => {
     const out: string[] = [];
     let token = "";
+    let partial = false;
     do {
-      const res = await jobs.listJobs({ pageSize: jobPageSize, pageToken: token });
-      out.push(...res.jobs.map((j) => j.name));
-      token = res.nextPageToken;
+      try {
+        const res = await jobs.listJobs({ pageSize: jobPageSize, pageToken: token });
+        out.push(...res.jobs.map((j) => j.name));
+        token = res.nextPageToken;
+      } catch (err) {
+        // A failed first page is an error. A later one keeps what we have.
+        if (out.length === 0) throw err;
+        partial = true;
+        break;
+      }
     } while (token && out.length < maxJobs);
-    return out.slice(0, maxJobs);
+    return { names: out.slice(0, maxJobs), partial };
   });
   const [filter, setFilter] = useState("");
   const [jobName, setJobName] = useState("");
-  const [eventName, setEventName] = useState("");
+  const [eventInput, setEventInput] = useState("");
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
   const [secret, setSecret] = useState<{ secret: string; path: string } | null>(null);
 
-  const shown = (names.data ?? []).filter((n) => n.includes(filter.trim()) || n === jobName);
+  const eventName = eventInput.trim();
+  const shown = (names.data?.names ?? []).filter((n) => n.includes(filter.trim()) || n === jobName);
   const jobError = jobName === "" ? "Pick a job" : undefined;
   const eventError = eventName === "" || eventNamePattern.test(eventName) ? undefined : eventNameHint;
-  const replaces = jobName !== "" && existing.some((w) => w.jobName === jobName && w.eventName === eventName);
+  const listed = existing !== undefined;
+  const replaces = listed && jobName !== "" && existing.some((w) => w.jobName === jobName && w.eventName === eventName);
   const replaceWarning = eventName
     ? `${jobName} already has a webhook for event ${eventName}. Creating a new one replaces it.`
     : `${jobName} already has a run webhook. Creating a new one replaces it.`;
@@ -87,7 +99,7 @@ function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> 
   const submit = async () => {
     setTouched(true);
     setServerError(null);
-    if (jobError || eventError) return;
+    if (jobError || eventError || !listed) return;
     setBusy(true);
     onStage("busy");
     let shown = false;
@@ -181,8 +193,8 @@ function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> 
                 size="sm"
                 fontFamily="mono"
                 placeholder="Leave empty for a run webhook"
-                value={eventName}
-                onChange={(e) => setEventName(e.target.value)}
+                value={eventInput}
+                onChange={(e) => setEventInput(e.target.value)}
                 aria-invalid={!!eventError}
                 aria-describedby={eventError ? "webhook-event-error" : undefined}
               />
@@ -192,6 +204,16 @@ function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> 
                 </Text>
               )}
             </Box>
+            {names.data?.partial && (
+              <Text fontSize="xs" color="fg.muted">
+                Showing the first {names.data.names.length} jobs. The rest could not be loaded.
+              </Text>
+            )}
+            {!listed && (
+              <Text role={existingError ? "alert" : "status"} fontSize="sm" color={existingError ? "fg.error" : "fg.muted"} overflowWrap="anywhere">
+                {existingError ?? "Checking existing webhooks…"}
+              </Text>
+            )}
             {replaces && (
               <Text role="status" fontSize="sm" color="fg.warning">
                 {replaceWarning}
@@ -210,7 +232,7 @@ function NewBody({ onClose, existing, onCreated, onStage }: Omit<Props, "open"> 
           {secret ? "Done" : "Cancel"}
         </Button>
         {!secret && (
-          <Button type="submit" colorPalette="blue" disabled={busy} loading={busy}>
+          <Button type="submit" colorPalette="blue" disabled={busy || !listed} loading={busy}>
             Create webhook
           </Button>
         )}

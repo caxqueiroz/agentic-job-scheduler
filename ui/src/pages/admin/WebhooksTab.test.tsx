@@ -250,4 +250,51 @@ describe("WebhooksTab", () => {
     expect(b.deleteWebhook).not.toHaveBeenCalled();
     expect(b.deleteEventWebhook).not.toHaveBeenCalled();
   });
+
+  it("titles the confirm 'Delete webhook?'", async () => {
+    show(seeded());
+    const table = await screen.findByRole("table", { name: "Webhooks" });
+    await userEvent.click(within(table).getAllByRole("button", { name: /^Delete/ })[0]);
+    expect(await screen.findByRole("dialog", { name: "Delete webhook?" })).toBeInTheDocument();
+  });
+
+  it("shows no replace warning and disables Create while the list failed", async () => {
+    const b = seeded();
+    b.webhooksError = new ConnectError("list broke", Code.Internal);
+    show(b);
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "beta");
+    expect(within(dlg).queryByText(/already has/)).toBeNull();
+    expect(await within(dlg).findByText(/list broke/)).toBeInTheDocument();
+    expect(within(dlg).getByRole("button", { name: "Create webhook" })).toBeDisabled();
+  });
+
+  it("keeps the names already fetched and notes it when a later job page fails", async () => {
+    const b = backend({ scopes: [Scope.ADMIN], jobs: Array.from({ length: 150 }, (_, i) => job(`job-${String(i).padStart(3, "0")}`)) });
+    b.jobsPageError = new ConnectError("page broke", Code.Internal);
+    show(b);
+    const dlg = await openDialog();
+    const select = await within(dlg).findByLabelText("Job");
+    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(101));
+    expect(within(dlg).getByText(/could not be loaded/)).toBeInTheDocument();
+    expect(within(dlg).queryByRole("alert")).toBeNull();
+  });
+
+  it("trims the event name", async () => {
+    const b = seeded();
+    show(b);
+    const dlg = await openDialog();
+    await userEvent.selectOptions(await within(dlg).findByLabelText("Job"), "beta");
+    await userEvent.type(within(dlg).getByLabelText("Event name"), "  go ");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Create webhook" }));
+    await waitFor(() => expect(b.createEventWebhook).toHaveBeenCalledWith(expect.objectContaining({ jobName: "beta", eventName: "go" })));
+  });
+
+  it("stops the job list at 500 names", async () => {
+    const b = backend({ scopes: [Scope.ADMIN], jobs: Array.from({ length: 600 }, (_, i) => job(`job-${String(i).padStart(3, "0")}`)) });
+    show(b);
+    const dlg = await openDialog();
+    const select = await within(dlg).findByLabelText("Job");
+    await waitFor(() => expect(within(select).getAllByRole("option")).toHaveLength(501));
+  });
 });
