@@ -1,5 +1,5 @@
 import { Box, Button, Code, HStack, List, Stack, Text } from "@chakra-ui/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { errorMessage } from "../../api";
 import { none } from "../../format";
@@ -8,7 +8,8 @@ import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
 import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
-import { healthLabels, healthWord } from "../../ui/health";
+import { healthLabels } from "../../ui/health";
+import { StateLabel } from "../../ui/HealthTile";
 import { Panel } from "../../ui/Panel";
 import { ErrorState } from "../../ui/States";
 import { When } from "../../ui/When";
@@ -16,6 +17,10 @@ import { When } from "../../ui/When";
 // QueueRow is one job and its Temporal task queue. A lookup that failed has
 // the reason in error and no queue.
 type QueueRow = { job: string; queue?: string; error?: string };
+
+// queuePageSize caps the jobs per page, so at most this many GetTaskQueue calls
+// run at once.
+const queuePageSize = 25;
 
 type Queues = { rows: QueueRow[]; next: string };
 
@@ -32,7 +37,7 @@ const componentColumns: DataColumn<ComponentHealth>[] = [
   {
     id: "state",
     header: "State",
-    cell: ({ row: { original: c } }) => healthWord(c.state),
+    cell: ({ row: { original: c } }) => <StateLabel state={c.state} />,
   },
   {
     id: "detail",
@@ -123,7 +128,12 @@ const queueColumns: DataColumn<QueueRow>[] = [
           <CopyButton text={r.queue} />
         </HStack>
       ) : (
-        <span title={r.error}>{none}</span>
+        <HStack gap="2">
+          <span title={r.error}>{none}</span>
+          <Text fontSize="sm" color="fg.muted">
+            {r.error}
+          </Text>
+        </HStack>
       ),
   },
 ];
@@ -134,6 +144,7 @@ function QueuesPanel() {
   const page = async (token: string): Promise<Queues> => {
     const res = await insights.listJobSummaries({
       pageToken: token,
+      pageSize: queuePageSize,
       recentRuns: 1,
     });
     const settled = await Promise.allSettled(res.jobs.map((j) => workers.getTaskQueue({ jobName: j.name })));
@@ -150,16 +161,21 @@ function QueuesPanel() {
   // more holds the pages after the first; it is reset when the first reloads.
   const loaded = more ? [...(first.data?.rows ?? []), ...more.rows] : (first.data?.rows ?? []);
   const next = more ? more.next : (first.data?.next ?? "");
+  // generation counts reloads of the first page; an answer for an older one is
+  // dropped.
+  const generation = useRef(0);
   const loadMore = async () => {
+    const mine = generation.current;
     setBusy(true);
     setMoreError(null);
     try {
       const p = await page(next);
+      if (mine !== generation.current) return;
       setMore({ rows: [...(more?.rows ?? []), ...p.rows], next: p.next });
     } catch (e) {
-      setMoreError(errorMessage(e));
+      if (mine === generation.current) setMoreError(errorMessage(e));
     } finally {
-      setBusy(false);
+      if (mine === generation.current) setBusy(false);
     }
   };
   return (
@@ -168,7 +184,10 @@ function QueuesPanel() {
       q={{
         ...first,
         reload: () => {
+          generation.current += 1;
           setMore(null);
+          setMoreError(null);
+          setBusy(false);
           first.reload();
         },
       }}
