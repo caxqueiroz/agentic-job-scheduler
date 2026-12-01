@@ -982,6 +982,32 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
   expect(problems).toEqual([]);
 });
 
+// cleanupAdmin removes what the admin flow may have left behind: the token
+// named tokenName (never the one the test signs in with) and the run webhook
+// of jobName. A thing already gone is fine; nothing here fails the test.
+async function cleanupAdmin(request: APIRequestContext, jobName: string, tokenName: string) {
+  const post = (method: string, data: object) =>
+    request.post(`${apiURL}/${method}`, {
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      data,
+    });
+  const notFound = (status: number) => status === 404;
+  let pageToken = "";
+  do {
+    const res = await post("ajs.v1.TokenService/ListTokens", { pageSize: 100, pageToken });
+    if (!res.ok()) break;
+    const body = (await res.json()) as { tokens?: { id: string; name: string; revokedAt?: string }[]; nextPageToken?: string };
+    for (const t of body.tokens ?? []) {
+      if (t.name !== tokenName || t.revokedAt) continue;
+      const r = await post("ajs.v1.TokenService/RevokeToken", { id: t.id });
+      expect(r.ok() || notFound(r.status()), `RevokeToken: HTTP ${r.status()}`).toBeTruthy();
+    }
+    pageToken = body.nextPageToken ?? "";
+  } while (pageToken !== "");
+  const del = await post("ajs.v1.WebhookService/DeleteWebhook", { jobName });
+  expect(del.ok() || notFound(del.status()), `DeleteWebhook: HTTP ${del.status()}`).toBeTruthy();
+}
+
 // The Admin page, with the e2e token (scope admin): create and revoke a
 // token, create and delete a run webhook, read the Slack status and the
 // About tab. It never sets a Slack URL: e2e never calls Slack. The secrets
@@ -992,6 +1018,7 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
   const jobName = `e2e-admin-${info.project.name}-${stamp}`;
   const tokenName = `e2e-bot-${info.project.name}-${stamp}`;
   const runID = await deployAndStart(request, jobName);
+  const problems: string[] = [];
   try {
     await signIn(page);
     await page.goto("/admin/tokens");
@@ -1009,7 +1036,7 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
     await expect(secretBox).toBeVisible();
     await expect(secretBox.getByRole("button", { name: "Copy" })).toBeVisible();
     await expect(create).toContainText(tokenName);
-    for (const p of await lowContrast(page)) expect.soft(p, "New token dialog").toBe("");
+    for (const p of await lowContrast(page)) problems.push(`New token dialog: ${p}`);
     await create.getByRole("button", { name: "Done" }).click();
     await expect(create).toBeHidden();
     // The dialog is gone with its secret, and the token is in the table.
@@ -1037,6 +1064,7 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
     await hook.getByLabel("Job", { exact: true }).selectOption(jobName);
     await hook.getByRole("button", { name: "Create webhook" }).click();
     await expect(hook.getByRole("group", { name: "New webhook secret" })).toBeVisible();
+    for (const p of await lowContrast(page)) problems.push(`New webhook secret dialog: ${p}`);
     await hook.getByRole("button", { name: "Done" }).click();
     await expect(hook).toBeHidden();
     await expect(page.getByRole("group", { name: "New webhook secret" })).toHaveCount(0);
@@ -1067,7 +1095,10 @@ test("admin: tokens, webhooks, Slack status and About", async ({ page, request }
     const queues = page.getByRole("table", { name: "Task queues" });
     await expect(queues.getByRole("row", { name: new RegExp(jobName) })).toBeVisible();
     await settled(page);
+    expect(problems).toEqual([]);
   } finally {
     await settle(request, runID);
+    await cleanupAdmin(request, jobName, tokenName);
+    // The API has no job delete (proto/ajs/v1/job.proto), so the e2e-admin job stays.
   }
 });
