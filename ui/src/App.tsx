@@ -12,6 +12,7 @@ import { Loading, NotFound } from "./ui/States";
 import { useSession } from "./useSession";
 
 // One chunk per page keeps the first load small.
+const AdminPage = lazyPage(() => import("./pages/admin/AdminPage").then((m) => m.AdminPage));
 const CalendarPage = lazyPage(() => import("./pages/CalendarPage").then((m) => m.CalendarPage));
 const CalendarsPage = lazyPage(() => import("./pages/CalendarsPage").then((m) => m.CalendarsPage));
 const HomePage = lazyPage(() => import("./pages/HomePage").then((m) => m.HomePage));
@@ -83,6 +84,8 @@ function Shell() {
             <Route path="/insights" element={<InsightsPage />} />
             <Route path="/calendars" element={<CalendarsPage />} />
             <Route path="/calendars/:name" element={<CalendarPage />} />
+            <Route path="/admin" element={<Navigate to="/admin/tokens" replace />} />
+            <Route path="/admin/:tab" element={<AdminPage />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>

@@ -15,13 +15,48 @@
 //   webhooks        Webhook[] (by jobName)        spy listWebhooks(req)
 //                   (PermissionDenied unless scopes holds ADMIN, but the
 //                   spy still records the call: assert not.toHaveBeenCalled())
+//                   (an empty jobName lists every job's webhooks, sorted by
+//                   job, each job's run webhook first, then events by name)
 //   holdListJobEvents  holds a ListJobEvents answer until its promise settles.
 //   holdListJobSummaries  likewise for ListJobSummaries.
 //   insightsError   fails the Insights RPCs; eventsError the two event
-//                   RPCs; webhooksError ListWebhooks.
+//                   RPCs; webhooksError every WebhookService RPC.
+//
+// Admin page. Every RPC here is PermissionDenied unless scopes holds ADMIN,
+// except getTaskQueue, which needs RUN (ADMIN grants it). Each spy records its
+// request before the scope check, so a gate test can assert
+// not.toHaveBeenCalled().
+//   tokens          Token[] (newest first)        spy listTokens(req)
+//                   (honours pageSize, pageToken)
+//                                                 spy createToken(req)
+//                   (adds a token at the front with a new id; answers
+//                   secret "ajs_new-secret" and the namespace)
+//                                                 spy revokeToken(req)
+//                   (sets revokedAt; NotFound for an unknown id)
+//   tokensError     fails every TokenService RPC.
+//   notification    NotificationSettings          spy getNotificationSettings()
+//                   (default slackSet: false)
+//                                                 spy setSlackWebhook(req)
+//                   (sets slackSet, slackHost "hooks.slack.com", events and
+//                   jobs; the URL is not kept)
+//                                                 spy deleteSlackWebhook()
+//                   (back to not set; NotFound when not set)
+//                                                 spy sendTestNotification()
+//                   (answers slackStatus 200, set or not)
+//   slackTestError  fails SendTestNotification; notificationError fails
+//                   every NotificationService RPC.
+//   webhooks        (see above)                   spy createWebhook(req)
+//                                                 spy createEventWebhook(req)
+//                   (replace the job's webhook of the same event, "" for the
+//                   run webhook, with a new id; answer secret "whsec_new")
+//                                                 spy deleteWebhook(req)
+//                                                 spy deleteEventWebhook(req)
+//                   (NotFound when there is none); webhooksError fails all.
+//   (computed)      task queue "ajs-<jobName>"    spy getTaskQueue(req)
+//   taskQueueErrors Record<job, ConnectError>: fails GetTaskQueue for that job.
 // Builders: runBrief, taskCell, gridRow, taskStats, jobFailure, jobEvent,
-// webhook, plus the existing eventWait. renderPage renders a component inside
-// the session, like renderApp renders the whole app.
+// webhook, token, plus the existing eventWait. renderPage renders a component
+// inside the session, like renderApp renders the whole app.
 import { create, type JsonObject, type MessageInitShape } from "@bufbuild/protobuf";
 import { durationFromMs, timestampFromMs } from "@bufbuild/protobuf/wkt";
 import { Code, ConnectError, createRouterTransport, type Interceptor } from "@connectrpc/connect";
@@ -74,6 +109,12 @@ import {
 } from "../gen/ajs/v1/insights_pb";
 import { JobSchema, JobService, JobVersionSchema, type Job, type JobVersion } from "../gen/ajs/v1/job_pb";
 import {
+  NotificationService,
+  NotificationSettingsSchema,
+  type NotificationSettings,
+  type SetSlackWebhookRequest,
+} from "../gen/ajs/v1/notification_pb";
+import {
   ApprovalSchema,
   ApprovalStatus,
   EventWaitSchema,
@@ -109,8 +150,26 @@ import {
   type Usage,
 } from "../gen/ajs/v1/run_pb";
 import { ScheduleService, type JobSchedule } from "../gen/ajs/v1/schedule_pb";
-import { Scope } from "../gen/ajs/v1/token_pb";
-import { WebhookSchema, WebhookService, type ListWebhooksRequest, type Webhook } from "../gen/ajs/v1/webhook_pb";
+import {
+  Scope,
+  TokenSchema,
+  TokenService,
+  type CreateTokenRequest,
+  type ListTokensRequest,
+  type RevokeTokenRequest,
+  type Token,
+} from "../gen/ajs/v1/token_pb";
+import {
+  WebhookSchema,
+  WebhookService,
+  type CreateEventWebhookRequest,
+  type CreateWebhookRequest,
+  type DeleteEventWebhookRequest,
+  type DeleteWebhookRequest,
+  type ListWebhooksRequest,
+  type Webhook,
+} from "../gen/ajs/v1/webhook_pb";
+import { WorkerService, type GetTaskQueueRequest } from "../gen/ajs/v1/worker_pb";
 import { hasScope } from "../api";
 import { SessionProvider } from "../session";
 import type { ReactElement } from "react";
@@ -272,6 +331,11 @@ export function webhook(id: string, jobName: string, over: Partial<Omit<Webhook,
   return create(WebhookSchema, { id, jobName, path: `/hooks/${id}`, createdAt: timestampFromMs(t0), ...over });
 }
 
+// token is an API token of the namespace, created at t0, with scope read.
+export function token(id: string, name: string, over: Partial<Omit<Token, "$typeName" | "$unknown">> = {}): Token {
+  return create(TokenSchema, { id, name, scopes: [Scope.READ], createdAt: timestampFromMs(t0), ...over });
+}
+
 // page serves one page of all: the token is the offset of the next page.
 function page<T>(all: T[], pageSize: number, pageToken: string, max = 200): { items: T[]; next: string } {
   const from = Number(pageToken || "0");
@@ -363,6 +427,25 @@ export type Backend = {
   listJobEventWaits: ReturnType<typeof vi.fn<(req: ListJobEventWaitsRequest) => void>>;
   listWebhooks: ReturnType<typeof vi.fn<(req: ListWebhooksRequest) => void>>;
   getSystemHealth: ReturnType<typeof vi.fn<() => void>>;
+  // Admin page; see the comment at the top of this file.
+  tokens: Token[];
+  tokensError?: ConnectError;
+  listTokens: ReturnType<typeof vi.fn<(req: ListTokensRequest) => void>>;
+  createToken: ReturnType<typeof vi.fn<(req: CreateTokenRequest) => void>>;
+  revokeToken: ReturnType<typeof vi.fn<(req: RevokeTokenRequest) => void>>;
+  notification: NotificationSettings;
+  notificationError?: ConnectError;
+  slackTestError?: ConnectError;
+  getNotificationSettings: ReturnType<typeof vi.fn<() => void>>;
+  setSlackWebhook: ReturnType<typeof vi.fn<(req: SetSlackWebhookRequest) => void>>;
+  deleteSlackWebhook: ReturnType<typeof vi.fn<() => void>>;
+  sendTestNotification: ReturnType<typeof vi.fn<() => void>>;
+  createWebhook: ReturnType<typeof vi.fn<(req: CreateWebhookRequest) => void>>;
+  createEventWebhook: ReturnType<typeof vi.fn<(req: CreateEventWebhookRequest) => void>>;
+  deleteWebhook: ReturnType<typeof vi.fn<(req: DeleteWebhookRequest) => void>>;
+  deleteEventWebhook: ReturnType<typeof vi.fn<(req: DeleteEventWebhookRequest) => void>>;
+  taskQueueErrors?: Record<string, ConnectError>;
+  getTaskQueue: ReturnType<typeof vi.fn<(req: GetTaskQueueRequest) => void>>;
   listJobSummaries: ReturnType<typeof vi.fn<(req: ListJobSummariesRequest) => void>>;
   getRunStats: ReturnType<typeof vi.fn<(req: GetRunStatsRequest) => void>>;
   listSchedules: ReturnType<typeof vi.fn<(req: ListSchedulesRequest) => void>>;
@@ -435,6 +518,20 @@ export function backend(over: Partial<Backend> = {}): Backend {
     listJobEventWaits: vi.fn(),
     listWebhooks: vi.fn(),
     getSystemHealth: vi.fn(),
+    tokens: [],
+    listTokens: vi.fn(),
+    createToken: vi.fn(),
+    revokeToken: vi.fn(),
+    notification: create(NotificationSettingsSchema, { slackSet: false }),
+    getNotificationSettings: vi.fn(),
+    setSlackWebhook: vi.fn(),
+    deleteSlackWebhook: vi.fn(),
+    sendTestNotification: vi.fn(),
+    createWebhook: vi.fn(),
+    createEventWebhook: vi.fn(),
+    deleteWebhook: vi.fn(),
+    deleteEventWebhook: vi.fn(),
+    getTaskQueue: vi.fn(),
     pauseSchedule: vi.fn(),
     resumeSchedule: vi.fn(),
     listJobSummaries: vi.fn(),
@@ -524,6 +621,49 @@ function unimplemented(): never {
 
 function notFound(what: string): ConnectError {
   return new ConnectError(`${what} not found`, Code.NotFound);
+}
+
+// needScope fails like the API when the token lacks want (admin grants all).
+function needScope(b: Backend, want: Scope) {
+  if (!hasScope(b.scopes, want)) {
+    throw new ConnectError(`token lacks scope ${Scope[want].toLowerCase()}`, Code.PermissionDenied);
+  }
+}
+
+// nextSeq numbers the tokens and webhooks a backend creates, so new ids are
+// unique and the same in every run of a test.
+const seqs = new WeakMap<Backend, number>();
+function nextSeq(b: Backend): number {
+  const n = (seqs.get(b) ?? 0) + 1;
+  seqs.set(b, n);
+  return n;
+}
+
+// byJobThenEvent orders webhooks like ListWebhooks: by job, the run webhook
+// ("" event) first, then the event webhooks by event name.
+function byJobThenEvent(x: Webhook, y: Webhook): number {
+  return x.jobName.localeCompare(y.jobName) || x.eventName.localeCompare(y.eventName);
+}
+
+// createHook gives a job a new webhook for eventName ("" for runs), revoking
+// the old one of the same kind, like the API.
+function createHook(b: Backend, jobName: string, eventName: string) {
+  if (b.webhooksError) throw b.webhooksError;
+  needScope(b, Scope.ADMIN);
+  const n = nextSeq(b);
+  const w = webhook(`wh-new-${n}`, jobName, { eventName, createdAt: timestampFromMs(t0 + n * 1000) });
+  b.webhooks = [...b.webhooks.filter((x) => !(x.jobName === jobName && x.eventName === eventName)), w];
+  return { webhook: w, secret: "whsec_new" };
+}
+
+// deleteHook revokes a job's webhook for eventName; NotFound without one.
+function deleteHook(b: Backend, jobName: string, eventName: string) {
+  if (b.webhooksError) throw b.webhooksError;
+  needScope(b, Scope.ADMIN);
+  const left = b.webhooks.filter((x) => !(x.jobName === jobName && x.eventName === eventName));
+  if (left.length === b.webhooks.length) throw notFound("webhook");
+  b.webhooks = left;
+  return {};
 }
 
 function logToken(l: TaskLog): string {
@@ -639,17 +779,115 @@ export function transportFor(b: Backend) {
             b.listWebhooks(req);
             if (b.webhooksError) throw b.webhooksError;
             // Like the API: listing webhooks needs admin.
-            if (!hasScope(b.scopes, Scope.ADMIN)) {
-              throw new ConnectError("token lacks scope admin", Code.PermissionDenied);
-            }
-            return { webhooks: b.webhooks.filter((w) => w.jobName === req.jobName) };
+            needScope(b, Scope.ADMIN);
+            // An empty job name lists every job's webhooks.
+            const hooks = req.jobName === "" ? b.webhooks : b.webhooks.filter((w) => w.jobName === req.jobName);
+            return { webhooks: [...hooks].sort(byJobThenEvent) };
           },
-          createWebhook: unimplemented,
+          createWebhook(req, ctx) {
+            authed(ctx.requestHeader);
+            b.createWebhook(req);
+            return createHook(b, req.jobName, "");
+          },
           getWebhook: unimplemented,
-          deleteWebhook: unimplemented,
-          createEventWebhook: unimplemented,
+          deleteWebhook(req, ctx) {
+            authed(ctx.requestHeader);
+            b.deleteWebhook(req);
+            return deleteHook(b, req.jobName, "");
+          },
+          createEventWebhook(req, ctx) {
+            authed(ctx.requestHeader);
+            b.createEventWebhook(req);
+            return createHook(b, req.jobName, req.eventName);
+          },
           getEventWebhook: unimplemented,
-          deleteEventWebhook: unimplemented,
+          deleteEventWebhook(req, ctx) {
+            authed(ctx.requestHeader);
+            b.deleteEventWebhook(req);
+            return deleteHook(b, req.jobName, req.eventName);
+          },
+        });
+        router.service(TokenService, {
+          listTokens(req, ctx) {
+            authed(ctx.requestHeader);
+            b.listTokens(req);
+            if (b.tokensError) throw b.tokensError;
+            needScope(b, Scope.ADMIN);
+            const p = page(b.tokens, req.pageSize, req.pageToken);
+            return { tokens: p.items, nextPageToken: p.next };
+          },
+          createToken(req, ctx) {
+            authed(ctx.requestHeader);
+            b.createToken(req);
+            if (b.tokensError) throw b.tokensError;
+            needScope(b, Scope.ADMIN);
+            const n = nextSeq(b);
+            const t = token(`tok-new-${n}`, req.name, { scopes: req.scopes, createdAt: timestampFromMs(t0 + n * 1000) });
+            b.tokens = [t, ...b.tokens];
+            return { token: t, secret: "ajs_new-secret", namespace: b.namespace };
+          },
+          revokeToken(req, ctx) {
+            authed(ctx.requestHeader);
+            b.revokeToken(req);
+            if (b.tokensError) throw b.tokensError;
+            needScope(b, Scope.ADMIN);
+            const t = b.tokens.find((x) => x.id === req.id);
+            if (!t) throw notFound("token");
+            t.revokedAt ??= timestampFromMs(t0 + 3600_000);
+            return { token: t };
+          },
+        });
+        router.service(NotificationService, {
+          getNotificationSettings(_req, ctx) {
+            authed(ctx.requestHeader);
+            b.getNotificationSettings();
+            if (b.notificationError) throw b.notificationError;
+            needScope(b, Scope.ADMIN);
+            return { settings: b.notification };
+          },
+          setSlackWebhook(req, ctx) {
+            authed(ctx.requestHeader);
+            b.setSlackWebhook(req);
+            if (b.notificationError) throw b.notificationError;
+            needScope(b, Scope.ADMIN);
+            // Like the API, only the URL's host is kept.
+            b.notification = create(NotificationSettingsSchema, {
+              slackSet: true,
+              slackHost: "hooks.slack.com",
+              events: req.events,
+              jobs: req.jobs,
+              updatedAt: timestampFromMs(t0),
+            });
+            return { settings: b.notification };
+          },
+          deleteSlackWebhook(_req, ctx) {
+            authed(ctx.requestHeader);
+            b.deleteSlackWebhook();
+            if (b.notificationError) throw b.notificationError;
+            needScope(b, Scope.ADMIN);
+            if (!b.notification.slackSet) throw notFound("slack webhook");
+            b.notification = create(NotificationSettingsSchema, { slackSet: false });
+            return {};
+          },
+          sendTestNotification(_req, ctx) {
+            authed(ctx.requestHeader);
+            b.sendTestNotification();
+            if (b.notificationError) throw b.notificationError;
+            needScope(b, Scope.ADMIN);
+            if (b.slackTestError) throw b.slackTestError;
+            return { slackStatus: 200 };
+          },
+        });
+        router.service(WorkerService, {
+          getTaskQueue(req, ctx) {
+            authed(ctx.requestHeader);
+            b.getTaskQueue(req);
+            needScope(b, Scope.RUN);
+            const err = b.taskQueueErrors?.[req.jobName];
+            if (err) throw err;
+            return { taskQueue: `ajs-${req.jobName}` };
+          },
+          appendTaskLogs: unimplemented,
         });
         router.service(CalendarService, {
           listCalendars(_req, ctx) {
