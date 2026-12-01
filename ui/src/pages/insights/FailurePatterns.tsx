@@ -21,10 +21,12 @@ import { browserZone, nullIfNotFound, type InsightsRange } from "./params";
 const failed = [RunStatus.FAILED];
 const emptyText = "No failures in this range";
 
-// The red ramp: the failed state's solid, mixed with the card at 25, 50 and
-// 75 %, then solid. Zero is the muted grey, so empty cells read as empty.
+// The red ramp: the failed state's solid, mixed with the card at 40, 60 and
+// 80 %, then solid. Zero is a slate grey (the calendar heatmap's border
+// greys) that stands clear of the card in both themes, so empty cells read
+// as empty and the first red step stands clear of zero.
 const mix = (p: number) => `color-mix(in srgb, var(--chakra-colors-state-failed-solid) ${p}%, transparent)`;
-const ramp = ["bg.muted", mix(25), mix(50), mix(75), "state.failed.solid"] as const;
+const ramp = [{ base: "#E2E8F0", _dark: "#334155" }, mix(40), mix(60), mix(80), "state.failed.solid"] as const;
 
 const rampCss: SystemStyleObject = {
   ...Object.fromEntries(ramp.map((bg, i) => [`& [data-step='${i}']`, { bg }])),
@@ -32,8 +34,24 @@ const rampCss: SystemStyleObject = {
 };
 
 // A heat cell: a link when it has runs to open, else a box with the count
-// on hover.
-function Cell({ step, label, href, h = "14px", children, color }: { step: number; label: string; href?: string; h?: string; children?: ReactNode; color?: string }) {
+// on hover, and an img with that label too when named is set.
+function Cell({
+  step,
+  label,
+  href,
+  h = "14px",
+  children,
+  color,
+  named,
+}: {
+  step: number;
+  label: string;
+  href?: string;
+  h?: string;
+  children?: ReactNode;
+  color?: string;
+  named?: boolean;
+}) {
   const box = { display: "flex", alignItems: "center", justifyContent: "center", h, minW: "0", rounded: "2px", fontSize: "11px", fontVariantNumeric: "tabular-nums" } as const;
   if (href) {
     return (
@@ -47,7 +65,7 @@ function Cell({ step, label, href, h = "14px", children, color }: { step: number
     );
   }
   return (
-    <Box {...box} color={color} title={label} data-step={step}>
+    <Box {...box} color={color} title={label} data-step={step} role={named ? "img" : undefined} aria-label={named ? label : undefined}>
       {children}
     </Box>
   );
@@ -138,11 +156,15 @@ function JobDayHeatmap({ cells, range, weekly }: { cells: JobDay[]; range: Insig
             })}
           </Fragment>
         ))}
-        <Box />
-        <Flex gridColumn="2 / -1" justify="space-between" fontSize="11px" color="fg.muted" fontVariantNumeric="tabular-nums" gap="2">
-          <span>{localDayKey(cols[0].from)}</span>
-          <span>{localDayKey(cols[cols.length - 1].from)}</span>
-        </Flex>
+        {cols.length > 0 && (
+          <>
+            <Box />
+            <Flex gridColumn="2 / -1" justify="space-between" fontSize="11px" color="fg.muted" fontVariantNumeric="tabular-nums" gap="2">
+              <span>{localDayKey(cols[0].from)}</span>
+              <span>{localDayKey(cols[cols.length - 1].from)}</span>
+            </Flex>
+          </>
+        )}
       </Grid>
     </Box>
   );
@@ -152,7 +174,8 @@ const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 // HourHeatmap is the week by local hour, Monday on top. The Runs page has no
-// hour filter, so its cells only show their count on hover.
+// hour filter, so its cells only show their count: on hover, and to screen
+// readers as an img label on the cells with failures.
 function HourHeatmap({ data }: { data: GetFailureStatsResponse }) {
   const g = hourGrid(data.byHourOfWeek);
   const max = Math.max(0, ...g.flat());
@@ -171,7 +194,7 @@ function HourHeatmap({ data }: { data: GetFailureStatsResponse }) {
               {weekdays[d]}
             </Text>
             {row.map((n, h) => (
-              <Cell key={h} step={colorStep(n, max)} label={`${weekdays[d]} ${pad(h)}:00: ${n} failed`} />
+              <Cell key={h} step={colorStep(n, max)} label={`${weekdays[d]} ${pad(h)}:00: ${n} failed`} named={n > 0} />
             ))}
           </Fragment>
         ))}
@@ -255,16 +278,24 @@ function MonthGrid({ month, totals, max, inRange, dateOf, job }: MonthProps) {
   );
 }
 
+// unknownCause names UNSPECIFIED: failed runs the classifier looked at but
+// could not class (their stored data was broken). They are real failures and
+// are not counted in unclassified.
+const unknownCause = "unknown cause";
+
 // Causes is a bar per failure class, longest first: each opens the range's
-// failed runs of that class. Failures not classified yet are counted below.
+// failed runs of that class. The Runs page has no filter for an unknown
+// cause, so that bar opens every failed run of the range. Failures not
+// classified yet are counted below.
 function Causes({ data, range, job }: { data: GetFailureStatsResponse; range: InsightsRange; job: string }) {
-  const classes = data.byClass.filter((c) => c.failureClass !== FailureClass.UNSPECIFIED && c.failed > 0);
+  const classes = data.byClass.filter((c) => c.failed > 0);
   const max = Math.max(0, ...classes.map((c) => c.failed));
   return (
     <Stack gap="1.5">
       {classes.map((c) => {
-        const label = classLabel(c.failureClass);
-        const href = runsHref({ job: job || undefined, statuses: failed, classes: [c.failureClass], from: range.from, to: range.to });
+        const unknown = c.failureClass === FailureClass.UNSPECIFIED;
+        const label = unknown ? unknownCause : classLabel(c.failureClass);
+        const href = runsHref({ job: job || undefined, statuses: failed, classes: unknown ? [] : [c.failureClass], from: range.from, to: range.to });
         return (
           <Link key={c.failureClass} asChild css={linkStyle} display="grid" gridTemplateColumns="minmax(96px, 160px) minmax(0, 1fr) 48px" alignItems="center" gap="3" fontSize="13px">
             <RouterLink to={href} aria-label={`${label}: ${c.failed} failed`}>
