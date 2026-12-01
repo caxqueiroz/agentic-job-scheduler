@@ -120,6 +120,7 @@ message DeleteEventWebhookRequest {
 message DeleteEventWebhookResponse {}
 
 message ListWebhooksRequest {
+  // Empty lists every job's webhooks.
   string job_name = 1;
 }
 

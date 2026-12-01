@@ -709,8 +709,9 @@ func (*DeleteEventWebhookResponse) Descriptor() ([]byte, []int) {
 }
 
 type ListWebhooksRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobName       string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Empty lists every job's webhooks.
+	JobName       string `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

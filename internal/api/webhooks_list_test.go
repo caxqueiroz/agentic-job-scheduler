@@ -84,3 +84,55 @@ func TestListWebhooks(t *testing.T) {
 		wantCode(t, err, connect.CodeNotFound)
 	})
 }
+
+func TestListWebhooksAllJobs(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	admin := h.clients(h.token("team-a", auth.ScopeAdmin))
+	other := h.clients(h.token("team-b", auth.ScopeAdmin))
+	h.deploy(admin, "alpha")
+	h.deploy(admin, "beta")
+	h.deploy(admin, "gamma")
+	h.deploy(other, "alpha")
+
+	mkRun := func(c clients, job string) string {
+		resp, err := c.webhooks.CreateWebhook(ctx, connect.NewRequest(&ajsv1.CreateWebhookRequest{JobName: job}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.Msg.GetWebhook().GetId()
+	}
+	// Created out of order, so the order comes from the query.
+	betaRun := mkRun(admin, "beta")
+	alphaRun := mkRun(admin, "alpha")
+	goResp, err := admin.webhooks.CreateEventWebhook(ctx, connect.NewRequest(&ajsv1.CreateEventWebhookRequest{JobName: "alpha", EventName: "go"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goID := goResp.Msg.GetWebhook().GetId()
+	revoked := mkRun(admin, "gamma")
+	if _, err := admin.webhooks.DeleteWebhook(ctx, connect.NewRequest(&ajsv1.DeleteWebhookRequest{JobName: "gamma"})); err != nil {
+		t.Fatal(err)
+	}
+	otherRun := mkRun(other, "alpha")
+
+	resp, err := admin.webhooks.ListWebhooks(ctx, connect.NewRequest(&ajsv1.ListWebhooksRequest{}))
+	if err != nil {
+		t.Fatalf("ListWebhooks: %v", err)
+	}
+	got := resp.Msg.GetWebhooks()
+	wantIDs := []string{alphaRun, goID, betaRun}
+	wantJobs := []string{"alpha", "alpha", "beta"}
+	wantEvents := []string{"", "go", ""}
+	if len(got) != 3 {
+		t.Fatalf("webhooks = %v, want 3", got)
+	}
+	for i, w := range got {
+		if w.GetId() != wantIDs[i] || w.GetJobName() != wantJobs[i] || w.GetEventName() != wantEvents[i] {
+			t.Fatalf("webhook %d = %v, want id %s job %s event %q", i, w, wantIDs[i], wantJobs[i], wantEvents[i])
+		}
+		if w.GetId() == otherRun || w.GetId() == revoked {
+			t.Fatalf("webhook %d must not be listed: %v", i, w)
+		}
+	}
+}

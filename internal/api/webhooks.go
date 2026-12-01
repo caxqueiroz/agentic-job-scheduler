@@ -228,6 +228,20 @@ func (s *WebhookServer) ListWebhooks(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, err
 	}
+	if req.Msg.GetJobName() == "" {
+		all, err := s.q.ListActiveNamespaceWebhooks(ctx, p.NamespaceID)
+		if err != nil {
+			return nil, s.internalError(ctx, "list webhooks failed", err)
+		}
+		out := make([]*ajsv1.Webhook, 0, len(all))
+		for _, r := range all {
+			out = append(out, webhookToProto(p.NamespaceName, r.JobName, db.JobWebhook{
+				ID: r.ID, NamespaceID: r.NamespaceID, JobID: r.JobID, SecretHash: r.SecretHash,
+				EventName: r.EventName, CreatedAt: r.CreatedAt, LastUsedAt: r.LastUsedAt, RevokedAt: r.RevokedAt,
+			}))
+		}
+		return connect.NewResponse(&ajsv1.ListWebhooksResponse{Webhooks: out}), nil
+	}
 	j, err := s.job(ctx, p.NamespaceID, req.Msg.GetJobName())
 	if err != nil {
 		return nil, err
