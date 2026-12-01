@@ -80,6 +80,15 @@ start at local midnight or hour in that zone.
 - `GetRunStats` returns run counts, duration percentiles, tokens and cost per
   bucket (hour, day, week or month) over a range, for one job or the namespace. A
   range is at most 400 days and at most 400 buckets.
+- `GetFailureStats` returns where and when failed runs created in a range
+  fall, for one job or the namespace: counts by job and day, by hour of the
+  week (Monday 0, local hour), by stored failure class, the number still
+  without a class (`unclassified`, the classifier has not reached them) and
+  the `total`. Only non-zero cells are listed. A range is at most 400 days.
+- `GetJobStats` returns, per job with at least one run in the range, run and
+  failure counts, duration p50 and p95 of succeeded runs, tokens and cost.
+  The previous period's p50 is reported only when both periods have at least
+  5 succeeded runs. Jobs are ordered by name.
 - `ListSchedules` returns every schedule of the namespace with its run times
   in a window. The window is at most 32 days (768 hours, so a local month
   with a fall-back hour fits) and each schedule gets at most 200 times; when

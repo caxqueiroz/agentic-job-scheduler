@@ -708,10 +708,57 @@ test("home, jobs and schedules show the stack's state, with schedules in words",
     await expect(page.getByRole("heading", { name: month, level: 2 })).toBeVisible();
     await settled(page);
     expect(await mainText(page)).not.toMatch(cronPattern);
+    // Insights shows no cron either.
+    await page.goto("/insights");
+    await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
+    await settled(page);
+    expect(await mainText(page)).not.toMatch(cronPattern);
   } finally {
     // The run waits for a Python worker that this namespace does not have.
     await settle(request, runID);
   }
+});
+
+// A failed run shows on the Insights page: the trend cards render, the
+// failure cards count it (the API classifies failures in the background; the
+// test stack runs the classifier every 2s) and a heatmap cell opens the
+// failed runs behind it.
+test("insights: trends render, a failed run shows by cause and a heatmap cell opens the failed runs", async ({ page, request }, info) => {
+  test.skip(token === "", "AJS_E2E_TOKEN is not set: run through deploy/smoke.sh e2e");
+  test.setTimeout(120_000);
+  const jobName = `e2e-insights-${info.project.name}-${Date.now()}`;
+  await deploy(request, jobName, eventJob("2s"));
+  const failed = await start(request, jobName);
+  await waitForRun(request, failed, "RUN_STATUS_FAILED");
+
+  await signIn(page);
+  await page.goto(`/insights?job=${jobName}`);
+  await expect(page.getByRole("heading", { name: "Insights", level: 1 })).toBeVisible();
+  const trends = page.getByRole("region", { name: "Trends" });
+  for (const title of ["Runs", "Success rate", "Duration", "Late runs", "Cost"]) {
+    await expect(trends.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  }
+  await expect(trends).toContainText("1 runs");
+
+  // The cause card shows the failure once it is classified (the classifier
+  // skips runs that finished in the last 10 seconds).
+  const patterns = page.getByRole("region", { name: "Failure patterns" });
+  const causes = section(page, "Failures by cause");
+  await expect(async () => {
+    await page.reload();
+    await expect(causes.getByRole("link", { name: /: 1 failed$/ })).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(causes).not.toContainText("still being classified");
+
+  // A heatmap cell opens the job's failed runs of that day.
+  const cell = patterns.getByRole("link", { name: new RegExp(`^${jobName}, \\d{4}-\\d{2}-\\d{2}: 1 failed$`) });
+  await expect(cell).toHaveCount(1);
+  await cell.click();
+  await expect(page).toHaveURL(/\/runs\?/);
+  const url = new URL(page.url());
+  expect(url.searchParams.getAll("status")).toContain("failed");
+  expect(url.searchParams.get("job")).toBe(jobName);
+  await expect(page.locator(`a[href="/runs/${failed}"]`).first()).toBeVisible();
 });
 
 // The job page, on a job with two versions and one (pending) run. The e2e
@@ -886,6 +933,8 @@ test("every page is readable and fits the screen", async ({ page, request }, inf
     ["Failed run, details", `/runs/${failed}?tab=details`],
     ["Task logs", `/runs/${failed}/tasks/wait_ping`],
     ["Succeeded run", `/runs/${succeeded}`],
+    ["Insights", "/insights"],
+    ["Insights, one job", `/insights?job=${jobName}`],
     ["Schedules (timeline)", "/schedules"],
     ["Schedules (month)", "/schedules?view=month"],
     ["Calendars", "/calendars"],
