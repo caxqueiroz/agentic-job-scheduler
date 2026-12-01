@@ -51,6 +51,15 @@ describe("WebhooksTab", () => {
     expect(within(table).getAllByRole("button", { name: /^Copy \/hooks\// })).toHaveLength(3);
   });
 
+  it("copies a webhook's path", async () => {
+    show(seeded());
+    const user = userEvent.setup();
+    const table = await screen.findByRole("table", { name: "Webhooks" });
+    await user.click(within(table).getByRole("button", { name: "Copy /hooks/w3" }));
+    expect(await navigator.clipboard.readText()).toBe("/hooks/w3");
+    expect(within(table).getByRole("button", { name: "Copy /hooks/w3" })).toHaveTextContent("Copied");
+  });
+
   it("says so when there are no webhooks", async () => {
     show(backend({ scopes: [Scope.ADMIN] }));
     expect(await screen.findByText("No webhooks yet.")).toBeInTheDocument();

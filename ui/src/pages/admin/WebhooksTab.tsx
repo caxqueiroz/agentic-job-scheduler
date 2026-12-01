@@ -5,27 +5,13 @@ import { LuPlus, LuTrash2 } from "react-icons/lu";
 import type { Webhook } from "../../gen/ajs/v1/webhook_pb";
 import { AppLink } from "../../ui/AppLink";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { CopyButton } from "../../ui/CopyButton";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
 import { Panel } from "../../ui/Panel";
 import { When } from "../../ui/When";
 import { useQuery } from "../../useQuery";
 import { useClients } from "../../useSession";
 import { NewWebhookDialog } from "./NewWebhookDialog";
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => setCopied(false),
-    );
-  };
-  return (
-    <Button size="xs" variant="outline" aria-label={`Copy ${text}`} onClick={copy}>
-      {copied ? "Copied" : "Copy"}
-    </Button>
-  );
-}
 
 const kindOf = (w: Webhook) => (w.eventName ? `Event: ${w.eventName}` : "Runs");
 
