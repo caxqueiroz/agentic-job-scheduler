@@ -62,6 +62,204 @@ func (q *Queries) CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutco
 	return items, nil
 }
 
+const getFailureStats = `-- name: GetFailureStats :many
+WITH base AS (
+    SELECT j.name AS job_name,
+        date_trunc('day', r.created_at AT TIME ZONE $1::text) AS day_local,
+        (extract(isodow FROM r.created_at AT TIME ZONE $1::text) - 1)::int AS weekday,
+        extract(hour FROM r.created_at AT TIME ZONE $1::text)::int AS hour,
+        COALESCE(c.failure_class::int, -1) AS failure_class
+    FROM runs r
+    JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+    LEFT JOIN run_failure_classes c ON c.namespace_id = r.namespace_id AND c.run_id = r.id
+    WHERE r.namespace_id = $2 AND r.status = 'failed'
+      AND r.created_at >= $3::timestamptz AND r.created_at < $4::timestamptz
+      AND ($5::uuid IS NULL OR r.job_id = $5::uuid)
+)
+SELECT (CASE
+        WHEN grouping(job_name, day_local) = 0 THEN 'job_day'
+        WHEN grouping(weekday, hour) = 0 THEN 'hour'
+        WHEN grouping(failure_class) = 0 THEN 'class'
+        ELSE 'total'
+    END)::text AS kind,
+    COALESCE(job_name, '')::text AS job_name,
+    COALESCE(day_local AT TIME ZONE $1::text, 'epoch'::timestamptz)::timestamptz AS day_start,
+    COALESCE(weekday, -1)::int AS weekday,
+    COALESCE(hour, -1)::int AS hour,
+    (CASE WHEN grouping(failure_class) = 0 THEN failure_class ELSE -1 END)::int AS failure_class,
+    count(*)::int AS failed
+FROM base
+GROUP BY GROUPING SETS ((job_name, day_local), (weekday, hour), (failure_class), ())
+ORDER BY kind, job_name, day_start, weekday, hour, failed DESC, failure_class
+`
+
+type GetFailureStatsParams struct {
+	Tz          string
+	NamespaceID uuid.UUID
+	FromTime    time.Time
+	ToTime      time.Time
+	JobID       *uuid.UUID
+}
+
+type GetFailureStatsRow struct {
+	Kind         string
+	JobName      string
+	DayStart     time.Time
+	Weekday      int32
+	Hour         int32
+	FailureClass int32
+	Failed       int32
+}
+
+// The failed runs created in [from, to), counted per (job, local day), per
+// (local weekday, hour) and per stored failure class, plus one total row, in
+// one pass. kind names the grouping set: 'job_day', 'hour', 'class' or
+// 'total'. day_start is the instant the local day starts in the zone; weekday is 0 = Monday ... 6 = Sunday. failure_class is the
+// ajs.v1.FailureClass number, or -1 for runs with no run_failure_classes row
+// yet (unclassified). A NULL job_id means every job. Unused columns of a row
+// hold placeholders (”, epoch, -1).
+func (q *Queries) GetFailureStats(ctx context.Context, arg GetFailureStatsParams) ([]GetFailureStatsRow, error) {
+	rows, err := q.db.Query(ctx, getFailureStats,
+		arg.Tz,
+		arg.NamespaceID,
+		arg.FromTime,
+		arg.ToTime,
+		arg.JobID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetFailureStatsRow{}
+	for rows.Next() {
+		var i GetFailureStatsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.JobName,
+			&i.DayStart,
+			&i.Weekday,
+			&i.Hour,
+			&i.FailureClass,
+			&i.Failed,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getJobStats = `-- name: GetJobStats :many
+WITH base AS (
+    SELECT r.job_id, (r.created_at >= $2::timestamptz) AS cur,
+        r.status, r.started_at, r.finished_at,
+        u.input_tokens, u.output_tokens, u.cost_pusd, u.cost_complete
+    FROM runs r
+    -- As GetRunStats; the usage of previous-period runs is never read.
+    LEFT JOIN LATERAL (
+        SELECT COALESCE(sum(t.input_tokens), 0) AS input_tokens,
+            COALESCE(sum(t.output_tokens), 0) AS output_tokens,
+            COALESCE(sum(t.cost_pusd), 0) AS cost_pusd,
+            COALESCE(bool_and(t.cost_complete), true) AS cost_complete
+        FROM task_runs t
+        WHERE t.namespace_id = r.namespace_id AND t.run_id = r.id
+          AND r.created_at >= $2::timestamptz
+    ) u ON true
+    WHERE r.namespace_id = $1
+      AND r.created_at >= $3::timestamptz AND r.created_at < $4::timestamptz
+)
+SELECT j.name::text AS job_name,
+    (count(*) FILTER (WHERE cur))::int AS runs,
+    (count(*) FILTER (WHERE cur AND b.status = 'failed'))::int AS failed,
+    (count(*) FILTER (WHERE cur AND b.status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL))::int AS succeeded,
+    (count(*) FILTER (WHERE NOT cur AND b.status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL))::int AS previous_succeeded,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE cur AND b.status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p50_seconds,
+    COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE cur AND b.status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS duration_p95_seconds,
+    COALESCE(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM finished_at - started_at))
+        FILTER (WHERE NOT cur AND b.status = 'succeeded' AND started_at IS NOT NULL AND finished_at IS NOT NULL), -1)::float8 AS previous_p50_seconds,
+    (COALESCE(sum(input_tokens) FILTER (WHERE cur), 0))::bigint AS input_tokens,
+    (COALESCE(sum(output_tokens) FILTER (WHERE cur), 0))::bigint AS output_tokens,
+    (COALESCE(sum(cost_pusd) FILTER (WHERE cur), 0))::bigint AS cost_pusd,
+    COALESCE(bool_or(NOT cost_complete) FILTER (WHERE cur), false)::boolean AS cost_incomplete
+FROM base b
+JOIN jobs j ON j.namespace_id = $1 AND j.id = b.job_id
+GROUP BY j.name
+HAVING count(*) FILTER (WHERE cur) > 0
+ORDER BY j.name
+`
+
+type GetJobStatsParams struct {
+	NamespaceID uuid.UUID
+	FromTime    time.Time
+	PrevFrom    time.Time
+	ToTime      time.Time
+}
+
+type GetJobStatsRow struct {
+	JobName            string
+	Runs               int32
+	Failed             int32
+	Succeeded          int32
+	PreviousSucceeded  int32
+	DurationP50Seconds float64
+	DurationP95Seconds float64
+	PreviousP50Seconds float64
+	InputTokens        int64
+	OutputTokens       int64
+	CostPusd           int64
+	CostIncomplete     bool
+}
+
+// Per job over the runs created in [prev_from, to_time): current is
+// created_at >= from_time, previous is before it. Counts, duration
+// percentiles of succeeded runs and usage of the current period, the number
+// of succeeded runs with a duration in each period, and the previous period's
+// p50. Durations, usage and cost_incomplete follow GetRunStats (same lateral
+// usage sum and the GetRunUsage rule). The duration columns are -1 when no
+// succeeded run has both timestamps. Jobs with no current run are left out.
+func (q *Queries) GetJobStats(ctx context.Context, arg GetJobStatsParams) ([]GetJobStatsRow, error) {
+	rows, err := q.db.Query(ctx, getJobStats,
+		arg.NamespaceID,
+		arg.FromTime,
+		arg.PrevFrom,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetJobStatsRow{}
+	for rows.Next() {
+		var i GetJobStatsRow
+		if err := rows.Scan(
+			&i.JobName,
+			&i.Runs,
+			&i.Failed,
+			&i.Succeeded,
+			&i.PreviousSucceeded,
+			&i.DurationP50Seconds,
+			&i.DurationP95Seconds,
+			&i.PreviousP50Seconds,
+			&i.InputTokens,
+			&i.OutputTokens,
+			&i.CostPusd,
+			&i.CostIncomplete,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getRunStats = `-- name: GetRunStats :many
 WITH base AS (
     SELECT date_trunc($2::text, r.created_at AT TIME ZONE $1::text) AS bucket_local,

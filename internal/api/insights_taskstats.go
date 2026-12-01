@@ -13,7 +13,8 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 )
 
-// minPreviousRuns is the number of runs of a task each period needs before
+// minPreviousRuns is the number of runs of a task (GetTaskStats), or of
+// succeeded runs of a job (GetJobStats), each period needs before
 // previous_p50 is reported.
 const minPreviousRuns = 5
 
@@ -34,15 +35,9 @@ func (s *InsightsServer) GetTaskStats(ctx context.Context, req *connect.Request[
 		return nil, err
 	}
 	m := req.Msg
-	if m.GetFrom() == nil || m.GetTo() == nil {
-		return nil, invalidArgument("from and to are required")
-	}
-	from, to := m.GetFrom().AsTime(), m.GetTo().AsTime()
-	switch {
-	case !to.After(from):
-		return nil, invalidArgument("to must be after from")
-	case to.Sub(from) > maxStatsRange:
-		return nil, invalidArgument("the range must not exceed 400 days")
+	from, to, err := statsRange(m.GetFrom(), m.GetTo())
+	if err != nil {
+		return nil, err
 	}
 	j, err := s.job(ctx, p.NamespaceID, m.GetJobName())
 	if err != nil {
