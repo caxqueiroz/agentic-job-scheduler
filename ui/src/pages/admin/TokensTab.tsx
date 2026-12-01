@@ -88,7 +88,7 @@ function columns(
 // them. AdminPage renders it only for an admin token.
 export function TokensTab() {
   const { tokens } = useClients();
-  const { session } = useSession();
+  const { session, signOut } = useSession();
   const first = useQuery("admin-tokens", () => tokens.listTokens({ pageSize }));
   const [showRevoked, setShowRevoked] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -219,6 +219,12 @@ export function TokensTab() {
         onConfirm={async () => {
           if (!revoking) return;
           await tokens.revokeToken({ id: revoking.id });
+          // The session's own token no longer works: sign out now rather
+          // than wait for the next call to be refused.
+          if (isCurrent) {
+            signOut();
+            return;
+          }
           first.reload();
         }}
         onClose={() => setRevoking(null)}

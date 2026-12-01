@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
 import { Scope } from "../../gen/ajs/v1/token_pb";
-import { backend, renderPage, token } from "../../test/backend";
+import { backend, renderApp, renderPage, token } from "../../test/backend";
 import { TokensTab } from "./TokensTab";
 
 function fake() {
@@ -249,6 +249,37 @@ describe("TokensTab", () => {
         "You are signed in with this token. Revoking it signs you out.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("signs out after revoking the current token", async () => {
+    const b = fake();
+    renderApp(b, "/admin/tokens");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Revoke admin-ui" }),
+    );
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
+    await waitFor(() => expect(b.revokeToken).toHaveBeenCalledOnce());
+    expect(b.revokeToken.mock.calls[0]![0]).toMatchObject({ id: "t-admin" });
+    expect(
+      await screen.findByRole("button", { name: "Sign in" }),
+    ).toBeInTheDocument();
+    expect(sessionStorage.getItem("ajs.token")).toBeNull();
+  });
+
+  it("stays signed in after revoking another token", async () => {
+    const b = fake();
+    renderApp(b, "/admin/tokens");
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Revoke ci" }),
+    );
+    const dlg = await screen.findByRole("dialog");
+    await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Revoke ci" })).toBeNull(),
+    );
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+    expect(sessionStorage.getItem("ajs.token")).not.toBeNull();
   });
 
   it("revokes the token whose id was shown even if the list reorders while the confirm is open", async () => {
