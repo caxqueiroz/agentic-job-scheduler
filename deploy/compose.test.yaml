@@ -20,6 +20,9 @@ services:
       AJS_SECRET_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
       # Alerts go to the fake Slack, never to hooks.slack.com.
       AJS_SLACK_URL_OVERRIDE: http://fake-slack:8098
+      # Failed runs get their cause stored within seconds, so the Insights
+      # flow does not wait for the 30s default.
+      AJS_FAILURE_CLASSIFIER_INTERVAL: 2s
     ports: !override
       - "127.0.0.1::8080"
       - "127.0.0.1::9090"

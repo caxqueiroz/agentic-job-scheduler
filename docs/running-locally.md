@@ -181,6 +181,20 @@ The pages:
   and Month views (`?view=week|month`) show the same runs as a calendar.
   "All schedules" has a card per job with its state, description, calendar
   and next 3 runs. Times show in your browser's zone.
+- **Insights** (`/insights`) shows how the stack has been doing over a
+  range (Range menu: 7, 30 or 90 days, 12 months or a custom from and to;
+  Job menu: one job or all). The range and job are kept in the URL
+  (`?range=30d&job=...`).
+  - *Trends*: Runs, Success rate, Duration (p50 and p95), Late runs and Cost
+    as bar charts. A bar opens the runs behind it.
+  - *Failure patterns*: failures by job and day (by week for long ranges),
+    by hour of the week, a month calendar and by cause. Every cell and bar
+    with failures is a link to `/runs` filtered to the failed runs behind it.
+    Causes come from a background classifier in the API
+    (`AJS_FAILURE_CLASSIFIER_INTERVAL`, 30s by default; the e2e stack uses
+    2s), so a fresh failure shows "N still being classified" for a moment.
+  - *Leaderboards*: Top failing, Slowest, Getting slower and Most expensive
+    jobs, and the slowest and most expensive tasks.
 - **Calendars** (`/calendars`) has a card per business calendar: a year
   heatmap, the business-day and holiday counts, the next holiday, and the
   jobs that use it. A calendar's page has a full year heatmap, the
