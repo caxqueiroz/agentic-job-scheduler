@@ -1,13 +1,38 @@
 import { Box, Flex, Link, Text } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
-import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuChartColumn, LuHouse, LuListChecks, LuPlay } from "react-icons/lu";
+import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuChartColumn, LuHouse, LuListChecks, LuPlay, LuShieldCheck } from "react-icons/lu";
 import { NavLink } from "react-router";
 
+import { hasScope } from "../api";
+import { Scope } from "../gen/ajs/v1/token_pb";
+import { useSession } from "../useSession";
 import { UserMenu } from "./UserMenu";
 
 type RailItem = { to: string; label: string; icon: IconType; end?: boolean };
 
-// Pages that do not exist yet get no item. Admin comes later.
+// The look of a rail item: icon over label, 64 px tall.
+const itemStyle = {
+  display: "flex",
+  flexDirection: "column",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "1",
+  h: "16",
+  color: "inherit",
+  textDecoration: "none",
+  fontSize: "12px",
+} as const;
+
+const hoverStyle = { bg: { base: "blackAlpha.100", _dark: "whiteAlpha.100" }, textDecoration: "none" } as const;
+
+const currentStyle = {
+  "&[aria-current=page]": {
+    background: "var(--chakra-colors-rail-active)",
+    color: "white",
+  },
+} as const;
+
+// Pages that do not exist yet get no item. Admin sits at the bottom.
 const railItems: RailItem[] = [
   { to: "/", label: "Home", icon: LuHouse, end: true },
   { to: "/jobs", label: "Jobs", icon: LuListChecks },
@@ -39,25 +64,7 @@ export function Sidebar({ onNavigate }: Props) {
         <Flex as="ul" direction="column" listStyleType="none" m="0" p="0">
           {railItems.map(({ to, label, icon: Icon, end }) => (
             <li key={to}>
-              <Link
-                asChild
-                display="flex"
-                flexDirection="column"
-                alignItems="center"
-                justifyContent="center"
-                gap="1"
-                h="16"
-                color="inherit"
-                textDecoration="none"
-                fontSize="12px"
-                _hover={{ bg: { base: "blackAlpha.100", _dark: "whiteAlpha.100" }, textDecoration: "none" }}
-                css={{
-                  "&[aria-current=page]": {
-                    background: "var(--chakra-colors-rail-active)",
-                    color: "white",
-                  },
-                }}
-              >
+              <Link asChild {...itemStyle} _hover={hoverStyle} css={currentStyle}>
                 <NavLink to={to} end={end} onClick={onNavigate}>
                   <Icon size={20} aria-hidden />
                   <Text as="span">{label}</Text>
@@ -68,6 +75,7 @@ export function Sidebar({ onNavigate }: Props) {
         </Flex>
       </Box>
       <Flex direction="column" mt="auto" align="stretch">
+        <AdminItem onNavigate={onNavigate} />
         {docsURL && (
           <RailLink href={docsURL} label="Docs" />
         )}
@@ -77,9 +85,31 @@ export function Sidebar({ onNavigate }: Props) {
   );
 }
 
+// AdminItem opens /admin for an admin token. Any other token sees it greyed
+// out and not a link, titled with why.
+function AdminItem({ onNavigate }: Props) {
+  const { session } = useSession();
+  if (!hasScope(session?.scopes ?? [], Scope.ADMIN)) {
+    return (
+      <Box {...itemStyle} aria-disabled="true" title="Needs an admin token" opacity={0.4} cursor="not-allowed">
+        <LuShieldCheck size={20} aria-hidden />
+        <Text as="span">Admin</Text>
+      </Box>
+    );
+  }
+  return (
+    <Link asChild {...itemStyle} _hover={hoverStyle} css={currentStyle}>
+      <NavLink to="/admin" onClick={onNavigate}>
+        <LuShieldCheck size={20} aria-hidden />
+        <Text as="span">Admin</Text>
+      </NavLink>
+    </Link>
+  );
+}
+
 function RailLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} target="_blank" rel="noreferrer" display="flex" flexDirection="column" alignItems="center" justifyContent="center" gap="1" h="16" fontSize="12px" color="inherit" textDecoration="none" _hover={{ bg: { base: "blackAlpha.100", _dark: "whiteAlpha.100" }, textDecoration: "none" }}>
+    <Link href={href} target="_blank" rel="noreferrer" {...itemStyle} _hover={hoverStyle}>
       <LuBookOpen size={20} aria-hidden />
       {label}
     </Link>
