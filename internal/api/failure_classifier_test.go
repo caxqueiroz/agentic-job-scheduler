@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/api"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 )
@@ -46,6 +47,12 @@ func (h *harness) storedClass(ns string, runID uuid.UUID) (class ajsv1.FailureCl
 	return ajsv1.FailureClass(c), task, true
 }
 
+// pastNow is a base time an hour ago: runs seeded around it finished long
+// enough ago for the classifier to claim them.
+func pastNow() time.Time {
+	return time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+}
+
 func runOnce(t *testing.T, c *api.FailureClassifier) int {
 	t.Helper()
 	n, err := c.RunOnce(context.Background())
@@ -57,7 +64,7 @@ func runOnce(t *testing.T, c *api.FailureClassifier) int {
 
 func TestClassifierStoresCause(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	run := h.seedFailedRun("team-a", job, vs[0], "failed", "task fetch failed: deadline exceeded", now)
 	h.seedFailedTask("team-a", run, "fetch", "context deadline exceeded", "Timeout")
@@ -73,7 +80,7 @@ func TestClassifierStoresCause(t *testing.T) {
 
 func TestClassifierSkipsClassified(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now)
 	c := h.classifier(api.FailureClassifierConfig{})
@@ -87,18 +94,16 @@ func TestClassifierSkipsClassified(t *testing.T) {
 
 func TestClassifierNewestFirst(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	older := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now.Add(-time.Hour))
-	// Another namespace: the classifier works across namespaces.
-	ojob, ovs := h.seedGridJob("team-b", "etl", gridSpec(t, []string{"fetch"}, nil))
-	newer := h.seedFailedRun("team-b", ojob, ovs[0], "failed", "boom", now)
+	newer := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now)
 
 	c := h.classifier(api.FailureClassifierConfig{Batch: 1})
 	if n := runOnce(t, c); n != 1 {
 		t.Fatalf("first pass classified %d, want 1", n)
 	}
-	if _, _, ok := h.storedClass("team-b", newer); !ok {
+	if _, _, ok := h.storedClass("team-a", newer); !ok {
 		t.Fatal("newer run not classified first")
 	}
 	if _, _, ok := h.storedClass("team-a", older); ok {
@@ -112,9 +117,49 @@ func TestClassifierNewestFirst(t *testing.T) {
 	}
 }
 
+// One pass claims failed runs of every namespace and stores each under its
+// own namespace.
+func TestClassifierClaimsAcrossNamespaces(t *testing.T) {
+	h := newHarness(t)
+	now := pastNow()
+	ajob, avs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
+	a := h.seedFailedRun("team-a", ajob, avs[0], "failed", "boom", now)
+	bjob, bvs := h.seedGridJob("team-b", "etl", gridSpec(t, []string{"fetch"}, nil))
+	b := h.seedFailedRun("team-b", bjob, bvs[0], "failed", "boom", now.Add(-time.Minute))
+
+	if n := runOnce(t, h.classifier(api.FailureClassifierConfig{})); n != 2 {
+		t.Fatalf("classified %d, want 2", n)
+	}
+	if _, _, ok := h.storedClass("team-a", a); !ok {
+		t.Error("team-a run not classified")
+	}
+	if _, _, ok := h.storedClass("team-b", b); !ok {
+		t.Error("team-b run not classified")
+	}
+}
+
+// A run that finished in the last 10 seconds waits, so task rows indexed
+// late land before it is classified.
+func TestClassifierSkipsFreshRuns(t *testing.T) {
+	h := newHarness(t)
+	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
+	run := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", time.Now().UTC().Add(-2*time.Second))
+	c := h.classifier(api.FailureClassifierConfig{})
+	if n := runOnce(t, c); n != 0 {
+		t.Fatalf("fresh run classified: %d", n)
+	}
+	if _, err := h.pool.Exec(context.Background(),
+		`UPDATE runs SET finished_at = now() - interval '11 seconds' WHERE id = $1`, run); err != nil {
+		t.Fatal(err)
+	}
+	if n := runOnce(t, c); n != 1 {
+		t.Fatalf("settled run classified %d, want 1", n)
+	}
+}
+
 func TestClassifierIgnoresOtherStatuses(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	ok := h.seedFailedRun("team-a", job, vs[0], "succeeded", "", now)
 	cancelled := h.seedFailedRun("team-a", job, vs[0], "cancelled", "cancelled by user", now)
@@ -133,12 +178,12 @@ func TestClassifierIgnoresOtherStatuses(t *testing.T) {
 // is not tried again on every pass, and only its id is logged.
 func TestClassifierStoresBrokenRunUnspecified(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	run := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now)
 	if _, err := h.pool.Exec(context.Background(),
 		`INSERT INTO task_runs (namespace_id, run_id, task_id, attempt, status, error, outputs, started_at, finished_at)
-		 VALUES ($1, $2, 'fetch', 1, 'failed', 'synthetic-task-error', '[1]'::jsonb, now(), now())`,
+		 VALUES ($1, $2, 'fetch', 1, 'failed', 'synthetic-task-error', '"synthetic-stored-output"'::jsonb, now(), now())`,
 		h.namespaceUUID("team-a"), run); err != nil {
 		t.Fatalf("insert task run: %v", err)
 	}
@@ -158,14 +203,62 @@ func TestClassifierStoresBrokenRunUnspecified(t *testing.T) {
 	if !strings.Contains(logs, run.String()) {
 		t.Errorf("logs do not name the run: %s", logs)
 	}
-	if strings.Contains(logs, "synthetic-task-error") {
-		t.Errorf("logs hold the task error: %s", logs)
+	for _, frag := range []string{"synthetic-task-error", "synthetic-stored-output", "synthetic-stored"} {
+		if strings.Contains(logs, frag) {
+			t.Errorf("logs hold stored run data %q: %s", frag, logs)
+		}
+	}
+}
+
+// failingLogs is a log store whose reads fail like a lost connection.
+type failingLogs struct{ api.LogStore }
+
+func (failingLogs) ListLastTaskLogs(context.Context, db.ListLastTaskLogsParams) ([]db.TaskLog, error) {
+	return nil, errors.New("synthetic-connection-reset")
+}
+
+// A database error while gathering a run's failure input stores nothing and
+// ends the pass, so the run is tried again on the next one; the log has no
+// raw error text.
+func TestClassifierTransientErrorRetries(t *testing.T) {
+	h := newHarness(t)
+	now := pastNow()
+	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
+	older := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now.Add(-time.Minute))
+	newer := h.seedFailedRun("team-a", job, vs[0], "failed", "task fetch failed", now)
+	h.seedFailedTask("team-a", newer, "fetch", "context deadline exceeded", "Timeout")
+
+	broken, err := api.NewTestFailureClassifier(api.Deps{
+		Pool: h.pool, Logger: slog.New(slog.NewJSONHandler(h.logs, nil)), Logs: failingLogs{},
+	}, api.FailureClassifierConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := broken.RunOnce(context.Background()); err == nil || n != 0 {
+		t.Fatalf("RunOnce = %d, %v; want 0 and an error", n, err)
+	} else if strings.Contains(err.Error(), "synthetic-connection-reset") {
+		t.Errorf("pass error holds the raw error: %v", err)
+	}
+	for _, id := range []uuid.UUID{newer, older} {
+		if _, _, ok := h.storedClass("team-a", id); ok {
+			t.Errorf("run %s stored after a database error", id)
+		}
+	}
+	if logs := h.logs.String(); strings.Contains(logs, "synthetic-connection-reset") {
+		t.Errorf("logs hold the raw error: %s", logs)
+	}
+
+	if n := runOnce(t, h.classifier(api.FailureClassifierConfig{})); n != 2 {
+		t.Fatalf("retry classified %d, want 2", n)
+	}
+	if class, _, _ := h.storedClass("team-a", newer); class != ajsv1.FailureClass_FAILURE_CLASS_TIMEOUT {
+		t.Fatalf("retried run class = %v, want TIMEOUT", class)
 	}
 }
 
 func TestClassifierRunStopsWithContext(t *testing.T) {
 	h := newHarness(t)
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch"}, nil))
 	run := h.seedFailedRun("team-a", job, vs[0], "failed", "boom", now)
 
@@ -196,7 +289,7 @@ func TestClassifierRunStopsWithContext(t *testing.T) {
 func TestListRunsFailureClassFilter(t *testing.T) {
 	h := newHarness(t)
 	c := h.clients(h.token("team-a", auth.ScopeRead))
-	now := time.Now().UTC().Truncate(time.Second)
+	now := pastNow()
 	job, vs := h.seedGridJob("team-a", "etl", gridSpec(t, []string{"fetch", "store"}, nil))
 	timeout := h.seedFailedRun("team-a", job, vs[0], "failed", "task fetch failed", now.Add(-time.Hour))
 	h.seedFailedTask("team-a", timeout, "fetch", "context deadline exceeded", "Timeout")

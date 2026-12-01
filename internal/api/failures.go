@@ -71,32 +71,66 @@ func (s *RunServer) ExplainFailure(ctx context.Context, req *connect.Request[ajs
 	return connect.NewResponse(&ajsv1.ExplainFailureResponse{Explanation: e}), nil
 }
 
+// inputError is a step of gathering a failure input that failed. msg is a
+// fixed string, safe to log; err may quote stored run data. broken means the
+// stored data cannot be read (trying again will not help); otherwise it is a
+// database error worth retrying.
+type inputError struct {
+	msg    string
+	broken bool
+	err    error
+}
+
+func (e *inputError) Error() string { return e.msg + ": " + e.err.Error() }
+func (e *inputError) Unwrap() error { return e.err }
+
 // failureInput gathers what explain.Failure needs for a run: its task
 // attempts, the job graph, and the inputs and last log lines of the failed
 // tasks. It never asks for a language model summary; ExplainFailure does that
-// after it, and only when asked.
+// after it, and only when asked. A graph that cannot be read is logged and
+// leaves the input without a path; any other error is logged and returned
+// as an internal error.
 func (h *handlers) failureInput(ctx context.Context, nsID uuid.UUID, r runRow) (explain.FailureInput, error) {
+	in, graphErr, err := h.gatherFailureInput(ctx, nsID, r)
+	if graphErr != nil {
+		h.logGraphError(ctx, graphErr)
+	}
+	if err != nil {
+		var ie *inputError
+		if errors.As(err, &ie) {
+			return explain.FailureInput{}, h.internalError(ctx, ie.msg, ie.err)
+		}
+		return explain.FailureInput{}, h.internalError(ctx, "gather failure input failed", err)
+	}
+	return in, nil
+}
+
+// gatherFailureInput is failureInput without logging, for callers that must
+// not log raw errors (the failure classifier). graphErr, when set, is why the
+// input has no graph; err, an *inputError, stops the gathering.
+func (h *handlers) gatherFailureInput(ctx context.Context, nsID uuid.UUID, r runRow) (in explain.FailureInput, graphErr, err error) {
 	rows, err := h.q.ListTaskRuns(ctx, db.ListTaskRunsParams{NamespaceID: nsID, RunID: r.ID})
 	if err != nil {
-		return explain.FailureInput{}, h.internalError(ctx, "list task runs failed", err)
+		return explain.FailureInput{}, nil, &inputError{msg: "list task runs failed", err: err}
 	}
 	run, err := runToProto(r, h.now())
 	if err != nil {
-		return explain.FailureInput{}, h.internalError(ctx, "encode run failed", err)
+		return explain.FailureInput{}, nil, &inputError{msg: "encode run failed", broken: true, err: err}
 	}
-	in := explain.FailureInput{Run: run, Inputs: map[string]map[string]any{}, Logs: map[string][]*ajsv1.LogLine{}}
+	in = explain.FailureInput{Run: run, Inputs: map[string]map[string]any{}, Logs: map[string][]*ajsv1.LogLine{}}
 	last := map[string]db.TaskRun{}
 	for _, t := range rows {
 		tr, err := taskRunToProto(t)
 		if err != nil {
-			return explain.FailureInput{}, h.internalError(ctx, "encode task run failed", err)
+			return explain.FailureInput{}, nil, &inputError{msg: "encode task run failed", broken: true, err: err}
 		}
 		in.TaskRuns = append(in.TaskRuns, tr)
 		if cur, ok := last[t.TaskID]; !ok || t.Attempt >= cur.Attempt {
 			last[t.TaskID] = t
 		}
 	}
-	if g := h.graphOf(ctx, nsID, r.JobVersionID); g != nil {
+	g, graphErr := h.jobGraph(ctx, nsID, r.JobVersionID)
+	if g != nil {
 		in.Upstream = g.UpstreamAll()
 		in.Optional = map[string]bool{}
 		for _, tid := range g.IDs() {
@@ -108,35 +142,54 @@ func (h *handlers) failureInput(ctx context.Context, nsID uuid.UUID, r runRow) (
 			continue
 		}
 		if err := h.addFailedTaskDetail(ctx, nsID, r.ID, row, t, &in); err != nil {
-			return explain.FailureInput{}, err
+			return explain.FailureInput{}, graphErr, err
 		}
 	}
-	return in, nil
+	return in, graphErr, nil
 }
 
 // graphOf returns the task graph of a job version, or nil when its spec
-// cannot be read (the explanation then has no path).
+// cannot be read (the explanation then has no path). The reason is logged.
 func (h *handlers) graphOf(ctx context.Context, nsID, versionID uuid.UUID) *orchestrator.Graph {
-	v, err := h.q.GetJobVersionByID(ctx, db.GetJobVersionByIDParams{NamespaceID: nsID, ID: versionID})
+	g, err := h.jobGraph(ctx, nsID, versionID)
 	if err != nil {
-		h.logger.WarnContext(ctx, "explain: get job version failed", "error", err)
-		return nil
-	}
-	spec, err := jobspec.Decode(v.Spec)
-	if err != nil {
-		h.logger.WarnContext(ctx, "explain: decode job spec failed", "error", err)
-		return nil
-	}
-	g, err := orchestrator.NewGraph(spec)
-	if err != nil {
-		h.logger.WarnContext(ctx, "explain: job spec graph failed", "error", err)
+		h.logGraphError(ctx, err)
 		return nil
 	}
 	return g
 }
 
+// logGraphError logs why a job graph could not be read.
+func (h *handlers) logGraphError(ctx context.Context, err error) {
+	var ie *inputError
+	if errors.As(err, &ie) {
+		h.logger.WarnContext(ctx, ie.msg, "error", ie.err)
+		return
+	}
+	h.logger.WarnContext(ctx, "explain: read job graph failed", "error", err)
+}
+
+// jobGraph returns the task graph of a job version. Errors are *inputError:
+// a missing version or an unreadable spec is broken, any other read error
+// is not.
+func (h *handlers) jobGraph(ctx context.Context, nsID, versionID uuid.UUID) (*orchestrator.Graph, error) {
+	v, err := h.q.GetJobVersionByID(ctx, db.GetJobVersionByIDParams{NamespaceID: nsID, ID: versionID})
+	if err != nil {
+		return nil, &inputError{msg: "explain: get job version failed", broken: errors.Is(err, pgx.ErrNoRows), err: err}
+	}
+	spec, err := jobspec.Decode(v.Spec)
+	if err != nil {
+		return nil, &inputError{msg: "explain: decode job spec failed", broken: true, err: err}
+	}
+	g, err := orchestrator.NewGraph(spec)
+	if err != nil {
+		return nil, &inputError{msg: "explain: job spec graph failed", broken: true, err: err}
+	}
+	return g, nil
+}
+
 // addFailedTaskDetail adds the recorded inputs and last log lines of a
-// failed task row's last attempt.
+// failed task row's last attempt. Errors are *inputError.
 func (h *handlers) addFailedTaskDetail(ctx context.Context, nsID, runID uuid.UUID, row string, t db.TaskRun, in *explain.FailureInput) error {
 	if len(t.Inputs) > 0 {
 		var args map[string]any
@@ -153,7 +206,7 @@ func (h *handlers) addFailedTaskDetail(ctx context.Context, nsID, runID uuid.UUI
 	}
 	logs, err := h.logs.ListLastTaskLogs(ctx, params)
 	if err != nil {
-		return h.internalError(ctx, "list task logs failed", err)
+		return &inputError{msg: "list task logs failed", err: err}
 	}
 	slices.Reverse(logs)
 	for _, l := range logs {
