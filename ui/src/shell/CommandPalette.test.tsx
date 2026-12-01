@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { Scope } from "../gen/ajs/v1/token_pb";
 import { backend, job, renderApp } from "../test/backend";
 
 const runID = "0000000a-1111-2222-3333-444444444444";
@@ -125,5 +126,29 @@ describe("command palette", () => {
     // The selected item has a visible outline; the others do not.
     expect(getComputedStyle(second).outlineStyle).toBe("solid");
     expect(getComputedStyle(first).outlineStyle).not.toBe("solid");
+  });
+
+  it("lists Admin and its tabs for an admin token only", async () => {
+    renderApp(backend({ scopes: [Scope.ADMIN] }), "/jobs");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Jobs" });
+    await user.keyboard("{Control>}k{/Control}");
+    await palette();
+    for (const name of ["Admin", "Admin: Tokens", "Admin: Webhooks", "Admin: Slack", "Admin: About"]) {
+      expect(await screen.findByRole("option", { name })).toBeInTheDocument();
+    }
+    await user.keyboard("Admin: Slack{Enter}");
+    await closed();
+    expect(await screen.findByRole("heading", { name: "Admin" })).toBeInTheDocument();
+  });
+
+  it("hides Admin from a token without the admin scope", async () => {
+    renderApp(backend({ scopes: [Scope.READ] }), "/jobs");
+    const user = userEvent.setup();
+    await screen.findByRole("heading", { name: "Jobs" });
+    await user.keyboard("{Control>}k{/Control}");
+    await palette();
+    await screen.findByRole("option", { name: "Calendars" });
+    expect(screen.queryByRole("option", { name: /Admin/ })).not.toBeInTheDocument();
   });
 });
