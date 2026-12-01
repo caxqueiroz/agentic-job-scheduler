@@ -60,6 +60,23 @@ describe("jobBoards", () => {
     expect(names(b.expensive)).toEqual(["c", "a", "b"]);
   });
 
+  it("leaves jobs without a p95 out of slowest", () => {
+    const b = jobBoards([job("a", { p95: 5000 }), create(JobStatsSchema, { jobName: "none", runs: 3 })]);
+    expect(names(b.slowest)).toEqual(["a"]);
+  });
+
+  it("leaves jobs that cost nothing out of expensive, unless some call had no price", () => {
+    const unpriced = create(JobStatsSchema, { jobName: "unpriced", costIncomplete: true });
+    const b = jobBoards([job("a", { cost: 5n }), job("free"), unpriced]);
+    expect(names(b.expensive)).toEqual(["a", "unpriced"]);
+  });
+
+  it("ranks expensive by exact cost, past what a float holds", () => {
+    const big = 2n ** 60n;
+    const b = jobBoards([job("a", { cost: big }), job("b", { cost: big + 1n })]);
+    expect(names(b.expensive)).toEqual(["b", "a"]);
+  });
+
   it("keeps the top ten", () => {
     const many = Array.from({ length: 15 }, (_, i) => job(`j${String(i).padStart(2, "0")}`, { failed: i + 1 }));
     expect(jobBoards(many).failing).toHaveLength(topN);
@@ -72,5 +89,16 @@ describe("taskBoards", () => {
     const b = taskBoards([t("a", 1, 9n), t("b", 5, 1n)]);
     expect(names(b.slowest)).toEqual(["b", "a"]);
     expect(names(b.expensive)).toEqual(["a", "b"]);
+  });
+
+  it("leaves tasks without a p95 or a cost out, and ranks cost exactly", () => {
+    const big = 2n ** 60n;
+    const b = taskBoards([
+      create(TaskStatsSchema, { taskId: "a", durationP95: durationFromMs(10), costPusd: big }),
+      create(TaskStatsSchema, { taskId: "b", costPusd: big + 1n }),
+      create(TaskStatsSchema, { taskId: "free", durationP95: durationFromMs(5) }),
+    ]);
+    expect(names(b.slowest)).toEqual(["a", "free"]);
+    expect(names(b.expensive)).toEqual(["b", "a"]);
   });
 });

@@ -77,12 +77,15 @@ export function resolveRange(p: RangeParams, now: Date): { range: InsightsRange;
 }
 
 // nullIfNotFound is the answer of an Insights call, or null when the API
-// says the job filter names no job (NotFound); other errors pass through.
-export async function nullIfNotFound<T>(p: Promise<T>): Promise<T | null> {
+// says the job filter names no job: NotFound, or InvalidArgument for a name
+// no job can have ("Bad Name"). Without a job filter, and for other errors,
+// the error passes through.
+export async function nullIfNotFound<T>(job: string, p: Promise<T>): Promise<T | null> {
   try {
     return await p;
   } catch (err) {
-    if (ConnectError.from(err).code === Code.NotFound) return null;
+    const code = ConnectError.from(err).code;
+    if (job !== "" && (code === Code.NotFound || code === Code.InvalidArgument)) return null;
     throw err;
   }
 }

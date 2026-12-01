@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { GetRunStatsResponseSchema } from "../../gen/ajs/v1/insights_pb";
 import { RunStatus } from "../../gen/ajs/v1/run_pb";
 import { readFilters } from "../runsFilters";
-import { hasRuns, runSeries, trendRows } from "./trendRows";
+import { hasRuns, rateText, runSeries, trendRows, usd } from "./trendRows";
 
 const local = (y: number, m: number, d: number) => new Date(y, m - 1, d);
 const range = { from: local(2026, 11, 2), to: local(2026, 11, 4) };
@@ -66,5 +66,42 @@ describe("runSeries", () => {
     const params = new URLSearchParams(cancelled?.href({ job: "a", window: range }).split("?")[1]);
     expect(readFilters(params).statuses).toEqual([RunStatus.CANCELLED, RunStatus.CANCELLING]);
     expect(params.get("job")).toBe("a");
+  });
+});
+
+describe("rateText", () => {
+  it.each([
+    [1320, 1320, "100%"],
+    [0, 1320, "0%"],
+    [1316, 1320, "99.7%"],
+    [3, 4, "75.0%"],
+    // Never rounds up to 100% or down to 0% while some run failed or succeeded.
+    [99_999, 100_000, "99.9%"],
+    [1, 100_000, "0.1%"],
+  ])("%i of %i is %s", (succeeded, finished, want) => {
+    expect(rateText(succeeded, finished)).toBe(want);
+  });
+});
+
+describe("trendRows rate", () => {
+  it("is not 100 while a run of the bucket failed", () => {
+    const r = create(GetRunStatsResponseSchema, { buckets: [{ start: timestampFromMs(range.from.getTime()), succeeded: 9_999, failed: 1 }] });
+    expect(trendRows(r, range)[0].rate).toBe(99.9);
+  });
+});
+
+describe("usd", () => {
+  it.each([
+    [0, "$0"],
+    [1.2e-7, "$0.00000012"],
+    [0.000_004_56, "$0.0000046"],
+    [0.5, "$0.5"],
+    [0.0675, "$0.068"],
+    [0.996, "$1.00"],
+    [1.5, "$1.50"],
+    [12_345.678, "$12,345.68"],
+    [1e21, "$1,000,000,000,000,000,000,000.00"],
+  ])("%s is %s", (v, want) => {
+    expect(usd(v)).toBe(want);
   });
 });

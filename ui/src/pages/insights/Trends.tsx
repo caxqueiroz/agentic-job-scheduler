@@ -4,7 +4,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import type { IconType } from "react-icons";
 import { LuChartColumn, LuCircleCheck, LuClock, LuDollarSign, LuTimer } from "react-icons/lu";
 
-import { formatDuration, none } from "../../format";
+import { formatDuration, none, pusdToUsd } from "../../format";
 import type { RunStats } from "../../gen/ajs/v1/insights_pb";
 import { ChartBoundary } from "../../ui/ChartBoundary";
 import { EmptyState } from "../../ui/States";
@@ -13,7 +13,7 @@ import { useClients } from "../../useSession";
 import { panelOf, type PanelState } from "../home/panel";
 import { HomeCard } from "../home/parts";
 import { browserZone, nullIfNotFound, useInsightsParams } from "./params";
-import { allRuns, hasRuns, trendRows, usd, type TrendKind, type TrendRow } from "./trendRows";
+import { allRuns, hasRuns, rateText, trendRows, type TrendKind, type TrendRow } from "./trendRows";
 
 // The charts (and recharts) load in their own chunk after the page shows.
 const TrendChart = lazy(() => import("./TrendChart"));
@@ -27,6 +27,7 @@ export function Trends() {
   const { insights } = useClients();
   const q = useQuery(`insights:trends:${job}:${range.from.getTime()}:${range.to.getTime()}:${range.bucket}`, () =>
     nullIfNotFound(
+      job,
       insights.getRunStats({
         jobName: job,
         from: timestampFromMs(range.from.getTime()),
@@ -50,7 +51,7 @@ export function Trends() {
   return (
     <Box as="section" aria-label="Trends">
       <Grid templateColumns={{ base: "minmax(0, 1fr)", lg: "repeat(2, minmax(0, 1fr))" }} gap="4">
-        <Box gridColumn={{ lg: "span 2" }}>{card("runs", "Runs", LuChartColumn, (t) => `${allRuns(t)} runs`)}</Box>
+        <Box gridColumn={{ lg: "span 2" }}>{card("runs", "Runs", LuChartColumn, runsSummary)}</Box>
         {card("rate", "Success rate", LuCircleCheck, rateSummary)}
         {card("duration", "Duration", LuTimer, durationSummary)}
         {card("late", "Late runs", LuClock, (t) => `${t.late} late`)}
@@ -64,7 +65,7 @@ export function Trends() {
 function rateSummary(t: RunStats): string {
   const finished = t.succeeded + t.failed;
   if (finished === 0) return `${none} · no finished runs`;
-  return `${Math.round((t.succeeded * 100) / finished)}% of ${finished} finished`;
+  return `${rateText(t.succeeded, finished)} of ${finished} finished`;
 }
 
 function durationSummary(t: RunStats): string {
@@ -72,10 +73,16 @@ function durationSummary(t: RunStats): string {
   return `p50 ${d(t.durationP50)} · p95 ${d(t.durationP95)}`;
 }
 
-// costSummary is the range's cost, marked as the job Overview marks it when
-// some call had no price.
+// costSummary is the range's cost, exact as the job Overview shows it, and
+// marked when some call had no price.
 function costSummary(t: RunStats): string {
-  return `${usd(Number(t.costPusd) / 1e12)}${t.costIncomplete ? " (incomplete)" : ""}`;
+  return `$${pusdToUsd(t.costPusd)}${t.costIncomplete ? " (incomplete)" : ""}`;
+}
+
+// runsSummary is the range's run count: "1 run", "12 runs".
+function runsSummary(t: RunStats): string {
+  const n = allRuns(t);
+  return `${n} ${n === 1 ? "run" : "runs"}`;
 }
 
 type CardProps = {

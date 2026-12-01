@@ -5,7 +5,8 @@ import { FailureClass, RunStatus, RunTrigger } from "../gen/ajs/v1/run_pb";
 import { filterableRunStatuses, filterableRunTriggers, runStatus, runTrigger } from "../status";
 
 // Filters live in the URL: job, status, trigger and class (repeated; class is
-// the lowercase FailureClass name without its prefix, e.g. rate_limit), range (a preset
+// the lowercase FailureClass name without its prefix, e.g. rate_limit, or
+// unspecified for an unknown cause), range (a preset
 // time window), after and before (local date-time strings from
 // <input type="datetime-local">), and late=1 for late runs only.
 export type Filters = {
@@ -62,9 +63,10 @@ export function lateShort(ms: number): string {
 }
 
 
-const classNames = Object.entries(FailureClass).filter(
-  (e): e is [string, FailureClass] => typeof e[1] === "number" && e[1] !== FailureClass.UNSPECIFIED,
-);
+// Every class has a URL name, unspecified included: Insights links its
+// "unknown cause" bar to class=unspecified (failed runs the classifier could
+// not class). The Cause menu leaves it out but still counts it as a filter.
+const classNames = Object.entries(FailureClass).filter((e): e is [string, FailureClass] => typeof e[1] === "number");
 
 function classParam(c: FailureClass): string {
   return (classNames.find((e) => e[1] === c)?.[0] ?? "").toLowerCase();
