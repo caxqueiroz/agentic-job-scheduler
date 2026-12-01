@@ -41,7 +41,8 @@ type Querier interface {
 	// follow-up query is scoped by it). Run inside a transaction: the row locks
 	// keep API replicas from classifying the same run, and NO KEY UPDATE still
 	// lets other tables insert rows that reference the run (retries, alerts,
-	// summaries).
+	// summaries). A run that finished in the last 10 seconds waits, so task rows
+	// the orchestrator indexes late land before it is classified.
 	ClaimUnclassifiedFailedRuns(ctx context.Context, rowLimit int32) ([]ClaimUnclassifiedFailedRunsRow, error)
 	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
 	// Finished runs created since from, by outcome, per job.
