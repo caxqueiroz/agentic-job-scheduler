@@ -272,6 +272,9 @@ func TestFailureStatsValidation(t *testing.T) {
 		{"401 days", &ajsv1.GetFailureStatsRequest{From: at(0), To: at(401 * day)}, connect.CodeInvalidArgument},
 		{"400 days", &ajsv1.GetFailureStatsRequest{From: at(0), To: at(400 * day)}, 0},
 		{"bad zone", &ajsv1.GetFailureStatsRequest{From: at(0), To: at(day), TimeZone: "Mars/Olympus"}, connect.CodeInvalidArgument},
+		// Go loads "Local", Postgres rejects it.
+		{"Local zone", &ajsv1.GetFailureStatsRequest{From: at(0), To: at(day), TimeZone: "Local"}, connect.CodeInvalidArgument},
+		{"empty zone is UTC", &ajsv1.GetFailureStatsRequest{From: at(0), To: at(day)}, 0},
 		{"unknown job", &ajsv1.GetFailureStatsRequest{JobName: "nope", From: at(0), To: at(day)}, connect.CodeNotFound},
 	}
 	for _, tc := range tests {
