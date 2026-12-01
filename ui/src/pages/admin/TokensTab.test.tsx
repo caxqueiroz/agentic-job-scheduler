@@ -57,6 +57,57 @@ describe("TokensTab", () => {
     expect(within(table).getByText("Revoked")).toBeInTheDocument();
   });
 
+  it("has a Status column with Active and Revoked badges, none in the name cell", async () => {
+    show(fake());
+    const table = await screen.findByRole("table", { name: "Tokens" });
+    expect(
+      within(table).getByRole("columnheader", { name: "Status" }),
+    ).toBeInTheDocument();
+    await userEvent.click(
+      screen.getByRole("checkbox", { name: "Show revoked" }),
+    );
+    const rowOf = (name: string) =>
+      within(table)
+        .getAllByRole("row")
+        .find((r) => within(r).queryByText(name, { selector: "span" }))!;
+    expect(within(rowOf("ci")).getByText("Active")).toBeInTheDocument();
+    expect(within(rowOf("old")).getByText("Revoked")).toBeInTheDocument();
+    const cells = within(rowOf("old")).getAllByRole("cell");
+    expect(within(cells[0]!).queryByText("Revoked")).toBeNull();
+  });
+
+  it("is a panel titled Tokens with Refresh and Show revoked in it", async () => {
+    show(fake());
+    const refresh = await screen.findByRole("button", { name: /Refresh/ });
+    const section = screen
+      .getByRole("heading", { name: "Tokens" })
+      .closest("section")!;
+    expect(within(section).getByRole("button", { name: /Refresh/ })).toBe(
+      refresh,
+    );
+    expect(
+      within(section).getByRole("checkbox", { name: "Show revoked" }),
+    ).toBeInTheDocument();
+  });
+
+  it("counts the name limit in UTF-8 bytes", async () => {
+    const b = fake();
+    show(b);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /New token/ }),
+    );
+    const dlg = await screen.findByRole("dialog", { name: "New token" });
+    // 101 two-byte characters: 101 characters, 202 bytes.
+    await userEvent.type(within(dlg).getByLabelText("Name"), "é".repeat(101));
+    await userEvent.click(
+      within(dlg).getByRole("button", { name: "Create token" }),
+    );
+    expect(
+      await within(dlg).findByText("At most 200 bytes"),
+    ).toBeInTheDocument();
+    expect(b.createToken).not.toHaveBeenCalled();
+  });
+
   it("validates the new token form", async () => {
     show(fake());
     await userEvent.click(
@@ -76,7 +127,7 @@ describe("TokensTab", () => {
       within(dlg).getByRole("button", { name: "Create token" }),
     );
     expect(
-      await within(dlg).findByText("At most 200 characters"),
+      await within(dlg).findByText("At most 200 bytes"),
     ).toBeInTheDocument();
 
     await userEvent.click(within(dlg).getByRole("checkbox", { name: "Read" }));
@@ -189,7 +240,7 @@ describe("TokensTab", () => {
       await screen.findByRole("button", { name: "Revoke ci" }),
     );
     const dlg = await screen.findByRole("dialog");
-    expect(within(dlg).getByText(/Revoke ci\?/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/Revoke token ci\?/)).toBeInTheDocument();
     expect(within(dlg).queryByText(/signs you out/)).toBeNull();
     await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
     await waitFor(() => expect(b.revokeToken).toHaveBeenCalledOnce());
@@ -236,10 +287,10 @@ describe("TokensTab", () => {
 
     await userEvent.click(within(other).getByRole("button", { name: "Revoke ops" }));
     const dlg = await screen.findByRole("dialog");
-    expect(within(dlg).getByText(/Revoke ops\?/)).toBeInTheDocument();
+    expect(within(dlg).getByText(/Revoke token ops\?/)).toBeInTheDocument();
     expect(within(dlg).queryByText(/signs you out/)).toBeNull();
     await userEvent.click(within(dlg).getByRole("button", { name: "Cancel" }));
-    await waitFor(() => expect(screen.queryByText(/Revoke ops\?/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/Revoke token ops\?/)).toBeNull());
 
     await userEvent.click(
       within(current).getByRole("button", { name: "Revoke ops", hidden: true }),
@@ -293,9 +344,11 @@ describe("TokensTab", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Refresh/, hidden: true }),
     );
-    await waitFor(() =>
-      expect(b.listTokens.mock.calls.length).toBeGreaterThan(1),
-    );
+    // Wait until the reload landed: admin-ui is now the first body row.
+    await waitFor(() => {
+      const rows = screen.getAllByRole("row", { hidden: true });
+      expect(within(rows[1]!).getByText("admin-ui")).toBeInTheDocument();
+    });
     await userEvent.click(within(dlg).getByRole("button", { name: "Revoke" }));
     await waitFor(() => expect(b.revokeToken).toHaveBeenCalledOnce());
     expect(b.revokeToken.mock.calls[0]![0]).toMatchObject({ id: "t-ci" });

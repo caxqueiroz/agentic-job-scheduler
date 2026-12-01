@@ -9,8 +9,8 @@ import { useQuery } from "../../useQuery";
 import { useClients, useSession } from "../../useSession";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { DataTable, type DataColumn } from "../../ui/DataTable";
-import { Section } from "../../ui/Section";
-import { ErrorState, Loading } from "../../ui/States";
+import { Panel } from "../../ui/Panel";
+import { ErrorState } from "../../ui/States";
 import { When } from "../../ui/When";
 import { NewTokenDialog } from "./NewTokenDialog";
 import { scopeLabel } from "./scopes";
@@ -33,13 +33,22 @@ function columns(
               This token
             </Badge>
           )}
-          {t.revokedAt && (
-            <Badge variant="subtle" colorPalette="gray">
-              Revoked
-            </Badge>
-          )}
         </HStack>
       ),
+    },
+    {
+      id: "status",
+      header: "Status",
+      cell: ({ row: { original: t } }) =>
+        t.revokedAt ? (
+          <Badge variant="subtle" colorPalette="gray">
+            Revoked
+          </Badge>
+        ) : (
+          <Badge variant="subtle" colorPalette="green">
+            Active
+          </Badge>
+        ),
     },
     {
       id: "scopes",
@@ -142,56 +151,62 @@ export function TokensTab() {
   const isCurrent = revoking !== null && revoking.id === session?.tokenId;
 
   return (
-    <Section title="Tokens">
-      <Flex justify="space-between" align="center" mb="3" gap="3" wrap="wrap">
-        <Checkbox.Root
-          size="sm"
-          checked={showRevoked}
-          onCheckedChange={(e) => setShowRevoked(e.checked === true)}
-        >
-          <Checkbox.HiddenInput />
-          <Checkbox.Control />
-          <Checkbox.Label>Show revoked</Checkbox.Label>
-        </Checkbox.Root>
-        <HStack gap="2">
-          <Button size="sm" variant="outline" onClick={first.reload}>
-            <LuRefreshCw aria-hidden /> Refresh
-          </Button>
-          <Button
-            size="sm"
-            colorPalette="blue"
-            onClick={() => setCreating(true)}
-          >
-            <LuPlus aria-hidden /> New token
-          </Button>
-        </HStack>
-      </Flex>
-      {first.error && (
-        <ErrorState message={first.error} onRetry={first.reload} />
-      )}
-      {first.loading && !first.data && <Loading />}
-      {first.data && (
-        <DataTable
-          columns={cols}
-          data={rows}
-          caption="Tokens"
-          empty="No tokens."
-          getRowId={(t) => t.id}
-        />
-      )}
-      {moreError && (
-        <ErrorState message={moreError} onRetry={() => void loadMore()} />
-      )}
-      {first.data && next && (
-        <Button
-          mt="3"
-          variant="outline"
-          loading={busy}
-          onClick={() => void loadMore()}
-        >
-          Load more
-        </Button>
-      )}
+    <>
+      <Panel title="Tokens" q={first}>
+        {() => (
+          <>
+            <Flex
+              justify="space-between"
+              align="center"
+              mb="3"
+              gap="3"
+              wrap="wrap"
+            >
+              <Checkbox.Root
+                size="sm"
+                checked={showRevoked}
+                onCheckedChange={(e) => setShowRevoked(e.checked === true)}
+              >
+                <Checkbox.HiddenInput />
+                <Checkbox.Control />
+                <Checkbox.Label>Show revoked</Checkbox.Label>
+              </Checkbox.Root>
+              <HStack gap="2">
+                <Button size="sm" variant="outline" onClick={first.reload}>
+                  <LuRefreshCw aria-hidden /> Refresh
+                </Button>
+                <Button
+                  size="sm"
+                  colorPalette="blue"
+                  onClick={() => setCreating(true)}
+                >
+                  <LuPlus aria-hidden /> New token
+                </Button>
+              </HStack>
+            </Flex>
+            <DataTable
+              columns={cols}
+              data={rows}
+              caption="Tokens"
+              empty="No tokens."
+              getRowId={(t) => t.id}
+            />
+            {moreError && (
+              <ErrorState message={moreError} onRetry={() => void loadMore()} />
+            )}
+            {next && (
+              <Button
+                mt="3"
+                variant="outline"
+                loading={busy}
+                onClick={() => void loadMore()}
+              >
+                Load more
+              </Button>
+            )}
+          </>
+        )}
+      </Panel>
       <NewTokenDialog
         open={creating}
         onClose={() => setCreating(false)}
@@ -199,7 +214,7 @@ export function TokensTab() {
       />
       <ConfirmDialog
         open={revoking !== null}
-        title={revoking ? `Revoke ${revoking.name}?` : "Revoke token?"}
+        title={revoking ? `Revoke token ${revoking.name}?` : "Revoke token?"}
         body={
           revoking && (
             <>
@@ -229,6 +244,6 @@ export function TokensTab() {
         }}
         onClose={() => setRevoking(null)}
       />
-    </Section>
+    </>
   );
 }

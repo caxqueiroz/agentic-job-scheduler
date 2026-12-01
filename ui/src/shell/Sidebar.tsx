@@ -1,4 +1,4 @@
-import { Box, Flex, Link, Text } from "@chakra-ui/react";
+import { Box, Flex, Link, Text, VisuallyHidden } from "@chakra-ui/react";
 import type { IconType } from "react-icons";
 import { LuBookOpen, LuCalendarClock, LuCalendarDays, LuChartColumn, LuHouse, LuListChecks, LuPlay, LuShieldCheck } from "react-icons/lu";
 import { NavLink } from "react-router";
@@ -91,9 +91,11 @@ function AdminItem({ onNavigate }: Props) {
   const { session } = useSession();
   if (!hasScope(session?.scopes ?? [], Scope.ADMIN)) {
     return (
-      <Box {...itemStyle} aria-disabled="true" title="Needs an admin token" opacity={0.4} cursor="not-allowed">
+      <Box {...itemStyle} role="link" aria-disabled="true" title="Needs an admin token" opacity={0.4} cursor="not-allowed">
         <LuShieldCheck size={20} aria-hidden />
         <Text as="span">Admin</Text>
+        {/* In parentheses so the Admin page's own note stays the only exact "Needs an admin token" text. */}
+        <VisuallyHidden>(Needs an admin token)</VisuallyHidden>
       </Box>
     );
   }

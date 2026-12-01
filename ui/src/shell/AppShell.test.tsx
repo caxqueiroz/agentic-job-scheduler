@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 
+import { Scope } from "../gen/ajs/v1/token_pb";
 import { backend, renderApp } from "../test/backend";
 
 describe("app shell", () => {
@@ -99,5 +100,21 @@ describe("app shell", () => {
     await user.click(await screen.findByRole("button", { name: "Menu" }));
     await user.click(await screen.findByRole("button", { name: "Close menu" }));
     await waitFor(() => expect(screen.getByRole("dialog", { hidden: true })).toHaveAttribute("data-state", "closed"));
+  });
+
+  it("gives a non-admin token a disabled Admin link that says why", async () => {
+    renderApp(backend({ scopes: [Scope.READ] }), "/jobs");
+    const item = await screen.findByRole("link", { name: /Admin/ });
+    expect(item).toHaveAttribute("aria-disabled", "true");
+    expect(item).not.toHaveAttribute("href");
+    expect(within(item).getByText("(Needs an admin token)")).toBeInTheDocument();
+    expect(item).toHaveAccessibleName("Admin (Needs an admin token)");
+  });
+
+  it("links Admin for an admin token", async () => {
+    renderApp(backend({ scopes: [Scope.ADMIN] }), "/jobs");
+    const item = await screen.findByRole("link", { name: "Admin" });
+    expect(item).toHaveAttribute("href", "/admin");
+    expect(item).not.toHaveAttribute("aria-disabled");
   });
 });

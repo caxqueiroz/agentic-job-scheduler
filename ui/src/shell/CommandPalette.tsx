@@ -3,8 +3,10 @@ import { Command } from "cmdk";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
+import { hasScope } from "../api";
+import { Scope } from "../gen/ajs/v1/token_pb";
 import type { Job } from "../gen/ajs/v1/job_pb";
-import { useClients } from "../useSession";
+import { useClients, useSession } from "../useSession";
 import { useQuery } from "../useQuery";
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void };
@@ -16,6 +18,15 @@ const pages = [
   { label: "Schedules", to: "/schedules" },
   { label: "Insights", to: "/insights" },
   { label: "Calendars", to: "/calendars" },
+];
+
+// Only an admin token sees these; the Admin page needs scope ADMIN.
+const adminPages = [
+  { label: "Admin", to: "/admin" },
+  { label: "Admin: Tokens", to: "/admin/tokens" },
+  { label: "Admin: Webhooks", to: "/admin/webhooks" },
+  { label: "Admin: Slack", to: "/admin/slack" },
+  { label: "Admin: About", to: "/admin/about" },
 ];
 
 const uuidPattern =
@@ -92,6 +103,9 @@ const listStyle = {
 function PaletteBody({ onDone }: { onDone: () => void }) {
   const { jobs } = useClients();
   const navigate = useNavigate();
+  const { session } = useSession();
+  const isAdmin = hasScope(session?.scopes ?? [], Scope.ADMIN);
+  const shownPages = isAdmin ? [...pages, ...adminPages] : pages;
   const [input, setInput] = useState("");
   const q = useQuery("palette-jobs", () =>
     listAllJobs((pageToken) => jobs.listJobs({ pageToken, pageSize: 100 })),
@@ -139,7 +153,7 @@ function PaletteBody({ onDone }: { onDone: () => void }) {
                 </Text>
               </Command.Empty>
               <Command.Group heading="Pages">
-                {pages.map((p) => (
+                {shownPages.map((p) => (
                   <Command.Item
                     key={p.to}
                     value={p.label}

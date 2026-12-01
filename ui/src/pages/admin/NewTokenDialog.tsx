@@ -16,7 +16,7 @@ import { errorMessage } from "../../api";
 import { Scope, type Token } from "../../gen/ajs/v1/token_pb";
 import { useClients } from "../../useSession";
 import { dismissProps, type Stage } from "./dialogStage";
-import { maxNameLength, scopeOptions } from "./scopes";
+import { maxNameLength, nameBytes, scopeOptions } from "./scopes";
 import { SecretBox } from "../../ui/SecretBox";
 
 type Props = {
@@ -83,8 +83,8 @@ function NewTokenBody({
   const nameError =
     trimmed === ""
       ? "Name is required"
-      : trimmed.length > maxNameLength
-        ? `At most ${maxNameLength} characters`
+      : nameBytes(trimmed) > maxNameLength
+        ? `At most ${maxNameLength} bytes`
         : undefined;
   const scopeError =
     scopes.length === 0 ? "Pick at least one scope" : undefined;
