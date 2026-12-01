@@ -132,10 +132,14 @@ the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 for an event) and `failure_classes` (failed runs whose stored cause is one of
 these), newest first. A background classifier in the API stores each failed
 run's cause in `run_failure_classes` with the same rules as
-`ExplainFailure` (never a language model), newest first, and works through
-older runs the same way; a run it cannot explain is stored as
-`FAILURE_CLASS_UNSPECIFIED`. A fresh failure matches the filter within one
-`AJS_FAILURE_CLASSIFIER_INTERVAL`.
+`ExplainFailure` (never a language model), one namespace at a time. When
+the API starts it works through each namespace's failed runs without a
+cause, newest first, a batch per pass; once done it reads only failures
+settled since its last pass (less a 10-minute margin), and the next start
+picks up any older run still left. A run it cannot explain is stored as
+`FAILURE_CLASS_UNSPECIFIED`; a run it could not read for a database error
+is tried again on the next pass. Once the backlog is done, a fresh failure
+matches the filter within one `AJS_FAILURE_CLASSIFIER_INTERVAL`.
 A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
 late it is: until it ends, now minus `late_at`; after, `finished_at` minus
 `late_at`.

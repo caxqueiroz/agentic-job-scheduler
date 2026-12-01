@@ -86,13 +86,15 @@ func statsRange(fromTS, toTS *timestamppb.Timestamp) (from, to time.Time, err er
 	return from, to, nil
 }
 
-// statsZone loads the request's IANA zone; empty means UTC.
+// statsZone loads the request's IANA zone; empty means UTC. "Local" is
+// rejected: Go loads it as the server's zone, but it is not an IANA name
+// and Postgres does not know it.
 func statsZone(tz string) (string, *time.Location, error) {
 	if tz == "" {
 		tz = "UTC"
 	}
 	loc, err := time.LoadLocation(tz)
-	if err != nil {
+	if err != nil || tz == "Local" {
 		return "", nil, invalidArgument("time_zone is not an IANA zone")
 	}
 	return tz, loc, nil

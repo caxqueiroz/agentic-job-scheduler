@@ -234,6 +234,8 @@ func TestJobStatsValidation(t *testing.T) {
 		{"401 days", &ajsv1.GetJobStatsRequest{From: at(0), To: at(401 * day)}, connect.CodeInvalidArgument},
 		{"400 days", &ajsv1.GetJobStatsRequest{From: at(0), To: at(400 * day)}, 0},
 		{"bad zone", &ajsv1.GetJobStatsRequest{From: at(0), To: at(day), TimeZone: "Mars/Olympus"}, connect.CodeInvalidArgument},
+		// Go loads "Local", Postgres rejects it.
+		{"Local zone", &ajsv1.GetJobStatsRequest{From: at(0), To: at(day), TimeZone: "Local"}, connect.CodeInvalidArgument},
 		{"good zone", &ajsv1.GetJobStatsRequest{From: at(0), To: at(day), TimeZone: "Europe/Paris"}, 0},
 	}
 	for _, tc := range tests {
