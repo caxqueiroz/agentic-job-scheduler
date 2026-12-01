@@ -124,4 +124,49 @@ describe("SlackTab", () => {
     expect(await screen.findByText("Enter the webhook URL")).toBeInTheDocument();
     await waitFor(() => expect(b.setSlackWebhook).not.toHaveBeenCalled());
   });
+
+  it("says All alerts when the saved alert list is empty", async () => {
+    const b = admin();
+    b.notification = create(NotificationSettingsSchema, { slackSet: true, slackHost: "hooks.slack.com", events: [] });
+    await open(b);
+    expect(within(await screen.findByTestId("slack-status")).getByText("All alerts")).toBeInTheDocument();
+  });
+
+  it("cancelling Remove makes no call", async () => {
+    const b = admin();
+    b.notification = saved();
+    await open(b);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Remove" }));
+    const dialog = await screen.findByRole("dialog", { name: "Remove Slack alerts?" });
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(b.deleteSlackWebhook).not.toHaveBeenCalled();
+    expect(screen.getByText("Posting to hooks.slack.com")).toBeInTheDocument();
+  });
+
+  it("keeps the typed URL and shows the error when a save fails", async () => {
+    const b = await open();
+    const user = userEvent.setup();
+    await screen.findByText("Slack alerts are off");
+    await user.type(screen.getByLabelText("Webhook URL"), url);
+    b.notificationError = new ConnectError("slack save broke", Code.Internal);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("slack save broke")).toBeInTheDocument();
+    expect(screen.getByLabelText("Webhook URL")).toHaveValue(url);
+  });
+
+  it("puts the live region on the status text only, not around the buttons", async () => {
+    const b = admin();
+    b.notification = saved();
+    await open(b);
+    await screen.findByText("Posting to hooks.slack.com");
+    const regions = screen.getAllByRole("status");
+    expect(regions).toHaveLength(1);
+    expect(regions[0]).toHaveTextContent("Posting to hooks.slack.com");
+    expect(within(regions[0]).queryByRole("button")).toBeNull();
+    expect(screen.getByTestId("slack-status")).not.toHaveAttribute("role");
+    await userEvent.click(screen.getByRole("button", { name: "Send test" }));
+    await screen.findByText("Slack answered 200");
+    for (const r of screen.getAllByRole("status")) expect(within(r).queryByRole("status")).toBeNull();
+  });
 });

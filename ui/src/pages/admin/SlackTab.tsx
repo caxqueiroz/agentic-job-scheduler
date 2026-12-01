@@ -68,12 +68,16 @@ function Status({ settings, onChanged }: { settings: NotificationSettings | null
     }
   };
   return (
-    <Box data-testid="slack-status" role="status">
-      <Text fontWeight="medium">Posting to {settings.slackHost}</Text>
+    <Box data-testid="slack-status">
+      {/* The live region is the status line only, so the buttons and the test result are not announced with it. */}
+      <Text fontWeight="medium" role="status">
+        Posting to {settings.slackHost}
+      </Text>
       <Flex as="ul" listStyleType="none" gap="2" my="1" wrap="wrap">
-        {settings.events.map((e) => (
-          <chakra.li key={e} fontSize="sm" borderWidth="1px" rounded="md" px="2">
-            {labelOf(e)}
+        {/* An empty saved list means every alert, as the server reads it. */}
+        {(settings.events.length > 0 ? settings.events.map(labelOf) : ["All alerts"]).map((label) => (
+          <chakra.li key={label} fontSize="sm" borderWidth="1px" rounded="md" px="2">
+            {label}
           </chakra.li>
         ))}
       </Flex>

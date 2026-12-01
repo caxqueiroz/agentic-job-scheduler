@@ -67,10 +67,11 @@ export function WebhooksTab() {
           <DataTable columns={columns} data={data.webhooks} caption="Webhooks" empty="No webhooks yet." getRowId={(w) => w.id} />
         )}
       </Panel>
-      <NewWebhookDialog open={creating} onClose={() => setCreating(false)} existing={q.data?.webhooks ?? []} onCreated={q.reload} />
+      <NewWebhookDialog open={creating} onClose={() => setCreating(false)} existing={q.data?.webhooks}
+        existingError={q.error} onCreated={q.reload} />
       <ConfirmDialog
         open={deleting !== null}
-        title="Delete webhook"
+        title="Delete webhook?"
         body={
           deleting && (
             <>

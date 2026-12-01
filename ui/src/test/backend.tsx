@@ -21,6 +21,8 @@
 //   holdListJobSummaries  likewise for ListJobSummaries.
 //   holdCreateToken  likewise for CreateToken; holdCreateWebhook for
 //                   CreateWebhook and CreateEventWebhook.
+//   jobsPageError   fails ListJobs after its first page (ListJobs pages when
+//                   pageSize is set).
 //   insightsError   fails the Insights RPCs; eventsError the two event
 //                   RPCs; webhooksError every WebhookService RPC.
 //
@@ -422,6 +424,8 @@ export type Backend = {
   webhooks: Webhook[];
   eventsError?: ConnectError;
   webhooksError?: ConnectError;
+  // jobsPageError fails ListJobs for every page after the first.
+  jobsPageError?: ConnectError;
   getTaskGrid: ReturnType<typeof vi.fn<(req: GetTaskGridRequest) => void>>;
   getTaskStats: ReturnType<typeof vi.fn<(req: GetTaskStatsRequest) => void>>;
   getFailureStats: ReturnType<typeof vi.fn<(req: GetFailureStatsRequest) => void>>;
@@ -973,9 +977,13 @@ export function transportFor(b: Backend) {
           },
         });
         router.service(JobService, {
-          listJobs(_req, ctx) {
+          listJobs(req, ctx) {
             authed(ctx.requestHeader);
-            return { jobs: b.jobs };
+            if (req.pageToken && b.jobsPageError) throw b.jobsPageError;
+            // Without a page size, everything; with one, pages of that size.
+            if (req.pageSize <= 0) return { jobs: b.jobs };
+            const p = page(b.jobs, req.pageSize, req.pageToken);
+            return { jobs: p.items, nextPageToken: p.next };
           },
           getJob(req, ctx) {
             authed(ctx.requestHeader);
