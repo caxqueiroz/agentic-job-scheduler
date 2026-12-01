@@ -8,6 +8,7 @@ import { ErrorState } from "../ui/States";
 import { useQuery } from "../useQuery";
 import { useClients } from "../useSession";
 import { insightsRanges, lastDay, useInsightsParams, type InsightsRangeKey } from "./insights/params";
+import { Leaderboards } from "./insights/Leaderboards";
 import { Trends } from "./insights/Trends";
 
 const jobPageSize = 500;
@@ -46,7 +47,7 @@ export function InsightsPage() {
         <Stack gap="4">
           <Trends />
           {/* FailurePatterns: Task 5 */}
-          {/* Leaderboards: Task 6 */}
+          <Leaderboards range={params.range} job={params.job} />
         </Stack>
       )}
     </>
