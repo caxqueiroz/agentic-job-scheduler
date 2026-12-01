@@ -738,7 +738,7 @@ test("insights: trends render, a failed run shows by cause and a heatmap cell op
   for (const title of ["Runs", "Success rate", "Duration", "Late runs", "Cost"]) {
     await expect(trends.getByRole("heading", { name: title, exact: true })).toBeVisible();
   }
-  await expect(trends).toContainText("1 runs");
+  await expect(trends.getByText("1 run", { exact: true })).toBeVisible();
 
   // The cause card shows the failure once it is classified (the classifier
   // skips runs that finished in the last 10 seconds).
@@ -747,8 +747,8 @@ test("insights: trends render, a failed run shows by cause and a heatmap cell op
   await expect(async () => {
     await page.reload();
     await expect(causes.getByRole("link", { name: /: 1 failed$/ })).toBeVisible({ timeout: 5_000 });
+    await expect(causes).not.toContainText("still being classified");
   }).toPass({ timeout: 60_000 });
-  await expect(causes).not.toContainText("still being classified");
 
   // A heatmap cell opens the job's failed runs of that day.
   const cell = patterns.getByRole("link", { name: new RegExp(`^${jobName}, \\d{4}-\\d{2}-\\d{2}: 1 failed$`) });

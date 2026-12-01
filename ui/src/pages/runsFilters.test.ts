@@ -28,8 +28,14 @@ describe("runs filters in the URL", () => {
     expect(readFilters(new URLSearchParams("class=rate_limit&class=timeout")).classes).toEqual(f.classes);
   });
 
-  it("drops an unknown or unspecified class", () => {
-    expect(readFilters(new URLSearchParams("class=bogus&class=unspecified")).classes).toEqual([]);
+  it("drops an unknown class", () => {
+    expect(readFilters(new URLSearchParams("class=bogus")).classes).toEqual([]);
+  });
+
+  it("round-trips unspecified, the failures of unknown cause", () => {
+    const f = { ...noFilters, classes: [FailureClass.UNSPECIFIED] };
+    expect(filtersToParams(f).toString()).toBe("class=unspecified");
+    expect(readFilters(new URLSearchParams("class=bogus&class=unspecified")).classes).toEqual([FailureClass.UNSPECIFIED]);
   });
 
   it("counts classes as a filter", () => {

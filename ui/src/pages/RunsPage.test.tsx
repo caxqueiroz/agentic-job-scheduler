@@ -38,6 +38,19 @@ describe("RunsPage", () => {
     );
   });
 
+  it("?class=unspecified (an unknown cause, from Insights) is sent and clearable, but not in the Cause menu", async () => {
+    const b = backend();
+    renderApp(b, "/runs?status=failed&class=unspecified");
+    await waitFor(() => expect(b.listRuns).toHaveBeenCalledWith(expect.objectContaining({ failureClasses: [FailureClass.UNSPECIFIED] })));
+    const cause = await screen.findByRole("button", { name: /Cause · 1/ });
+    await userEvent.click(cause);
+    const items = await screen.findAllByRole("menuitemcheckbox");
+    expect(items.map((i) => i.textContent)).not.toContainEqual(expect.stringMatching(/unspecified|unknown/i));
+    await userEvent.keyboard("{Escape}");
+    await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(b.listRuns).toHaveBeenLastCalledWith(expect.objectContaining({ failureClasses: [] })));
+  });
+
   it("choosing a cause puts ?class= in the URL and sends failureClasses", async () => {
     function Probe() {
       const l = useLocation();

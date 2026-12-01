@@ -141,7 +141,7 @@ describe("FailurePatterns", () => {
     expect(s.getByRole("link", { name: "rate limit: 2 failed" })).toHaveAttribute("href", expect.stringContaining("class=rate_limit"));
   });
 
-  it("shows failures of unknown cause as a bar that opens the range's failed runs, with no class", async () => {
+  it("shows failures of unknown cause as a bar that opens just those failed runs", async () => {
     const b = backend({
       failureStats: {
         byClass: [
@@ -155,8 +155,7 @@ describe("FailurePatterns", () => {
     const s = await section();
     const bar = await s.findByRole("link", { name: "unknown cause: 2 failed" });
     expect(bar).toBeVisible();
-    expect(bar).toHaveAttribute("href", "/runs?job=job-a&status=failed&after=2026-11-01T00%3A00&before=2026-11-08T00%3A00");
-    expect(bar.getAttribute("href")).not.toContain("class=");
+    expect(bar).toHaveAttribute("href", "/runs?job=job-a&status=failed&class=unspecified&after=2026-11-01T00%3A00&before=2026-11-08T00%3A00");
   });
 
   it("is never blank when every failure has an unknown cause", async () => {

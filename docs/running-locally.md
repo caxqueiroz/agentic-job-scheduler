@@ -185,11 +185,15 @@ The pages:
   range (Range menu: 7, 30 or 90 days, 12 months or a custom from and to;
   Job menu: one job or all). The range and job are kept in the URL
   (`?range=30d&job=...`).
-  - *Trends*: Runs, Success rate, Duration (p50 and p95), Late runs and Cost
-    as bar charts. A bar opens the runs behind it.
+  - *Trends*: Runs, Late runs and Cost as bar charts; Success rate and
+    Duration (p50 and p95 of succeeded runs) as line charts. A bar, or a
+    point on a line, opens the runs behind it.
   - *Failure patterns*: failures by job and day (by week for long ranges),
-    by hour of the week, a month calendar and by cause. Every cell and bar
-    with failures is a link to `/runs` filtered to the failed runs behind it.
+    by hour of the week, a month calendar and by cause. A job-and-day cell,
+    a calendar day or a cause bar with failures is a link to `/runs`
+    filtered to the failed runs behind it (an unknown cause opens
+    `class=unspecified`). The hour-of-week cells only show their count on
+    hover: `/runs` has no hour filter.
     Causes come from a background classifier in the API
     (`AJS_FAILURE_CLASSIFIER_INTERVAL`, 30s by default; the e2e stack uses
     2s), so a fresh failure shows "N still being classified" for a moment.

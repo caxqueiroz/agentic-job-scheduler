@@ -155,13 +155,16 @@ export function BarChart({ stacked = false, height = 240, valueFormat, onBarClic
 // LineChart draws one line per series. valueFormat formats the y axis, the
 // tooltip and the table (a duration, a cost). A row without a series' value
 // is a gap in that line. onPointClick is called with the index of the row
-// clicked; the chart then shows a pointer.
+// clicked; the chart then shows a pointer. yTicks fixes the y axis's ticks,
+// and its ends to the first and last (a percentage stops at 100), instead of
+// rounding them past the data.
 export function LineChart({
   height = 240,
   valueFormat = plain,
   onPointClick,
+  yTicks,
   ...props
-}: CommonProps & { valueFormat?: Format; onPointClick?: (index: number) => void }) {
+}: CommonProps & { valueFormat?: Format; onPointClick?: (index: number) => void; yTicks?: number[] }) {
   const { data, series, xKey, ariaLabel } = props;
   const chart = useSeriesChart(data, series, false);
   return (
@@ -183,7 +186,7 @@ export function LineChart({
           >
             <CartesianGrid stroke={chart.color("border.muted")} vertical={false} />
             <XAxis dataKey={chart.key(xKey)} {...xAxisProps} />
-            <YAxis {...yAxisProps} width={52} tickFormatter={(v: number) => valueFormat(v)} />
+            <YAxis {...yAxisProps} width={52} domain={yTicks && [yTicks[0], yTicks[yTicks.length - 1]]} ticks={yTicks} tickFormatter={(v: number) => valueFormat(v)} />
             <Tooltip
               cursor={false}
               animationDuration={100}

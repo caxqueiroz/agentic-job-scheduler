@@ -11,6 +11,8 @@ import { runSeries, usd, type TrendKind, type TrendRow } from "./trendRows";
 // imports the chart wrapper, so recharts stays out of the page's chunk.
 
 const percent = (v: number) => `${v}%`;
+// A rate stops at 100%.
+const rateTicks = [0, 25, 50, 75, 100];
 
 // row is a chart row of the fields given; a value left out stays out, so a
 // line has a gap there.
@@ -64,6 +66,7 @@ export default function TrendChart({ kind, rows, job, height }: Props) {
           height={height}
           ariaLabel="Success rate"
           valueFormat={percent}
+          yTicks={rateTicks}
           onPointClick={(i) => go(i, { statuses: [RunStatus.SUCCEEDED, RunStatus.FAILED] })}
         />
       );

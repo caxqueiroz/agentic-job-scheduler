@@ -34,10 +34,28 @@ export type TrendKind = "runs" | "rate" | "duration" | "late" | "cost";
 const pusdPerUsd = 1e12;
 
 // usd is a dollar amount for an axis or a tooltip: cents from a dollar up,
-// two significant digits below.
+// two significant digits below, never in scientific notation ("1.2e-7").
 export function usd(v: number): string {
   if (v === 0) return "$0";
-  return `$${v >= 1 ? v.toFixed(2) : Number(v.toPrecision(2)).toString()}`;
+  // 0.996 rounds to two digits as 1.0, so it shows in cents.
+  const cents = Math.abs(Number(v.toPrecision(2))) >= 1;
+  const opts: Intl.NumberFormatOptions = cents ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumSignificantDigits: 2 };
+  return `$${v.toLocaleString("en-US", opts)}`;
+}
+
+// ratePercent is succeeded over finished in percent, to one decimal. It is
+// 100 only when none failed and 0 only when none succeeded: 1 failure in
+// 100,000 is 99.9, not 100.
+export function ratePercent(succeeded: number, finished: number): number {
+  if (succeeded === finished) return 100;
+  if (succeeded === 0) return 0;
+  return Math.min(99.9, Math.max(0.1, Math.round((succeeded * 1000) / finished) / 10));
+}
+
+// rateText is ratePercent as text: "100%", "0%", or one decimal ("99.7%").
+export function rateText(succeeded: number, finished: number): string {
+  const p = ratePercent(succeeded, finished);
+  return p === 100 || p === 0 ? `${p}%` : `${p.toFixed(1)}%`;
 }
 
 export const allRuns = (s: RunStats) => s.pending + s.running + s.cancelling + s.succeeded + s.failed + s.cancelled;
@@ -65,7 +83,7 @@ export function trendRows(r: GetRunStatsResponse, range: Window): TrendRow[] {
       cost: Number(b.costPusd) / pusdPerUsd,
       costIncomplete: b.costIncomplete,
     };
-    if (finished > 0) row.rate = Math.round((b.succeeded * 1000) / finished) / 10;
+    if (finished > 0) row.rate = ratePercent(b.succeeded, finished);
     if (b.durationP50) row.p50 = durationMs(b.durationP50);
     if (b.durationP95) row.p95 = durationMs(b.durationP95);
     return row;

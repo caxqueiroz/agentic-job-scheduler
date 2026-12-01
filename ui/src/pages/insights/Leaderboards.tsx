@@ -18,7 +18,7 @@ import { browserZone, nullIfNotFound, type InsightsRange } from "./params";
 const empty = "Nothing to rank in this range";
 const end = { align: "end" } as const;
 
-const dur = (ms: number) => (ms > 0 ? formatDuration(ms) : none);
+const dur = (ms: number | null) => (ms !== null && ms > 0 ? formatDuration(ms) : none);
 const cost = (r: { costPusd: bigint; costIncomplete: boolean }) => `${dollars(r.costPusd)}${r.costIncomplete ? " (incomplete)" : ""}`;
 
 // Leaderboards ranks the jobs of the range (four tables) or, with a job, its
@@ -77,7 +77,7 @@ function TaskLeaders({ range, job }: { range: InsightsRange; job: string }) {
   const from = range.from.getTime();
   const to = range.to.getTime();
   const q = useQuery(`insights:taskstats:${job}:${from}:${to}`, () =>
-    nullIfNotFound(insights.getTaskStats({ jobName: job, from: timestampFromMs(from), to: timestampFromMs(to) })),
+    nullIfNotFound(job, insights.getTaskStats({ jobName: job, from: timestampFromMs(from), to: timestampFromMs(to) })),
   );
   const panel = panelOf(q);
   const b = taskBoards(q.data?.tasks ?? []);

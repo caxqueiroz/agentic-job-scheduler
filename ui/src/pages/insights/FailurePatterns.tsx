@@ -94,6 +94,7 @@ export function FailurePatterns({ range, job }: Props) {
   const { insights } = useClients();
   const q = useQuery(`insights:failures:${job}:${range.from.getTime()}:${range.to.getTime()}`, () =>
     nullIfNotFound(
+      job,
       insights.getFailureStats({
         jobName: job,
         from: timestampFromMs(range.from.getTime()),
@@ -284,9 +285,8 @@ function MonthGrid({ month, totals, max, inRange, dateOf, job }: MonthProps) {
 const unknownCause = "unknown cause";
 
 // Causes is a bar per failure class, longest first: each opens the range's
-// failed runs of that class. The Runs page has no filter for an unknown
-// cause, so that bar opens every failed run of the range. Failures not
-// classified yet are counted below.
+// failed runs of that class (class=unspecified for an unknown cause).
+// Failures not classified yet are counted below.
 function Causes({ data, range, job }: { data: GetFailureStatsResponse; range: InsightsRange; job: string }) {
   const classes = data.byClass.filter((c) => c.failed > 0);
   const max = Math.max(0, ...classes.map((c) => c.failed));
@@ -295,7 +295,7 @@ function Causes({ data, range, job }: { data: GetFailureStatsResponse; range: In
       {classes.map((c) => {
         const unknown = c.failureClass === FailureClass.UNSPECIFIED;
         const label = unknown ? unknownCause : classLabel(c.failureClass);
-        const href = runsHref({ job: job || undefined, statuses: failed, classes: unknown ? [] : [c.failureClass], from: range.from, to: range.to });
+        const href = runsHref({ job: job || undefined, statuses: failed, classes: [c.failureClass], from: range.from, to: range.to });
         return (
           <Link key={c.failureClass} asChild css={linkStyle} display="grid" gridTemplateColumns="minmax(96px, 160px) minmax(0, 1fr) 48px" alignItems="center" gap="3" fontSize="13px">
             <RouterLink to={href} aria-label={`${label}: ${c.failed} failed`}>

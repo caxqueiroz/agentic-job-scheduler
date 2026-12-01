@@ -90,6 +90,36 @@ describe("InsightsPage", () => {
     expect(screen.getByRole("combobox", { name: "Job" })).toHaveValue("ghost");
   });
 
+  it("the Runs header says 1 run, not 1 runs", async () => {
+    open(backend({ runStats: { buckets: [{ succeeded: 1 }], total: { succeeded: 1 } } }));
+    const runs = (await screen.findByRole("heading", { name: "Runs", level: 2 })).closest("section") as HTMLElement;
+    expect(await within(runs).findByText(/^1 run$/)).toBeInTheDocument();
+  });
+
+  it("the success rate shows a decimal when some run failed, and the cost is exact", async () => {
+    open(backend({ runStats: { buckets: [{ succeeded: 1316, failed: 4 }], total: { succeeded: 1316, failed: 4, costPusd: 120_000n } } }));
+    const rate = (await screen.findByRole("heading", { name: "Success rate", level: 2 })).closest("section") as HTMLElement;
+    expect(await within(rate).findByText("99.7% of 1320 finished")).toBeInTheDocument();
+    const cost = (await screen.findByRole("heading", { name: "Cost", level: 2 })).closest("section") as HTMLElement;
+    // The job Overview's exact formatter, never 1.2e-7.
+    expect(await within(cost).findByText("$0.00000012")).toBeInTheDocument();
+    expect(screen.getByRole("main").textContent).not.toMatch(/\de-\d/);
+  });
+
+  it("a job name the server refuses (InvalidArgument) shows No job named Bad Name", async () => {
+    open(backend({ insightsError: new ConnectError("invalid job name", Code.InvalidArgument) }), "/insights?job=Bad%20Name");
+    expect(await screen.findByText("No job named Bad Name")).toBeInTheDocument();
+    // No card shows the error.
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Failures by cause" })).not.toBeInTheDocument());
+    expect(screen.queryByText(/invalid job name/)).not.toBeInTheDocument();
+  });
+
+  it("without a job, an InvalidArgument is an error, not an unknown job", async () => {
+    open(backend({ insightsError: new ConnectError("bad time zone", Code.InvalidArgument) }));
+    expect((await screen.findAllByText(/bad time zone/)).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/No job named/)).not.toBeInTheDocument();
+  });
+
   it("a reversed custom range shows the message and sends no request", async () => {
     const b = backend();
     open(b, "/insights?range=custom&from=2026-11-10&to=2026-11-01");
