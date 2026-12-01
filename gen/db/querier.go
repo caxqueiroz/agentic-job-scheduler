@@ -36,6 +36,13 @@ type Querier interface {
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
+	// Background classifier only: failed runs with no stored cause, newest
+	// first, across namespaces (each row carries its namespace, and every
+	// follow-up query is scoped by it). Run inside a transaction: the row locks
+	// keep API replicas from classifying the same run, and NO KEY UPDATE still
+	// lets other tables insert rows that reference the run (retries, alerts,
+	// summaries).
+	ClaimUnclassifiedFailedRuns(ctx context.Context, rowLimit int32) ([]ClaimUnclassifiedFailedRunsRow, error)
 	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
 	// Finished runs created since from, by outcome, per job.
 	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
@@ -114,6 +121,7 @@ type Querier interface {
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
 	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
 	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
+	InsertFailureClass(ctx context.Context, arg InsertFailureClassParams) (int64, error)
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
 	InsertJobEvent(ctx context.Context, arg InsertJobEventParams) (InsertJobEventRow, error)
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)

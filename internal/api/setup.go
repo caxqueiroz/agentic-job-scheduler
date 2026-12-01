@@ -37,7 +37,10 @@ type Config struct {
 	TaskQueue         string        // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
 	MetricsPort       string        // METRICS_PORT, default 9090
 	ReconcileInterval time.Duration // AJS_RECONCILE_INTERVAL, default 30s
-	TaskQueueOverride string        // AJS_TASK_QUEUE_OVERRIDE (local development only)
+	// FailureClassifierInterval is how often failed runs get their cause
+	// stored (AJS_FAILURE_CLASSIFIER_INTERVAL, default 30s).
+	FailureClassifierInterval time.Duration
+	TaskQueueOverride         string // AJS_TASK_QUEUE_OVERRIDE (local development only)
 	// Language model summaries of failure explanations, off by default:
 	// AJS_EXPLAIN_LLM_SUMMARY=true, AJS_EXPLAIN_TASK_QUEUE (default
 	// ajs-explain), AJS_EXPLAIN_TIMEOUT (default 30s).
@@ -56,15 +59,16 @@ type Config struct {
 // ConfigFromEnv reads Config from environment variables.
 func ConfigFromEnv() (Config, error) {
 	c := Config{
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		Migrate:           os.Getenv("AJS_MIGRATE") == "up",
-		TemporalAddress:   envOr("TEMPORAL_ADDRESS", "localhost:7233"),
-		TemporalNamespace: envOr("TEMPORAL_NAMESPACE", "default"),
-		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
-		MetricsPort:       envOr("METRICS_PORT", "9090"),
-		ReconcileInterval: 30 * time.Second,
-		TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
-		ExplainTaskQueue:  envOr("AJS_EXPLAIN_TASK_QUEUE", runs.DefaultExplainTaskQueue),
+		DatabaseURL:               os.Getenv("DATABASE_URL"),
+		Migrate:                   os.Getenv("AJS_MIGRATE") == "up",
+		TemporalAddress:           envOr("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace:         envOr("TEMPORAL_NAMESPACE", "default"),
+		TaskQueue:                 envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
+		MetricsPort:               envOr("METRICS_PORT", "9090"),
+		ReconcileInterval:         30 * time.Second,
+		FailureClassifierInterval: 30 * time.Second,
+		TaskQueueOverride:         os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
+		ExplainTaskQueue:          envOr("AJS_EXPLAIN_TASK_QUEUE", runs.DefaultExplainTaskQueue),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
@@ -89,6 +93,13 @@ func ConfigFromEnv() (Config, error) {
 			return Config{}, fmt.Errorf("invalid AJS_RECONCILE_INTERVAL %q", v)
 		}
 		c.ReconcileInterval = d
+	}
+	if v := os.Getenv("AJS_FAILURE_CLASSIFIER_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid AJS_FAILURE_CLASSIFIER_INTERVAL %q", v)
+		}
+		c.FailureClassifierInterval = d
 	}
 	if v := os.Getenv("AJS_SECRET_KEY"); v != "" {
 		box, err := secretbox.ParseKey(v)
@@ -148,7 +159,7 @@ func temporalClientOptions(cfg Config, logger *slog.Logger, tp trace.TracerProvi
 // Setup builds the API from the environment for app.Service: telemetry,
 // migrations (opt-in), the database pool, the Temporal client, the
 // services, the run and schedule reconcilers, the Slack alert sender (only
-// with AJS_SECRET_KEY) and the metrics listener.
+// with AJS_SECRET_KEY), the failure classifier and the metrics listener.
 func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func(), error) {
 	cfg, err := ConfigFromEnv()
 	if err != nil {
@@ -190,7 +201,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 	beater := heartbeat.New(pool, logger)
 	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{OnPass: beater.OnPass(heartbeat.RunReconciler)})
 	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{OnPass: beater.OnPass(heartbeat.ScheduleReconciler)})
-	if err := Register(mux, Deps{
+	h, err := newHandlers(Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
 		Temporal: NewTemporalHealth(tc, time.Now), OrchestratorTaskQueue: cfg.TaskQueue,
 		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: slack, NotifyMetrics: notifyMetrics,
@@ -198,7 +209,11 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,
 			Summarizer: launcher,
 		},
-	}); err != nil {
+	})
+	if err == nil {
+		err = h.register(mux)
+	}
+	if err != nil {
 		tc.Close()
 		pool.Close()
 		return nil, err
@@ -234,6 +249,13 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 			sender.Run(ctx)
 		}()
 	}
+	classifier := NewFailureClassifier(pool, h, logger.With("component", "failure_classifier"),
+		FailureClassifierConfig{Interval: cfg.FailureClassifierInterval})
+	classifierDone := make(chan struct{})
+	go func() {
+		defer close(classifierDone)
+		classifier.Run(ctx)
+	}()
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 		"metrics_addr", metricsAddr, "traces_exported", tel.TracesExported)
 
@@ -241,6 +263,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		<-reconcilerDone
 		<-scheduleReconcilerDone
 		<-senderDone
+		<-classifierDone
 		stopMetrics()
 		tc.Close()
 		pool.Close()

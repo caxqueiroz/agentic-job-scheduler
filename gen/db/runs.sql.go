@@ -550,9 +550,12 @@ WHERE r.namespace_id = $1
   AND (NOT $5::boolean OR r.late_at IS NOT NULL)
   AND ($6::timestamptz IS NULL OR r.created_at >= $6::timestamptz)
   AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
-  AND (NOT $8::boolean OR (r.created_at, r.id) < ($9::timestamptz, $10::uuid))
+  AND (COALESCE(cardinality($8::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY($8::smallint[])))
+  AND (NOT $9::boolean OR (r.created_at, r.id) < ($10::timestamptz, $11::uuid))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $11
+LIMIT $12
 `
 
 type ListRunsParams struct {
@@ -563,6 +566,7 @@ type ListRunsParams struct {
 	LateOnly        bool
 	CreatedAfter    pgtype.Timestamptz
 	CreatedBefore   pgtype.Timestamptz
+	FailureClasses  []int16
 	HasCursor       bool
 	CursorCreatedAt time.Time
 	CursorID        uuid.UUID
@@ -604,6 +608,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.LateOnly,
 		arg.CreatedAfter,
 		arg.CreatedBefore,
+		arg.FailureClasses,
 		arg.HasCursor,
 		arg.CursorCreatedAt,
 		arg.CursorID,
@@ -723,9 +728,12 @@ WHERE r.namespace_id = $1
   AND (NOT $7::boolean OR r.late_at IS NOT NULL)
   AND ($8::timestamptz IS NULL OR r.created_at >= $8::timestamptz)
   AND ($9::timestamptz IS NULL OR r.created_at < $9::timestamptz)
-  AND (NOT $10::boolean OR (r.created_at, r.id) < ($11::timestamptz, $12::uuid))
+  AND (COALESCE(cardinality($10::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY($10::smallint[])))
+  AND (NOT $11::boolean OR (r.created_at, r.id) < ($12::timestamptz, $13::uuid))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $13
+LIMIT $14
 `
 
 type ListWaitingRunsParams struct {
@@ -738,6 +746,7 @@ type ListWaitingRunsParams struct {
 	LateOnly           bool
 	CreatedAfter       pgtype.Timestamptz
 	CreatedBefore      pgtype.Timestamptz
+	FailureClasses     []int16
 	HasCursor          bool
 	CursorCreatedAt    time.Time
 	CursorID           uuid.UUID
@@ -785,6 +794,7 @@ func (q *Queries) ListWaitingRuns(ctx context.Context, arg ListWaitingRunsParams
 		arg.LateOnly,
 		arg.CreatedAfter,
 		arg.CreatedBefore,
+		arg.FailureClasses,
 		arg.HasCursor,
 		arg.CursorCreatedAt,
 		arg.CursorID,

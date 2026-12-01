@@ -57,6 +57,9 @@ WHERE r.namespace_id = @namespace_id
   AND (NOT @late_only::boolean OR r.late_at IS NOT NULL)
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
+  AND (COALESCE(cardinality(@failure_classes::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY(@failure_classes::smallint[])))
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;
@@ -84,6 +87,9 @@ WHERE r.namespace_id = @namespace_id
   AND (NOT @late_only::boolean OR r.late_at IS NOT NULL)
   AND (sqlc.narg(created_after)::timestamptz IS NULL OR r.created_at >= sqlc.narg(created_after)::timestamptz)
   AND (sqlc.narg(created_before)::timestamptz IS NULL OR r.created_at < sqlc.narg(created_before)::timestamptz)
+  AND (COALESCE(cardinality(@failure_classes::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY(@failure_classes::smallint[])))
   AND (NOT @has_cursor::boolean OR (r.created_at, r.id) < (@cursor_created_at::timestamptz, @cursor_id::uuid))
 ORDER BY r.created_at DESC, r.id DESC
 LIMIT @row_limit;

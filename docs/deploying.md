@@ -40,7 +40,8 @@ tokens in your secret store; nothing in this repository holds real ones.
 **API** ([api.md](api.md#configuration)): `DATABASE_URL` (required),
 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` (default
 `ajs-orchestrator`, must match the orchestrator), `PORT`, `METRICS_PORT`,
-`AJS_RECONCILE_INTERVAL`, `AJS_EXPLAIN_LLM_SUMMARY` (default `false`),
+`AJS_RECONCILE_INTERVAL`, `AJS_FAILURE_CLASSIFIER_INTERVAL` (default `30s`),
+`AJS_EXPLAIN_LLM_SUMMARY` (default `false`),
 and for [Slack alerts](#slack-alerts) `AJS_SECRET_KEY` and `AJS_UI_URL`.
 
 **Orchestrator** ([orchestrator.md](orchestrator.md#configuration)):
