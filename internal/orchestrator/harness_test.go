@@ -163,6 +163,10 @@ type fakeScheduledStore struct {
 	finished map[uuid.UUID]bool
 }
 
+func (f *fakeScheduledStore) ScheduledVersionJobDeleted(context.Context, db.ScheduledVersionJobDeletedParams) (bool, error) {
+	return false, nil
+}
+
 func (f *fakeScheduledStore) InsertScheduledRun(context.Context, db.InsertScheduledRunParams) (int64, error) {
 	return 1, nil
 }

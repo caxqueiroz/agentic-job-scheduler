@@ -1083,6 +1083,28 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 	return status, err
 }
 
+const scheduledVersionJobDeleted = `-- name: ScheduledVersionJobDeleted :one
+SELECT (j.deleted_at IS NOT NULL)::boolean AS job_deleted
+FROM job_versions v
+JOIN jobs j ON j.namespace_id = v.namespace_id AND j.id = v.job_id
+WHERE v.namespace_id = $1 AND v.id = $2
+`
+
+type ScheduledVersionJobDeletedParams struct {
+	NamespaceID  uuid.UUID
+	JobVersionID uuid.UUID
+}
+
+// Whether a scheduled version's job was deleted. A Temporal Schedule can
+// still fire after DeleteJob, until the schedule's removal reaches Temporal;
+// such a stale trigger must not run the job.
+func (q *Queries) ScheduledVersionJobDeleted(ctx context.Context, arg ScheduledVersionJobDeletedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, scheduledVersionJobDeleted, arg.NamespaceID, arg.JobVersionID)
+	var job_deleted bool
+	err := row.Scan(&job_deleted)
+	return job_deleted, err
+}
+
 const upsertApproval = `-- name: UpsertApproval :exec
 INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at,
                        decided_by_token_id, decided_by_name, decided_at, comment, request_id)

@@ -295,6 +295,10 @@ type Querier interface {
 	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
+	// Whether a scheduled version's job was deleted. A Temporal Schedule can
+	// still fire after DeleteJob, until the schedule's removal reaches Temporal;
+	// such a stale trigger must not run the job.
+	ScheduledVersionJobDeleted(ctx context.Context, arg ScheduledVersionJobDeletedParams) (bool, error)
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)

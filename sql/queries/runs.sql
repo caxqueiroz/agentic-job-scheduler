@@ -38,6 +38,15 @@ FROM job_versions v
 WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id
 ON CONFLICT DO NOTHING;
 
+-- name: ScheduledVersionJobDeleted :one
+-- Whether a scheduled version's job was deleted. A Temporal Schedule can
+-- still fire after DeleteJob, until the schedule's removal reaches Temporal;
+-- such a stale trigger must not run the job.
+SELECT (j.deleted_at IS NOT NULL)::boolean AS job_deleted
+FROM job_versions v
+JOIN jobs j ON j.namespace_id = v.namespace_id AND j.id = v.job_id
+WHERE v.namespace_id = @namespace_id AND v.id = @job_version_id;
+
 -- name: GetRun :one
 SELECT r.*, j.name AS job_name, v.version AS job_version
 FROM runs r

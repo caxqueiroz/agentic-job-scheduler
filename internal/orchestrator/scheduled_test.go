@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,94 @@ func TestCreateScheduledRun(t *testing.T) {
 	var appErr *temporal.ApplicationError
 	if !errors.As(err, &appErr) || appErr.Type() != errTypeNotFound || !appErr.NonRetryable() {
 		t.Fatalf("other namespace: err = %v, want non-retryable %s", err, errTypeNotFound)
+	}
+}
+
+// A stale trigger: the schedule fires after the job was deleted. The run is
+// refused before anything is recorded.
+func TestCreateScheduledRunForADeletedJob(t *testing.T) {
+	p := newPG(t, spec("nightly", []*ajsv1.TaskSpec{pyTask("a")}))
+	if _, err := p.q.MarkJobDeleted(context.Background(), db.MarkJobDeletedParams{NamespaceID: p.ns, ID: p.job}); err != nil {
+		t.Fatal(err)
+	}
+	var s testsuite.WorkflowTestSuite
+	env := s.NewTestActivityEnvironment()
+	a := &Activities{Load: p.q, Index: p.q, Scheduled: p.q}
+	env.RegisterActivityWithOptions(a.CreateScheduledRun, activity.RegisterOptions{Name: ActivityCreateScheduledRun})
+	_, err := env.ExecuteActivity(ActivityCreateScheduledRun, CreateScheduledRunInput{
+		NamespaceID: p.ns.String(), JobVersionID: p.version.String(),
+	})
+	var appErr *temporal.ApplicationError
+	if !errors.As(err, &appErr) || !appErr.NonRetryable() || appErr.Message() != "the job was deleted" {
+		t.Fatalf("err = %v, want non-retryable 'the job was deleted'", err)
+	}
+	rows, err := p.q.ListRuns(context.Background(), db.ListRunsParams{
+		NamespaceID: p.ns, Statuses: []string{}, Triggers: []string{}, RowLimit: 10,
+	})
+	if err != nil || len(rows) != 0 {
+		t.Fatalf("runs recorded for a stale trigger: %v, %v", rows, err)
+	}
+}
+
+// TestDevServerStaleScheduledTrigger fires a real Temporal Schedule after its
+// job was deleted (the schedule's removal had not reached Temporal yet): the
+// run is recorded failed with the reason, and no task runs.
+func TestDevServerStaleScheduledTrigger(t *testing.T) {
+	c := temporalClient(t)
+	s := spec("stale-"+uuid.NewString()[:8], []*ajsv1.TaskSpec{pyTask("a", withOutputs("n"))})
+	p := newPG(t, s)
+	var calls atomic.Int32
+	queue := startWorkers(t, c, s, &Activities{Load: p.q, Index: p.q, Scheduled: p.q}, p.ns.String(),
+		map[string]taskFunc{"a": func(context.Context, TaskInput) (map[string]any, error) {
+			calls.Add(1)
+			return map[string]any{"n": 1}, nil
+		}})
+	ctx := context.Background()
+	if _, err := p.q.MarkJobDeleted(ctx, db.MarkJobDeletedParams{NamespaceID: p.ns, ID: p.job}); err != nil {
+		t.Fatal(err)
+	}
+
+	id := "ajs-test-" + uuid.NewString()
+	h, err := c.ScheduleClient().Create(ctx, client.ScheduleOptions{
+		ID:   id,
+		Spec: client.ScheduleSpec{CronExpressions: []string{"0 0 1 1 *"}},
+		Action: &client.ScheduleWorkflowAction{
+			ID: id, Workflow: runs.WorkflowName, TaskQueue: queue,
+			Args: []any{runs.WorkflowInput{NamespaceID: p.ns.String(), JobVersionID: p.version.String(), Trigger: runs.TriggerSchedule}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Delete(context.Background()) })
+	if err := h.Trigger(ctx, client.ScheduleTriggerOptions{}); err != nil {
+		t.Fatalf("trigger: %v", err)
+	}
+
+	var run db.ListRunsRow
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		rows, err := p.q.ListRuns(ctx, db.ListRunsParams{
+			NamespaceID: p.ns, Statuses: []string{runs.StatusFailed}, Triggers: []string{runs.TriggerSchedule}, RowLimit: 10,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 {
+			run = rows[0]
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the stale trigger's run was not recorded as failed (%d rows)", len(rows))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	r := p.run(t, run.ID)
+	if !r.Error.Valid || r.Error.String != "create scheduled run: the job was deleted" {
+		t.Fatalf("run error = %+v", r.Error)
+	}
+	if rows := p.taskRows(t, run.ID); len(rows) != 0 || calls.Load() != 0 {
+		t.Fatalf("a task ran for a deleted job: rows %v, calls %d", rows, calls.Load())
 	}
 }
 
