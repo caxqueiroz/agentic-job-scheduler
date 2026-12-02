@@ -129,6 +129,27 @@ def test_tls_needs_the_secrets_dir(pki: Pki, monkeypatch: pytest.MonkeyPatch) ->
         call(tls_task())
 
 
+def test_a_secrets_dir_that_cannot_be_checked_is_a_config_error(
+    pki: Pki, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The stat behind is_dir raises PermissionError, with the path, when a
+    # parent directory is not searchable; it must not escape.
+    target = pki.root.resolve()
+    real = Path.is_dir
+
+    def is_dir(self: Path) -> bool:
+        if self == target:
+            raise PermissionError(13, "synthetic stat failure", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_dir", is_dir)
+    tools.configure(tool_at("https://127.0.0.1:9/rank"))
+    with pytest.raises(AgentConfigError, match="AJS_SECRETS_DIR") as e:
+        call(tls_task())
+    assert e.value.__cause__ is None and e.value.__context__ is None
+    assert str(pki.root) not in str(e.value) and str(target) not in str(e.value)
+
+
 def _broken(pki: Pki, case: str) -> dict[str, str]:
     """A tls setting naming files that cannot be used."""
     names = TLS.to_config()

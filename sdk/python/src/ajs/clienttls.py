@@ -140,10 +140,16 @@ def secrets_root(task: str, env: Mapping[str, str] | None = None) -> Path:
     if root_name:
         try:
             root = Path(root_name).resolve(strict=True)
+            # is_dir re-raises a stat error other than "not found" (e.g.
+            # PermissionError, with the path), so it stays in the try.
+            if not root.is_dir():
+                root = None
         except (OSError, RuntimeError):
             root = None
-    if root is None or not root.is_dir():
-        raise AgentConfigError(task, "tls needs AJS_SECRETS_DIR set to an existing directory")
+    if root is None:
+        raise AgentConfigError(
+            task, "tls needs AJS_SECRETS_DIR set to an existing directory"
+        ) from None
     return root
 
 
@@ -151,29 +157,41 @@ def secret_path(name: str, root: Path, task: str, credential: str, setting: str 
     """The file a secret name stands for. It must exist under ``root``
     once symbolic links are followed. ``credential`` (a fixed description
     such as "client certificate", never the name or a path) says in an
-    error which file failed."""
+    error which file failed. Every error is raised outside an ``except``
+    block, so no OS error (and no path) is its cause or context."""
     path: Path | None = None
+    unreadable = False
     try:
         path = (root / name).resolve(strict=True)
-    except (OSError, RuntimeError):
+        # is_file re-raises a stat error other than "not found" (e.g.
+        # PermissionError, with the path), so it stays in the try.
+        if not path.is_file():
+            path = None
+    except (FileNotFoundError, NotADirectoryError, RuntimeError):
         path = None
-    if path is None or not path.is_file():
+    except OSError:
+        path, unreadable = None, True
+    if unreadable:
+        raise AgentConfigError(
+            task, f"the {credential} named in {setting} cannot be read"
+        ) from None
+    if path is None:
         raise AgentConfigError(
             task, f"the {credential} named in {setting} is missing from AJS_SECRETS_DIR"
-        )
+        ) from None
     if not path.is_relative_to(root):
         raise AgentConfigError(
             task, f"the {credential} named in {setting} lies outside AJS_SECRETS_DIR"
-        )
+        ) from None
     return path
 
 
 def read_secret(name: str, root: Path, task: str, credential: str, setting: str = "tls") -> bytes:
     """The contents of the file a secret name stands for. A file that cannot
     be read (gone since it was resolved, not readable, a read error) is an
-    :class:`AgentConfigError` that names the credential but no path; it is
-    raised outside the ``except`` block, so the OS error and its path are
-    neither its cause nor its context."""
+    :class:`AgentConfigError` that names the credential but no path. It is
+    raised ``from None`` outside the ``except`` block, so the OS error and
+    its path are neither its cause nor its context."""
     path = secret_path(name, root, task, credential, setting)
     data: bytes | None = None
     try:
@@ -181,7 +199,9 @@ def read_secret(name: str, root: Path, task: str, credential: str, setting: str 
     except OSError:
         data = None
     if data is None:
-        raise AgentConfigError(task, f"the {credential} named in {setting} cannot be read")
+        raise AgentConfigError(
+            task, f"the {credential} named in {setting} cannot be read"
+        ) from None
     return data
 
 

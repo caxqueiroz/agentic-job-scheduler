@@ -498,6 +498,21 @@ def _fail_reading(
     monkeypatch.setattr(Path, "read_bytes", read_bytes)
 
 
+def _fail_checking(env: Env, which: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make checking one secret file fail as the OS would when a directory
+    on its path stops being searchable: is_file's stat raises
+    PermissionError, with the path, instead of returning False."""
+    target = (env.root / (SIGNER_NAME if which == "signing key" else TLS.cert)).resolve()
+    real = Path.is_file
+
+    def is_file(self: Path) -> bool:
+        if self == target:
+            raise PermissionError(13, "synthetic stat failure", str(self))
+        return real(self)
+
+    monkeypatch.setattr(Path, "is_file", is_file)
+
+
 def _texts(exc: BaseException | None) -> list[str]:
     """Every text of an exception and of its whole cause/context chain."""
     out: list[str] = []
@@ -540,6 +555,26 @@ def test_secret_files_that_cannot_be_read_are_config_errors_without_paths(
             f = agent.failure(e.value, ctx)
     assert srv.seen == []
     assert f.safe and f.non_retryable and UNREADABLE_MESSAGE[which] in f.message
+    assert e.value.__cause__ is None and e.value.__context__ is None
+    for text in (*_texts(e.value), f.message, json.dumps(f.details), logs.getvalue()):
+        assert str(env.root) not in text and str(env.root.resolve()) not in text
+    assert_safe_exception(e.value)
+
+
+@pytest.mark.parametrize("which", ["signing key", "client certificate"])
+def test_secret_files_that_cannot_be_checked_are_config_errors_without_paths(
+    env: Env, monkeypatch: pytest.MonkeyPatch, which: str
+) -> None:
+    _fail_checking(env, which, monkeypatch)
+    with env.server() as srv:
+        tools.configure(http_tool(srv.url))
+        task = signed_task()
+        with captured_logs() as logs, running(task) as ctx:
+            with pytest.raises(AgentConfigError, match=UNREADABLE_MESSAGE[which]) as e:
+                agent.finish({"items": ["a"]}, task, ctx)
+            f = agent.failure(e.value, ctx)
+    assert srv.seen == []
+    assert f.safe and f.non_retryable
     assert e.value.__cause__ is None and e.value.__context__ is None
     for text in (*_texts(e.value), f.message, json.dumps(f.details), logs.getvalue()):
         assert str(env.root) not in text and str(env.root.resolve()) not in text
