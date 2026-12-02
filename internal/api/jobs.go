@@ -426,7 +426,8 @@ func (s *JobServer) DeleteJob(ctx context.Context, req *connect.Request[ajsv1.De
 			return fmt.Errorf("remove schedule: %w", err)
 		}
 		scheduled = n > 0
-		if _, err := q.RevokeJobWebhooks(ctx, db.RevokeJobWebhooksParams{NamespaceID: p.NamespaceID, JobID: job.ID}); err != nil {
+		// Every webhook of the job: the run webhook and its event webhooks.
+		if _, err := q.RevokeAllJobWebhooks(ctx, db.RevokeAllJobWebhooksParams{NamespaceID: p.NamespaceID, JobID: job.ID}); err != nil {
 			return fmt.Errorf("revoke webhooks: %w", err)
 		}
 		return nil

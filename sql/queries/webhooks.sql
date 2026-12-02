@@ -3,6 +3,11 @@ UPDATE job_webhooks SET revoked_at = now()
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND revoked_at IS NULL
   AND event_name IS NOT DISTINCT FROM sqlc.narg(event_name)::text;
 
+-- name: RevokeAllJobWebhooks :execrows
+-- Deleting a job: its run webhook and every event webhook.
+UPDATE job_webhooks SET revoked_at = now()
+WHERE namespace_id = @namespace_id AND job_id = @job_id AND revoked_at IS NULL;
+
 -- name: InsertJobWebhook :one
 INSERT INTO job_webhooks (namespace_id, job_id, secret_hash, event_name)
 VALUES (@namespace_id, @job_id, @secret_hash, sqlc.narg(event_name)::text)

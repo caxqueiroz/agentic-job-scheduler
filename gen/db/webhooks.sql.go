@@ -206,6 +206,25 @@ func (q *Queries) ListActiveNamespaceWebhooks(ctx context.Context, namespaceID u
 	return items, nil
 }
 
+const revokeAllJobWebhooks = `-- name: RevokeAllJobWebhooks :execrows
+UPDATE job_webhooks SET revoked_at = now()
+WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeAllJobWebhooksParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+}
+
+// Deleting a job: its run webhook and every event webhook.
+func (q *Queries) RevokeAllJobWebhooks(ctx context.Context, arg RevokeAllJobWebhooksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeAllJobWebhooks, arg.NamespaceID, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeJobWebhooks = `-- name: RevokeJobWebhooks :execrows
 UPDATE job_webhooks SET revoked_at = now()
 WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL

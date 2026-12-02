@@ -194,8 +194,9 @@ type Querier interface {
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
-	// One page of the namespace's jobs for the Jobs list: the live schedule (if
-	// any) and the latest run's status, filtered and cut after a name.
+	// One page of the namespace's live jobs for the Jobs list (deleted jobs are
+	// left out): the live schedule (if any) and the latest run's status,
+	// filtered and cut after a name.
 	ListJobsForSummary(ctx context.Context, arg ListJobsForSummaryParams) ([]ListJobsForSummaryRow, error)
 	// Names of the jobs that have a pending, running or cancelling run.
 	ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error)
@@ -293,6 +294,8 @@ type Querier interface {
 	// Schedules a claimed alert's next attempt, under the same check as
 	// FinishNotification.
 	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
+	// Deleting a job: its run webhook and every event webhook.
+	RevokeAllJobWebhooks(ctx context.Context, arg RevokeAllJobWebhooksParams) (int64, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
 	// Whether a scheduled version's job was deleted. A Temporal Schedule can

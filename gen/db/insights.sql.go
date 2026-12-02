@@ -515,6 +515,7 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) latest ON true
 WHERE j.namespace_id = $1
+  AND j.deleted_at IS NULL
   AND j.name > $2::text
   AND ($3::text = '' OR j.name ILIKE $3::text ESCAPE '\')
   AND (cardinality($4::text[]) = 0 OR latest.status = ANY($4::text[]))
@@ -539,8 +540,9 @@ type ListJobsForSummaryRow struct {
 	HasSchedule   bool
 }
 
-// One page of the namespace's jobs for the Jobs list: the live schedule (if
-// any) and the latest run's status, filtered and cut after a name.
+// One page of the namespace's live jobs for the Jobs list (deleted jobs are
+// left out): the live schedule (if any) and the latest run's status,
+// filtered and cut after a name.
 func (q *Queries) ListJobsForSummary(ctx context.Context, arg ListJobsForSummaryParams) ([]ListJobsForSummaryRow, error) {
 	rows, err := q.db.Query(ctx, listJobsForSummary,
 		arg.NamespaceID,

@@ -122,14 +122,18 @@ fetches a schema from a URL or a file. `ListJobs`, `GetJob`,
 and versions.
 
 `DeleteJob` (scope `admin`) deletes a job. In one transaction it marks the
-job deleted, removes its schedule and revokes its webhooks; then the
-job's Temporal Schedule is deleted. If Temporal is down, the delete still
-succeeds with `schedule_sync_pending` and the reconciler removes the
-schedule later. After a delete:
+job deleted, removes its schedule and revokes all its webhooks, the run
+webhook and every event webhook; then the job's Temporal Schedule is
+deleted. If Temporal is down, the delete still succeeds with
+`schedule_sync_pending` and the reconciler removes the schedule later. A
+schedule trigger that still fires before then is refused: the run is
+recorded `failed` ("the job was deleted") and no task runs. After a delete:
 
-- `GetJob`, `ListJobVersions`, `GetJobVersion`, `StartRun`, `ListRuns`
-  with that `job_name`, the schedule calls and the webhook calls answer
-  `not_found` (a webhook URL answers 401), and `ListJobs` leaves the job out.
+- `GetJob`, `ListJobVersions`, `GetJobVersion`, `StartRun`, `SendEvent`,
+  `ListRuns` with that `job_name`, the schedule calls and the webhook
+  calls answer `not_found` (a webhook URL answers 401). `ListJobs`,
+  `ListWebhooks` and the Jobs list (`InsightsService.ListJobSummaries`)
+  leave the job out.
 - Runs already started are not cancelled: they go on to the end. Cancel
   them first with `CancelRun` if they should stop. Every run of the job
   stays readable with `GetRun`, an unfiltered `ListRuns`, `ListTaskLogs`
