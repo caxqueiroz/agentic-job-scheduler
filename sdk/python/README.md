@@ -212,8 +212,10 @@ relative paths under the worker's `AJS_SECRETS_DIR` (mounted secrets, e.g.
 a Kubernetes secret volume); a name that leaves that directory, by `..` or
 a symbolic link, is refused. Only the names reach the job spec. Files are
 read again for every call, so rotated certificates are picked up. The key
-must not be encrypted. A missing or unreadable file is an `AgentConfigError`
-whose message names no path; a server the bundle does not trust is a
+must not be encrypted. A missing or unreadable file (the signing key of a
+caller assertion too) is a non-retryable `AgentConfigError` whose message
+says which credential failed, e.g. "the client certificate named in tls
+cannot be read", but never its path; a server the bundle does not trust is a
 `ToolError` ("TLS handshake failed"). The server certificate's name is
 always checked: against the URL's host, or against `ClientTLS(...,
 server_name="...")`, a DNS name set per tool task when the URL's host is

@@ -309,9 +309,9 @@ def signer(
         raise AgentConfigError(task, EXTRA_HINT)
     root = clienttls.secrets_root(task, env)
     key = load_signing_key(
-        clienttls.read_secret(assertion.signing_key, root, task, "assertion"), task
+        clienttls.read_secret(assertion.signing_key, root, task, "signing key", "assertion"), task
     )
-    sub = spiffe_id(clienttls.read_secret(tls.cert, root, task), task)
+    sub = spiffe_id(clienttls.read_secret(tls.cert, root, task, "client certificate"), task)
     claims = {
         "iss": assertion.issuer,
         "aud": assertion.audience,

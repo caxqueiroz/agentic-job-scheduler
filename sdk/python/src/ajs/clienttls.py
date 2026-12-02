@@ -147,35 +147,41 @@ def secrets_root(task: str, env: Mapping[str, str] | None = None) -> Path:
     return root
 
 
-def secret_path(name: str, root: Path, task: str, setting: str = "tls") -> Path:
+def secret_path(name: str, root: Path, task: str, credential: str, setting: str = "tls") -> Path:
     """The file a secret name stands for. It must exist under ``root``
-    once symbolic links are followed."""
+    once symbolic links are followed. ``credential`` (a fixed description
+    such as "client certificate", never the name or a path) says in an
+    error which file failed."""
     path: Path | None = None
     try:
         path = (root / name).resolve(strict=True)
     except (OSError, RuntimeError):
         path = None
     if path is None or not path.is_file():
-        raise AgentConfigError(task, f"a file named in {setting} is missing from AJS_SECRETS_DIR")
+        raise AgentConfigError(
+            task, f"the {credential} named in {setting} is missing from AJS_SECRETS_DIR"
+        )
     if not path.is_relative_to(root):
-        raise AgentConfigError(task, f"a file named in {setting} lies outside AJS_SECRETS_DIR")
+        raise AgentConfigError(
+            task, f"the {credential} named in {setting} lies outside AJS_SECRETS_DIR"
+        )
     return path
 
 
-def read_secret(name: str, root: Path, task: str, setting: str = "tls") -> bytes:
+def read_secret(name: str, root: Path, task: str, credential: str, setting: str = "tls") -> bytes:
     """The contents of the file a secret name stands for. A file that cannot
     be read (gone since it was resolved, not readable, a read error) is an
-    :class:`AgentConfigError` whose message names no path; it is raised
-    outside the ``except`` block, so the OS error and its path are not in
-    the exception's context either."""
-    path = secret_path(name, root, task, setting)
+    :class:`AgentConfigError` that names the credential but no path; it is
+    raised outside the ``except`` block, so the OS error and its path are
+    neither its cause nor its context."""
+    path = secret_path(name, root, task, credential, setting)
     data: bytes | None = None
     try:
         data = path.read_bytes()
     except OSError:
         data = None
     if data is None:
-        raise AgentConfigError(task, f"a file named in {setting} cannot be read")
+        raise AgentConfigError(task, f"the {credential} named in {setting} cannot be read")
     return data
 
 
@@ -217,7 +223,9 @@ def ssl_context(tls: ClientTLS, task: str, env: Mapping[str, str] | None = None)
     the CA bundle. Raises :class:`AgentConfigError` when a file is missing,
     outside ``AJS_SECRETS_DIR`` or cannot be loaded."""
     root = secrets_root(task, env)
-    cert, key, ca = (secret_path(n, root, task) for n in (tls.cert, tls.key, tls.ca))
+    cert = secret_path(tls.cert, root, task, "client certificate")
+    key = secret_path(tls.key, root, task, "client key")
+    ca = secret_path(tls.ca, root, task, "CA bundle")
     ctx: _ToolContext | None = None
     try:
         # As ssl.create_default_context does for a client, with only the

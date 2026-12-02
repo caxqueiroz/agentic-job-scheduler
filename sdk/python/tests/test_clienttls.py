@@ -210,9 +210,24 @@ def test_a_link_out_of_the_secrets_dir_is_refused(pki: Pki, tmp_path: Path) -> N
     pki.client.write(outside / "tls.crt", outside / "tls.key")
     (pki.root / "tool-client" / "escape.crt").symlink_to(outside / "tls.crt")
     tools.configure(tool_at("https://127.0.0.1:9/rank"))
-    with pytest.raises(AgentConfigError, match="outside AJS_SECRETS_DIR") as e:
+    with pytest.raises(
+        AgentConfigError, match="the client certificate named in tls lies outside AJS_SECRETS_DIR"
+    ) as e:
         call(tls_task({**TLS.to_config(), "cert": "tool-client/escape.crt"}))
     assert str(tmp_path) not in str(e.value)
+
+
+@pytest.mark.parametrize(
+    ("setting", "credential"),
+    [("cert", "client certificate"), ("key", "client key"), ("ca", "CA bundle")],
+)
+def test_a_missing_file_names_its_credential(pki: Pki, setting: str, credential: str) -> None:
+    tools.configure(tool_at("https://127.0.0.1:9/rank"))
+    with pytest.raises(
+        AgentConfigError, match=f"the {credential} named in tls is missing from AJS_SECRETS_DIR"
+    ) as e:
+        call(tls_task({**TLS.to_config(), setting: "tool-client/missing.pem"}))
+    assert str(pki.root) not in str(e.value) and str(pki.root.resolve()) not in str(e.value)
 
 
 def test_a_kubernetes_secret_mount_layout_works(pki: Pki) -> None:

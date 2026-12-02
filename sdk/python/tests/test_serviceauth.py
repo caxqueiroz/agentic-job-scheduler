@@ -475,6 +475,12 @@ UNREADABLE = [
     ("client certificate", FileNotFoundError),
 ]
 
+# The message names the credential that failed and the setting naming it.
+UNREADABLE_MESSAGE = {
+    "signing key": "the signing key named in assertion cannot be read",
+    "client certificate": "the client certificate named in tls cannot be read",
+}
+
 
 def _fail_reading(
     env: Env, which: str, error: type[OSError], monkeypatch: pytest.MonkeyPatch
@@ -501,6 +507,25 @@ def _texts(exc: BaseException | None) -> list[str]:
     return out
 
 
+@pytest.mark.parametrize(
+    ("name", "message"),
+    [
+        (SIGNER_NAME, "the signing key named in assertion is missing from AJS_SECRETS_DIR"),
+        (TLS.cert, "the client certificate named in tls is missing from AJS_SECRETS_DIR"),
+    ],
+)
+def test_a_secret_file_removed_before_the_call_names_its_credential(
+    env: Env, name: str, message: str
+) -> None:
+    (env.root / name).unlink()
+    with env.server() as srv:
+        tools.configure(http_tool(srv.url))
+        with pytest.raises(AgentConfigError, match=message) as e:
+            call(signed_task())
+    assert srv.seen == []
+    assert str(env.root) not in str(e.value) and str(env.root.resolve()) not in str(e.value)
+
+
 @pytest.mark.parametrize(("which", "error"), UNREADABLE)
 def test_secret_files_that_cannot_be_read_are_config_errors_without_paths(
     env: Env, monkeypatch: pytest.MonkeyPatch, which: str, error: type[OSError]
@@ -510,11 +535,11 @@ def test_secret_files_that_cannot_be_read_are_config_errors_without_paths(
         tools.configure(http_tool(srv.url))
         task = signed_task()
         with captured_logs() as logs, running(task) as ctx:
-            with pytest.raises(AgentConfigError, match="cannot be read") as e:
+            with pytest.raises(AgentConfigError, match=UNREADABLE_MESSAGE[which]) as e:
                 agent.finish({"items": ["a"]}, task, ctx)
             f = agent.failure(e.value, ctx)
     assert srv.seen == []
-    assert f.safe and f.non_retryable
+    assert f.safe and f.non_retryable and UNREADABLE_MESSAGE[which] in f.message
     assert e.value.__cause__ is None and e.value.__context__ is None
     for text in (*_texts(e.value), f.message, json.dumps(f.details), logs.getvalue()):
         assert str(env.root) not in text and str(env.root.resolve()) not in text
@@ -563,9 +588,9 @@ def test_the_worker_logs_unreadable_secrets_without_paths_or_tracebacks(
     err = info.value
     assert srv.seen == []
     assert err.type == "AgentConfigError" and err.non_retryable and err.__cause__ is None
-    assert "cannot be read" in err.message
+    assert UNREADABLE_MESSAGE[which] in err.message
     logged = buf.getvalue()
-    assert "Traceback" not in logged and "cannot be read" in logged
+    assert "Traceback" not in logged and UNREADABLE_MESSAGE[which] in logged
     for text in (err.message, repr(err.details), logged):
         assert str(env.root) not in text and str(env.root.resolve()) not in text
 
