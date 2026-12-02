@@ -23,6 +23,7 @@ const (
 // State is how fresh a component's newest beat is.
 type State int
 
+// The states, from freshest to stalest.
 const (
 	OK State = iota
 	Degraded

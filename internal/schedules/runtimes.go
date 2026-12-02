@@ -165,13 +165,13 @@ func eachRun(w Wanted, from, to time.Time, yield func(time.Time) bool) error {
 }
 
 // RunTimes returns the times w starts a run in [from, to), ascending and
-// de-duplicated, at most max. truncated is true when more exist. It
+// de-duplicated, at most limit. truncated is true when more exist. It
 // ignores w.Paused; the caller decides. It follows Temporal: every cron
 // field must match, a wall time in a spring-forward gap does not fire, and
 // one that happens twice fires twice.
-func RunTimes(w Wanted, from, to time.Time, max int) (times []time.Time, truncated bool, err error) {
+func RunTimes(w Wanted, from, to time.Time, limit int) (times []time.Time, truncated bool, err error) {
 	err = eachRun(w, from, to, func(t time.Time) bool {
-		if len(times) == max {
+		if len(times) == limit {
 			truncated = true
 			return false
 		}

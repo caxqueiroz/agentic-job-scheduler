@@ -256,8 +256,7 @@ func TestTaskStatsRollUpAgreesWithGo(t *testing.T) {
 	for i, combo := range combos {
 		s := statsByTask(r, fmt.Sprintf("t%d", i))
 		goStatus := api.RollUp(combo)
-		switch goStatus {
-		case "skipped":
+		if goStatus == "skipped" {
 			if s != nil && s.GetRuns() != 0 {
 				t.Errorf("%v: Go says skipped, SQL counts %d runs", combo, s.GetRuns())
 			}
