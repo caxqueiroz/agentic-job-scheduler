@@ -418,10 +418,12 @@ func TestCommandsAgainstAPI(t *testing.T) {
 }
 
 // TestDeployPaused checks that --paused and --pause-note reach the API and
-// that the deploy shows the paused schedule.
+// that the deploy shows the paused schedule, also when the job was deleted
+// and is deployed again.
 func TestDeployPaused(t *testing.T) {
 	a := newTestAPI(t)
-	env := a.env(map[string]string{"AJS_TOKEN": a.token("team-a", auth.ScopeAdmin)})
+	token := a.token("team-a", auth.ScopeAdmin)
+	env := a.env(map[string]string{"AJS_TOKEN": token})
 	spec := []byte(`{"name":"nightly","tasks":[{"id":"fetch"}],"schedule":{"cron":"0 2 * * *"}}`)
 	var sdkArgs []string
 	env.Exec = sdkExec(spec, &sdkArgs)
@@ -439,6 +441,23 @@ func TestDeployPaused(t *testing.T) {
 	mustCode(t, "deploy", code, 0, stdout, stderr)
 	if !strings.Contains(stdout, "State:    paused") || !strings.Contains(stdout, "Next:     none while paused") {
 		t.Fatalf("deploy human output %q", stdout)
+	}
+
+	// Delete the job (there is no CLI command for it), resume nothing, and
+	// deploy the name again with --paused: the new job's schedule starts
+	// paused, and its versions continue after the deleted job's.
+	jobs := ajsv1connect.NewJobServiceClient(a.srv.Client(), a.srv.URL)
+	del := connect.NewRequest(&ajsv1.DeleteJobRequest{Name: "nightly"})
+	del.Header().Set("Authorization", "Bearer "+token)
+	if _, err := jobs.DeleteJob(context.Background(), del); err != nil {
+		t.Fatalf("DeleteJob: %v", err)
+	}
+	code, stdout, stderr = runCLI(t, env, "deploy", "nightly", "--code-ref", "registry.example/jobs:3",
+		"--paused", "--pause-note", "redeployed", "--json")
+	mustCode(t, "redeploy --paused", code, 0, stdout, stderr)
+	dep = decode[deployView](t, "redeploy --paused", stdout)
+	if s := dep.Schedule; dep.Version != 3 || s == nil || !s.Paused || s.PauseNote != "redeployed" {
+		t.Fatalf("redeploy = %+v, schedule %+v", dep, dep.Schedule)
 	}
 }
 
