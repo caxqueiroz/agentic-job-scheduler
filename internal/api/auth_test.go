@@ -130,6 +130,10 @@ var calls = map[string]call{
 		_, err := c.jobs.GetJobVersion(ctx, connect.NewRequest(&ajsv1.GetJobVersionRequest{JobName: "none"}))
 		return err
 	},
+	"/ajs.v1.JobService/DeleteJob": func(ctx context.Context, c clients) error {
+		_, err := c.jobs.DeleteJob(ctx, connect.NewRequest(&ajsv1.DeleteJobRequest{Name: "none"}))
+		return err
+	},
 	"/ajs.v1.RunService/StartRun": func(ctx context.Context, c clients) error {
 		_, err := c.runs.StartRun(ctx, connect.NewRequest(&ajsv1.StartRunRequest{JobName: "none"}))
 		return err

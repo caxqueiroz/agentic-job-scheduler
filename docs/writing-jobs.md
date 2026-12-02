@@ -113,8 +113,76 @@ declared `input_schema` and calls the HTTP endpoint or MCP tool named in
 `AJS_TOOLS_FILE` (see [`examples/tools.json`](../examples/tools.json)), with
 the task's idempotency key. Failures are classified: a 5xx answer is a
 retryable `ToolError`, a 429 is `RateLimited`, a timeout is `ToolTimeout`.
-[`flaky.py`](../examples/flaky.py) shows a tool that fails twice and then
-succeeds, and one that keeps failing.
+Redirects are never followed, so credentials only ever reach the declared
+URL: a 3xx answer fails the call with a non-retryable `ToolError`
+(model providers likewise). [`flaky.py`](../examples/flaky.py) shows a
+tool that fails twice and then succeeds, and one that keeps failing.
+
+**Tools behind mutual TLS.** A tool task can present a client certificate
+and trust only a given CA bundle. Name the three files in the definition;
+they are mounted from secrets on the worker under `AJS_SECRETS_DIR`, and
+only their names go into the job spec:
+
+```python
+CLIENT = ajs.ClientTLS(cert="tool-client/tls.crt", key="tool-client/tls.key",
+                       ca="tool-ca/ca.crt")
+
+
+@ajs.tool_task(tool="ranker.rank", idempotency="idempotent", tls=CLIENT)
+def rank(items: list[str]) -> dict[str, object]:
+    return {"items": items}
+```
+
+The tool's URL in `AJS_TOOLS_FILE` must be https. A Connect RPC with the
+JSON codec is an `http` tool: `POST` to `https://<host>/<package.Service>/<Method>`;
+Connect error codes arrive as HTTP statuses, so `resource_exhausted` (429)
+is `RateLimited` and `unavailable` (503) is retried. Names are relative
+paths that must stay inside `AJS_SECRETS_DIR` (a Kubernetes secret volume
+mounted there works); the files are read for every call, so rotated
+certificates are picked up. See [`sdk/python/README.md`](../sdk/python/README.md).
+
+The server's certificate is always verified, against the bundle and by
+name; verification cannot be turned off. The name checked is the URL's
+host, unless the job names the DNS name the server's certificate carries:
+`ajs.ClientTLS(..., server_name="ranker.internal.example.test")` (also sent
+as SNI). Use it when the URL's host is not on the certificate, for example
+an IP address or an alias.
+
+**Signed caller assertions.** A service may also want a fresh signed
+assertion on every call. Add `assertion` to a tool task that uses `tls`;
+every request then carries `Authorization: Bearer <JWT>`, an Ed25519
+(`EdDSA`) token signed with a key mounted from a secret:
+
+```python
+CALLER = ajs.CallerAssertion(
+    issuer="ajs.example.test", audience="ranker.example.test",
+    tenant="acme", principal="svc-nightly", purpose="nightly-digest",
+    key_id="signer-2026-11", signing_key="tool-signer/ed25519.pem", lifetime=60,
+)
+
+
+@ajs.tool_task(tool="ranker.rank", idempotency="idempotent", tls=CLIENT, assertion=CALLER)
+def rank(items: list[str]) -> dict[str, object]:
+    return {"items": items}
+```
+
+- The token follows the service-auth v1 contract, whose test vectors the
+  SDK's tests check byte for byte: header `{"alg":"EdDSA","kid":<key_id>,"typ":"JWT"}`
+  and claims `iss`, `aud`, `sub`, `tenant`, `principal`, `purpose`, `jti`,
+  `iat` and `exp`, as compact JSON with sorted keys. `sub` is not
+  configured: it is the SPIFFE ID (`spiffe://...` URI SAN) of the client
+  certificate named in `tls`, which must carry exactly one.
+- Every request gets its own token, with a new `jti` and a lifetime of at
+  most 60 s: an http tool's call is one request, an MCP tool's three, and
+  each retry signs again. Tokens are never re-sent; redirects are refused.
+- The signing key is an unencrypted Ed25519 key under `AJS_SECRETS_DIR`,
+  read for every call: PEM, or base64 of the raw 32-byte seed or 64-byte
+  seed-and-public key. A tool whose `headers_from_env` or idempotency
+  header sets `Authorization` cannot also send an assertion.
+- Tokens, keys and claim values are never logged or put in errors.
+- It needs the `serviceauth` extra: `pip install 'ajs[serviceauth]'`
+  (brings `cryptography`) wherever the job module is imported, the workers
+  included. Without it, defining the job fails with `SpecError`.
 
 **Approvals.** `ajs.approval("review", message=..., wait=timedelta(hours=1))`
 makes the run wait for a decision (scope `approve`): from the UI,
@@ -179,6 +247,12 @@ happens when a run is due while the last one still runs: `skip`,
 `buffer_one` or `allow_all`. Pause and resume with
 `ScheduleService/PauseSchedule` and `ResumeSchedule`. See
 [`scheduled.py`](../examples/scheduled.py).
+
+To deploy a schedule that must not fire yet, deploy it paused:
+`ajs deploy my_jobs.digest --code-ref ... --paused --pause-note "waiting for
+sign-off"`. A new schedule is created paused, an existing one is paused
+before its new cron applies, and nothing runs until someone calls
+`ResumeSchedule`.
 
 ### Business days
 
@@ -245,6 +319,15 @@ ajs run digest --wait
 workers that serve the job must run that code. A worker serves one or more
 modules: `ajs worker my_jobs.digest my_jobs.research`. See
 [running-locally.md](running-locally.md) and [deploying.md](deploying.md).
+
+To retire a job, call `JobService.DeleteJob` (scope `admin`). It removes
+the job's Temporal Schedule and all its webhooks (run and event webhooks);
+a schedule trigger that still fires afterwards runs no task (the run is
+recorded failed, which can raise a `run_failed` alert). Runs already
+started go on and every run stays readable. A later deploy of the same name
+starts a new job, whose version numbers continue after the deleted job's;
+`ajs deploy --paused` creates its schedule paused. See
+[api.md](api.md#services).
 
 ## When a run fails
 

@@ -39,8 +39,8 @@ func TestMigrationsUpDownUp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("up: %v", err)
 	}
-	if v < 100 || v > 109 {
-		t.Fatalf("schema version = %d, want within the 00100-00109 range (the highest ticket's)", v)
+	if v < 110 || v > 119 {
+		t.Fatalf("schema version = %d, want within the 00110-00119 range (the highest ticket's)", v)
 	}
 
 	conn, err := pgx.Connect(ctx, u)
@@ -328,7 +328,22 @@ func TestConstraints(t *testing.T) {
 			args:     []any{f.run[0]},
 			wantCode: "23514",
 		},
+		{
+			name:     "two live jobs with one name",
+			sql:      `INSERT INTO jobs (namespace_id, name) VALUES ($1, 'job')`,
+			args:     []any{f.ns[0]},
+			wantCode: "23505",
+		},
 	}
+	// A deleted job's name is free: a live job may take it, and both rows stay.
+	t.Run("a deleted job's name is free", func(t *testing.T) {
+		mustExec(ctx, t, conn, `UPDATE jobs SET deleted_at = now() WHERE id = $1`, f.job[1])
+		var again uuid.UUID
+		mustScan(ctx, t, conn, &again, "INSERT INTO jobs (namespace_id, name) VALUES ($1, 'job') RETURNING id", f.ns[1])
+		if again == f.job[1] {
+			t.Fatal("the new job reused the deleted job's id")
+		}
+	})
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := conn.Exec(ctx, tt.sql, tt.args...)

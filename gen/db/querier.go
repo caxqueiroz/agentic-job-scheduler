@@ -56,11 +56,17 @@ type Querier interface {
 	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
 	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
 	DeleteNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (int64, error)
+	// The highest version deployed under this name by jobs since deleted. A
+	// new job of the name numbers its versions after it, so a name and a
+	// version always mean one spec (clients look versions up by job name).
+	DeletedJobsLatestVersion(ctx context.Context, arg DeletedJobsLatestVersionParams) (int32, error)
 	// Alerts still waiting to be sent are never sent once the settings are gone.
 	DropPendingNotifications(ctx context.Context, namespaceID uuid.UUID) (int64, error)
 	// Queues a calendar_coverage_ending alert; the dedupe key holds the
 	// holidays_through date, so each holiday list alerts once.
 	EnqueueCalendarNotification(ctx context.Context, arg EnqueueCalendarNotificationParams) (int64, error)
+	// Creates the live job of that name unless there is one. Deleted jobs do
+	// not count: their names are free.
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
@@ -92,7 +98,9 @@ type Querier interface {
 	// hold placeholders ('', epoch, -1).
 	GetFailureStats(ctx context.Context, arg GetFailureStatsParams) ([]GetFailureStatsRow, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
+	// A live job.
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
+	// The live job of that name.
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
 	// Per job over the runs created in [prev_from, to_time): current is
 	// created_at >= from_time, previous is before it. Counts, duration
@@ -139,7 +147,7 @@ type Querier interface {
 	// it is how the caller's namespace is found.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
-	// another namespace is never found.
+	// another namespace, or of a deleted job, is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
 	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
 	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
@@ -186,8 +194,9 @@ type Querier interface {
 	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
-	// One page of the namespace's jobs for the Jobs list: the live schedule (if
-	// any) and the latest run's status, filtered and cut after a name.
+	// One page of the namespace's live jobs for the Jobs list (deleted jobs are
+	// left out): the live schedule (if any) and the latest run's status,
+	// filtered and cut after a name.
 	ListJobsForSummary(ctx context.Context, arg ListJobsForSummaryParams) ([]ListJobsForSummaryRow, error)
 	// Names of the jobs that have a pending, running or cancelling run.
 	ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error)
@@ -241,11 +250,13 @@ type Querier interface {
 	// KEY SHARE lock a deploy's foreign key check takes, so deploys naming the
 	// calendar don't wait for a holiday update to finish.
 	LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error)
-	// Serialises concurrent deploys of one job inside a transaction.
+	// Serialises concurrent deploys and deletes of one live job inside a
+	// transaction. A job deleted while this waited is not returned.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
 	// Held while the row is applied to Temporal: syncs of one job never overlap
 	// and writers wait, so the row cannot change while it is applied.
 	LockSchedule(ctx context.Context, arg LockScheduleParams) (JobSchedule, error)
+	MarkJobDeleted(ctx context.Context, arg MarkJobDeletedParams) (int64, error)
 	// Reconciler only: a cancel was requested for a run whose workflow start was
 	// never confirmed and is not visible in Temporal after the grace period.
 	MarkRunCancelled(ctx context.Context, arg MarkRunCancelledParams) (int64, error)
@@ -272,8 +283,9 @@ type Querier interface {
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
-	// Deploy of a version with a schedule: the new wanted state. Pause state
-	// is kept; a tombstone comes back to life.
+	// Deploy of a version with a schedule: the new wanted state; a tombstone
+	// comes back to life. With @paused the schedule is paused with @pause_note,
+	// also when it is created; without, the pause state is kept.
 	PutScheduleWanted(ctx context.Context, arg PutScheduleWantedParams) (JobSchedule, error)
 	RecordScheduleSyncError(ctx context.Context, arg RecordScheduleSyncErrorParams) error
 	// Scheduled runs are started by Temporal, never by the API.
@@ -282,8 +294,14 @@ type Querier interface {
 	// Schedules a claimed alert's next attempt, under the same check as
 	// FinishNotification.
 	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
+	// Deleting a job: its run webhook and every event webhook.
+	RevokeAllJobWebhooks(ctx context.Context, arg RevokeAllJobWebhooksParams) (int64, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
+	// Whether a scheduled version's job was deleted. A Temporal Schedule can
+	// still fire after DeleteJob, until the schedule's removal reaches Temporal;
+	// such a stale trigger must not run the job.
+	ScheduledVersionJobDeleted(ctx context.Context, arg ScheduledVersionJobDeletedParams) (bool, error)
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)

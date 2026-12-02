@@ -183,10 +183,19 @@ func (x *JobVersion) GetCreatedAt() *timestamppb.Timestamp {
 }
 
 type DeployJobVersionRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	JobName       string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
-	Spec          *structpb.Struct       `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
-	CodeRef       string                 `protobuf:"bytes,3,opt,name=code_ref,json=codeRef,proto3" json:"code_ref,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	JobName string                 `protobuf:"bytes,1,opt,name=job_name,json=jobName,proto3" json:"job_name,omitempty"`
+	Spec    *structpb.Struct       `protobuf:"bytes,2,opt,name=spec,proto3" json:"spec,omitempty"`
+	CodeRef string                 `protobuf:"bytes,3,opt,name=code_ref,json=codeRef,proto3" json:"code_ref,omitempty"`
+	// When true and the version has a schedule, this deploy leaves the
+	// schedule paused: a new schedule is created paused, and an existing one
+	// is paused before its new spec is applied. It starts no run until
+	// ScheduleService.ResumeSchedule. Ignored when the version has no
+	// schedule. When false, the schedule keeps its pause state.
+	PauseSchedule bool `protobuf:"varint,4,opt,name=pause_schedule,json=pauseSchedule,proto3" json:"pause_schedule,omitempty"`
+	// Why the schedule is paused, shown with it. Only with pause_schedule.
+	// At most 1000 bytes.
+	PauseNote     string `protobuf:"bytes,5,opt,name=pause_note,json=pauseNote,proto3" json:"pause_note,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -238,6 +247,20 @@ func (x *DeployJobVersionRequest) GetSpec() *structpb.Struct {
 func (x *DeployJobVersionRequest) GetCodeRef() string {
 	if x != nil {
 		return x.CodeRef
+	}
+	return ""
+}
+
+func (x *DeployJobVersionRequest) GetPauseSchedule() bool {
+	if x != nil {
+		return x.PauseSchedule
+	}
+	return false
+}
+
+func (x *DeployJobVersionRequest) GetPauseNote() string {
+	if x != nil {
+		return x.PauseNote
 	}
 	return ""
 }
@@ -698,6 +721,96 @@ func (x *GetJobVersionResponse) GetVersion() *JobVersion {
 	return nil
 }
 
+type DeleteJobRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteJobRequest) Reset() {
+	*x = DeleteJobRequest{}
+	mi := &file_ajs_v1_job_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteJobRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteJobRequest) ProtoMessage() {}
+
+func (x *DeleteJobRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_job_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteJobRequest.ProtoReflect.Descriptor instead.
+func (*DeleteJobRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_job_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DeleteJobRequest) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+type DeleteJobResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// True when the job had a schedule and its removal from Temporal has not
+	// been applied yet; the API retries in the background.
+	ScheduleSyncPending bool `protobuf:"varint,1,opt,name=schedule_sync_pending,json=scheduleSyncPending,proto3" json:"schedule_sync_pending,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *DeleteJobResponse) Reset() {
+	*x = DeleteJobResponse{}
+	mi := &file_ajs_v1_job_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteJobResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteJobResponse) ProtoMessage() {}
+
+func (x *DeleteJobResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_job_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteJobResponse.ProtoReflect.Descriptor instead.
+func (*DeleteJobResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_job_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *DeleteJobResponse) GetScheduleSyncPending() bool {
+	if x != nil {
+		return x.ScheduleSyncPending
+	}
+	return false
+}
+
 var File_ajs_v1_job_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_job_proto_rawDesc = "" +
@@ -719,11 +832,14 @@ const file_ajs_v1_job_proto_rawDesc = "" +
 	"\vspec_digest\x18\x05 \x01(\tR\n" +
 	"specDigest\x129\n" +
 	"\n" +
-	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"|\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc2\x01\n" +
 	"\x17DeployJobVersionRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12+\n" +
 	"\x04spec\x18\x02 \x01(\v2\x17.google.protobuf.StructR\x04spec\x12\x19\n" +
-	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\"y\n" +
+	"\bcode_ref\x18\x03 \x01(\tR\acodeRef\x12%\n" +
+	"\x0epause_schedule\x18\x04 \x01(\bR\rpauseSchedule\x12\x1d\n" +
+	"\n" +
+	"pause_note\x18\x05 \x01(\tR\tpauseNote\"y\n" +
 	"\x18DeployJobVersionResponse\x12,\n" +
 	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion\x12/\n" +
 	"\bschedule\x18\x02 \x01(\v2\x13.ajs.v1.JobScheduleR\bschedule\"M\n" +
@@ -750,14 +866,19 @@ const file_ajs_v1_job_proto_rawDesc = "" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\x05R\aversion\"E\n" +
 	"\x15GetJobVersionResponse\x12,\n" +
-	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion2\x87\x03\n" +
+	"\aversion\x18\x01 \x01(\v2\x12.ajs.v1.JobVersionR\aversion\"&\n" +
+	"\x10DeleteJobRequest\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\"G\n" +
+	"\x11DeleteJobResponse\x122\n" +
+	"\x15schedule_sync_pending\x18\x01 \x01(\bR\x13scheduleSyncPending2\xcb\x03\n" +
 	"\n" +
 	"JobService\x12W\n" +
 	"\x10DeployJobVersion\x12\x1f.ajs.v1.DeployJobVersionRequest\x1a .ajs.v1.DeployJobVersionResponse\"\x00\x12?\n" +
 	"\bListJobs\x12\x17.ajs.v1.ListJobsRequest\x1a\x18.ajs.v1.ListJobsResponse\"\x00\x129\n" +
 	"\x06GetJob\x12\x15.ajs.v1.GetJobRequest\x1a\x16.ajs.v1.GetJobResponse\"\x00\x12T\n" +
 	"\x0fListJobVersions\x12\x1e.ajs.v1.ListJobVersionsRequest\x1a\x1f.ajs.v1.ListJobVersionsResponse\"\x00\x12N\n" +
-	"\rGetJobVersion\x12\x1c.ajs.v1.GetJobVersionRequest\x1a\x1d.ajs.v1.GetJobVersionResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\rGetJobVersion\x12\x1c.ajs.v1.GetJobVersionRequest\x1a\x1d.ajs.v1.GetJobVersionResponse\"\x00\x12B\n" +
+	"\tDeleteJob\x12\x18.ajs.v1.DeleteJobRequest\x1a\x19.ajs.v1.DeleteJobResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_job_proto_rawDescOnce sync.Once
@@ -771,7 +892,7 @@ func file_ajs_v1_job_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_job_proto_rawDescData
 }
 
-var file_ajs_v1_job_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_ajs_v1_job_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_ajs_v1_job_proto_goTypes = []any{
 	(*Job)(nil),                      // 0: ajs.v1.Job
 	(*JobVersion)(nil),               // 1: ajs.v1.JobVersion
@@ -785,18 +906,20 @@ var file_ajs_v1_job_proto_goTypes = []any{
 	(*ListJobVersionsResponse)(nil),  // 9: ajs.v1.ListJobVersionsResponse
 	(*GetJobVersionRequest)(nil),     // 10: ajs.v1.GetJobVersionRequest
 	(*GetJobVersionResponse)(nil),    // 11: ajs.v1.GetJobVersionResponse
-	(*timestamppb.Timestamp)(nil),    // 12: google.protobuf.Timestamp
-	(*structpb.Struct)(nil),          // 13: google.protobuf.Struct
-	(*JobSchedule)(nil),              // 14: ajs.v1.JobSchedule
+	(*DeleteJobRequest)(nil),         // 12: ajs.v1.DeleteJobRequest
+	(*DeleteJobResponse)(nil),        // 13: ajs.v1.DeleteJobResponse
+	(*timestamppb.Timestamp)(nil),    // 14: google.protobuf.Timestamp
+	(*structpb.Struct)(nil),          // 15: google.protobuf.Struct
+	(*JobSchedule)(nil),              // 16: ajs.v1.JobSchedule
 }
 var file_ajs_v1_job_proto_depIdxs = []int32{
-	12, // 0: ajs.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	12, // 1: ajs.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
-	13, // 2: ajs.v1.JobVersion.spec:type_name -> google.protobuf.Struct
-	12, // 3: ajs.v1.JobVersion.created_at:type_name -> google.protobuf.Timestamp
-	13, // 4: ajs.v1.DeployJobVersionRequest.spec:type_name -> google.protobuf.Struct
+	14, // 0: ajs.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	14, // 1: ajs.v1.Job.updated_at:type_name -> google.protobuf.Timestamp
+	15, // 2: ajs.v1.JobVersion.spec:type_name -> google.protobuf.Struct
+	14, // 3: ajs.v1.JobVersion.created_at:type_name -> google.protobuf.Timestamp
+	15, // 4: ajs.v1.DeployJobVersionRequest.spec:type_name -> google.protobuf.Struct
 	1,  // 5: ajs.v1.DeployJobVersionResponse.version:type_name -> ajs.v1.JobVersion
-	14, // 6: ajs.v1.DeployJobVersionResponse.schedule:type_name -> ajs.v1.JobSchedule
+	16, // 6: ajs.v1.DeployJobVersionResponse.schedule:type_name -> ajs.v1.JobSchedule
 	0,  // 7: ajs.v1.ListJobsResponse.jobs:type_name -> ajs.v1.Job
 	0,  // 8: ajs.v1.GetJobResponse.job:type_name -> ajs.v1.Job
 	1,  // 9: ajs.v1.ListJobVersionsResponse.versions:type_name -> ajs.v1.JobVersion
@@ -806,13 +929,15 @@ var file_ajs_v1_job_proto_depIdxs = []int32{
 	6,  // 13: ajs.v1.JobService.GetJob:input_type -> ajs.v1.GetJobRequest
 	8,  // 14: ajs.v1.JobService.ListJobVersions:input_type -> ajs.v1.ListJobVersionsRequest
 	10, // 15: ajs.v1.JobService.GetJobVersion:input_type -> ajs.v1.GetJobVersionRequest
-	3,  // 16: ajs.v1.JobService.DeployJobVersion:output_type -> ajs.v1.DeployJobVersionResponse
-	5,  // 17: ajs.v1.JobService.ListJobs:output_type -> ajs.v1.ListJobsResponse
-	7,  // 18: ajs.v1.JobService.GetJob:output_type -> ajs.v1.GetJobResponse
-	9,  // 19: ajs.v1.JobService.ListJobVersions:output_type -> ajs.v1.ListJobVersionsResponse
-	11, // 20: ajs.v1.JobService.GetJobVersion:output_type -> ajs.v1.GetJobVersionResponse
-	16, // [16:21] is the sub-list for method output_type
-	11, // [11:16] is the sub-list for method input_type
+	12, // 16: ajs.v1.JobService.DeleteJob:input_type -> ajs.v1.DeleteJobRequest
+	3,  // 17: ajs.v1.JobService.DeployJobVersion:output_type -> ajs.v1.DeployJobVersionResponse
+	5,  // 18: ajs.v1.JobService.ListJobs:output_type -> ajs.v1.ListJobsResponse
+	7,  // 19: ajs.v1.JobService.GetJob:output_type -> ajs.v1.GetJobResponse
+	9,  // 20: ajs.v1.JobService.ListJobVersions:output_type -> ajs.v1.ListJobVersionsResponse
+	11, // 21: ajs.v1.JobService.GetJobVersion:output_type -> ajs.v1.GetJobVersionResponse
+	13, // 22: ajs.v1.JobService.DeleteJob:output_type -> ajs.v1.DeleteJobResponse
+	17, // [17:23] is the sub-list for method output_type
+	11, // [11:17] is the sub-list for method input_type
 	11, // [11:11] is the sub-list for extension type_name
 	11, // [11:11] is the sub-list for extension extendee
 	0,  // [0:11] is the sub-list for field type_name
@@ -830,7 +955,7 @@ func file_ajs_v1_job_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_job_proto_rawDesc), len(file_ajs_v1_job_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -24,7 +24,7 @@ A request without a token, or with an unknown or revoked token, gets
 | `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure/ListJobEvents/ListJobEventWaits`, `InsightsService.*`, `ScheduleService.GetSchedule` |
 | `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `RunService.SendEvent`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks and `ListWebhooks`), and every other scope |
+| `admin` | `JobService.DeployJobVersion/DeleteJob`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks and `ListWebhooks`), and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -120,6 +120,46 @@ proto name `input_schema` is also accepted, but not both), it must compile, and 
 fetches a schema from a URL or a file. `ListJobs`, `GetJob`,
 `ListJobVersions` and `GetJobVersion` (version 0 means the latest) read jobs
 and versions.
+
+`DeleteJob` (scope `admin`) deletes a job. In one transaction it marks the
+job deleted, removes its schedule and revokes all its webhooks, the run
+webhook and every event webhook; then the job's Temporal Schedule is
+deleted. If Temporal is down, the delete still succeeds with
+`schedule_sync_pending` and the reconciler removes the schedule later. A
+schedule trigger that still fires before then is refused: the run is
+recorded `failed` ("the job was deleted") and no task runs. Like any failed
+run, it queues a `run_failed` alert when the namespace's notification
+settings select one. After a delete:
+
+- `GetJob`, `ListJobVersions`, `GetJobVersion`, `StartRun`, `SendEvent`,
+  `ListRuns` with that `job_name`, the schedule calls and the webhook
+  calls answer `not_found` (a webhook URL answers 401). `ListJobs`,
+  `ListWebhooks` and the Jobs list (`InsightsService.ListJobSummaries`)
+  leave the job out.
+- Runs already started are not cancelled: they go on to the end. Cancel
+  them first with `CancelRun` if they should stop. A run waiting for an
+  event can no longer get one, not even from a later job of the same name,
+  so its task fails with `EventNotReceived` at the wait's timeout. Every
+  run of the job stays readable with `GetRun`, an unfiltered `ListRuns`,
+  `ListTaskLogs` and `ExplainFailure`; `RetryRun` of one answers
+  `failed_precondition`.
+- The name is free. A later deploy of the same name creates a new job with
+  a new schedule ID. Its version numbers continue after the deleted job's,
+  so a job name and a version number always mean one spec: looking up an
+  old run's version by name answers `not_found` rather than another spec.
+  The old job's runs stay with the old job.
+
+Nothing is removed from Postgres: versions are immutable and runs keep
+their history.
+
+**Tool tasks calling mutual-TLS services.** Client certificates
+(`ajs.ClientTLS`, with an optional expected server name) and a fresh
+signed caller assertion on every request (`ajs.CallerAssertion`, the
+service-auth v1 contract) are set in the job definition and used by the
+Python task workers; the API only stores them in the job spec, as names of
+files mounted on the workers, never key material. See
+[writing-jobs.md](writing-jobs.md) ("Tools behind mutual TLS" and "Signed
+caller assertions") and [deploying.md](deploying.md) for `AJS_SECRETS_DIR`.
 
 **RunService.** `StartRun` validates the inputs against the version's
 input schema. Errors name the input location and the failed keyword, never
@@ -321,8 +361,8 @@ A job spec may have a `schedule`: a five-field cron expression, an IANA time
 zone (default `UTC`) and an overlap policy. Deploying a version with a
 schedule creates or updates the job's Temporal Schedule
 (`ajs-<namespace id>-<job id>`), which then starts the version just deployed.
-Deploying a version without a schedule removes it. The deploy response
-includes the schedule.
+Deploying a version without a schedule removes it, and so does
+`JobService.DeleteJob`. The deploy response includes the schedule.
 
 - Overlap policies say what happens when a run is due while an earlier
   scheduled run is still running: `skip` it (the default), start it when the
@@ -333,6 +373,13 @@ includes the schedule.
   cron expression, time zone or overlap policy.
 - `PauseSchedule` (with an optional note) and `ResumeSchedule` need scope
   `run`. A paused schedule stays paused across deploys until it is resumed.
+- **Deploy paused.** `DeployJobVersion` with `pause_schedule` (and an
+  optional `pause_note`, at most 1000 bytes) leaves the schedule paused, so
+  it never starts a run before someone resumes it. A new schedule is created
+  paused: the first state Temporal gets is paused. A schedule that already
+  exists is paused before its new cron goes in. Without `pause_schedule` a
+  deploy keeps the pause state; `pause_note` without it is
+  `invalid_argument`. A version without a schedule ignores the flag.
 - A scheduled run is recorded by its own workflow when it starts, already
   `running`, with trigger `schedule` and the workflow ID Temporal gave it
   (`<schedule id>-<time>`). The API's reconciler never starts it.

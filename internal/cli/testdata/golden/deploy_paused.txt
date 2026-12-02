@@ -1,0 +1,6 @@
+Deployed digest version 3.
+Code:     registry.example/jobs:3
+Digest:   sha256:0000000000000000000000000000000000000000000000000000000000000000
+Schedule: 1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)
+State:    paused; it starts no run until it is resumed
+Next:     none while paused

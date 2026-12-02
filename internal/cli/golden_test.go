@@ -130,6 +130,10 @@ func TestGoldenOutput(t *testing.T) {
 	deploy := deployFromProto(goldenVersion, nil)
 	deploySched := deployFromProto(goldenVersion, goldenSchedule)
 	unavailable := deployFromProto(goldenVersion, &ajsv1.JobSchedule{Timezone: "UTC", Description: "Every day at 05:00 (UTC)", NextRunTimesUnavailable: true})
+	deployPaused := deployFromProto(goldenVersion, &ajsv1.JobSchedule{
+		Timezone: goldenSchedule.GetTimezone(), Description: goldenSchedule.GetDescription(),
+		NextRunTimes: goldenSchedule.GetNextRunTimes(), Paused: true, PauseNote: "waiting for sign-off",
+	})
 	var logs []logView
 	for _, l := range goldenLogs {
 		logs = append(logs, logFromProto(l))
@@ -192,6 +196,7 @@ func TestGoldenOutput(t *testing.T) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
+		{"deploy_paused", func(b *bytes.Buffer) { writeDeploy(b, deployPaused) }, deployPaused},
 		{"deploy_schedule", func(b *bytes.Buffer) { writeDeploy(b, deploySched) }, deploySched},
 		{"deploy_schedule_unavailable", func(b *bytes.Buffer) { writeDeploy(b, unavailable) }, nil},
 		{"calendar_show", func(b *bytes.Buffer) { writeCalendar(b, calendarFromProto(goldenCalendar), true) }, calendarFromProto(goldenCalendar)},

@@ -83,6 +83,7 @@ type Job struct {
 	LatestVersion int32
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+	DeletedAt     pgtype.Timestamptz
 }
 
 type JobEvent struct {

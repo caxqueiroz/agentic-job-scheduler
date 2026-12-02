@@ -27,6 +27,7 @@ const (
 
 // ScheduledRunStore records scheduled runs. *db.Queries implements it.
 type ScheduledRunStore interface {
+	ScheduledVersionJobDeleted(ctx context.Context, arg db.ScheduledVersionJobDeletedParams) (bool, error)
 	InsertScheduledRun(ctx context.Context, arg db.InsertScheduledRunParams) (int64, error)
 	GetRun(ctx context.Context, arg db.GetRunParams) (db.GetRunRow, error)
 	FinishScheduledRun(ctx context.Context, arg db.FinishScheduledRunParams) (db.FinishScheduledRunRow, error)
@@ -76,6 +77,21 @@ func (a *Activities) CreateScheduledRun(ctx context.Context, in CreateScheduledR
 	versionID, err := uuid.Parse(in.JobVersionID)
 	if err != nil {
 		return CreateScheduledRunResult{}, temporal.NewNonRetryableApplicationError("job version id: "+err.Error(), errTypeInvalidRun, nil)
+	}
+	// A stale trigger: the schedule fired after its job was deleted, before
+	// the schedule's removal reached Temporal. The run is refused; the
+	// workflow records it as failed with this reason and runs no task.
+	deleted, err := a.Scheduled.ScheduledVersionJobDeleted(ctx, db.ScheduledVersionJobDeletedParams{
+		NamespaceID: nsID, JobVersionID: versionID,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return CreateScheduledRunResult{}, temporal.NewNonRetryableApplicationError("job version not found", errTypeNotFound, nil)
+	}
+	if err != nil {
+		return CreateScheduledRunResult{}, fmt.Errorf("check scheduled job: %w", err)
+	}
+	if deleted {
+		return CreateScheduledRunResult{}, temporal.NewNonRetryableApplicationError("the job was deleted", errTypeNotFound, nil)
 	}
 	wf := activity.GetInfo(ctx).WorkflowExecution
 	id := ScheduledRunID(nsID, wf.ID)

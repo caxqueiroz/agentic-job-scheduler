@@ -183,6 +183,7 @@ and cost are recorded for the attempt, also when the attempt then fails
 | `AJS_LLM_PRICES_FILE` | | JSON `{"<model>": {"input": "3.00", "output": "15.00"}}`, USD per million tokens, at most 6 decimals |
 | `AJS_LLM_TIMEOUT` | `120` | Seconds per call |
 | `AJS_TOOLS_FILE` | | JSON tool declarations, see `ajs/tools.py` |
+| `AJS_SECRETS_DIR` | | Directory the secrets named by `ajs.ClientTLS` are mounted under; required by tool tasks with `tls` |
 
 Costs are exact integers in pico-USD (1e-12 USD). A model without a price
 records its tokens but no cost, and the run's cost is marked incomplete.
@@ -202,6 +203,35 @@ Every call carries the task's idempotency key (the same on every
 attempt, distinct per fan-out item): an `Idempotency-Key` header for HTTP,
 `params._meta.idempotency_key` for MCP. Errors are `ToolError`,
 `ToolTimeout`, `RateLimited`, `InvalidToolArguments` or `UnknownTool`.
+Redirects are never followed: a 3xx answer is a non-retryable `ToolError`.
+
+**Mutual TLS.** `tool_task(..., tls=ajs.ClientTLS(cert=..., key=...,
+ca=...))` presents a client certificate on every request of the call and
+trusts only the CA bundle; the tool's URL must be https. The three names are
+relative paths under the worker's `AJS_SECRETS_DIR` (mounted secrets, e.g.
+a Kubernetes secret volume); a name that leaves that directory, by `..` or
+a symbolic link, is refused. Only the names reach the job spec. Files are
+read again for every call, so rotated certificates are picked up. The key
+must not be encrypted. A missing or unreadable file (the signing key of a
+caller assertion too) is a non-retryable `AgentConfigError` whose message
+says which credential failed, e.g. "the client certificate named in tls
+cannot be read", but never its path; a server the bundle does not trust is a
+`ToolError` ("TLS handshake failed"). The server certificate's name is
+always checked: against the URL's host, or against `ClientTLS(...,
+server_name="...")`, a DNS name set per tool task when the URL's host is
+not on the certificate (also sent as SNI).
+
+**Signed caller assertions.** `tool_task(..., tls=..., assertion=ajs.CallerAssertion(issuer=...,
+audience=..., tenant=..., principal=..., purpose=..., key_id=...,
+signing_key="tool-signer/ed25519.pem", lifetime=60))` adds a fresh Ed25519
+JWT (`Authorization: Bearer`) to every request, as the service-auth v1
+contract defines it (`tests/contracts/serviceauth/v1/`, checked byte for
+byte): `kid` in the header; claims `iss`, `aud`, `sub` (the SPIFFE ID of
+the `tls` client certificate), `tenant`, `principal`, `purpose`, `jti`,
+`iat`, `exp`; lifetime at most 60 s; a new `jti` each time. The key is PEM
+or base64 of the raw Ed25519 key. It needs the extra: `pip install
+'ajs[serviceauth]'`; without it, the definition fails with `SpecError`.
+See `ajs/serviceauth.py`.
 
 **`approval` tasks.** `ajs.approval("review", message=..., wait=timedelta(days=2),
 on_timeout="reject")` waits for `RunService.Approve` or `Reject` (scope

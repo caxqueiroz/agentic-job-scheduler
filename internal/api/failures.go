@@ -293,6 +293,11 @@ func (s *RunServer) RetryRun(ctx context.Context, req *connect.Request[ajsv1.Ret
 		return nil, connect.NewError(connect.CodeFailedPrecondition,
 			errors.New("only a failed or cancelled run can be retried; this run is "+src.Status))
 	}
+	if _, err := s.q.GetJobByID(ctx, db.GetJobByIDParams{NamespaceID: p.NamespaceID, ID: src.JobID}); errors.Is(err, pgx.ErrNoRows) {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the run's job was deleted"))
+	} else if err != nil {
+		return nil, s.internalError(ctx, "get job failed", err)
+	}
 	from := req.Msg.GetFromTaskId()
 	var reuseJSON []byte
 	if from != "" {

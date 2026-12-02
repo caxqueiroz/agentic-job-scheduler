@@ -152,6 +152,8 @@ type deployScheduleView struct {
 	NextRunTimes            []string `json:"next_run_times"`
 	NextRunTimesUnavailable bool     `json:"next_run_times_unavailable,omitempty"`
 	CoverageWarning         string   `json:"coverage_warning,omitempty"`
+	Paused                  bool     `json:"paused"`
+	PauseNote               string   `json:"pause_note,omitempty"`
 	timezone                string
 }
 
@@ -230,6 +232,7 @@ func deployFromProto(v *ajsv1.JobVersion, s *ajsv1.JobSchedule) deployView {
 		sv := &deployScheduleView{
 			Description: s.GetDescription(), NextRunTimes: []string{},
 			NextRunTimesUnavailable: s.GetNextRunTimesUnavailable(), CoverageWarning: s.GetCoverageWarning(),
+			Paused: s.GetPaused(), PauseNote: s.GetPauseNote(),
 			timezone: s.GetTimezone(),
 		}
 		for _, t := range s.GetNextRunTimes() {
@@ -396,6 +399,9 @@ func writeDeploy(w io.Writer, d deployView) {
 		return
 	}
 	_, _ = fmt.Fprintf(w, "Schedule: %s\n", s.Description)
+	if s.Paused {
+		_, _ = fmt.Fprintf(w, "State:    paused; it starts no run until it is resumed\n")
+	}
 	_, _ = fmt.Fprintf(w, "Next:     %s\n", nextRuns(s))
 	if s.CoverageWarning != "" {
 		_, _ = fmt.Fprintf(w, "Warning:  %s\n", s.CoverageWarning)
@@ -405,6 +411,8 @@ func writeDeploy(w io.Writer, d deployView) {
 // nextRuns lists the first upcoming run times in the schedule's zone.
 func nextRuns(s *deployScheduleView) string {
 	switch {
+	case s.Paused:
+		return "none while paused"
 	case s.NextRunTimesUnavailable:
 		return "unavailable (the scheduler could not be asked)"
 	case len(s.NextRunTimes) == 0:

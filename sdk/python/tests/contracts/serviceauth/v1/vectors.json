@@ -1,0 +1,1019 @@
+{
+  "key_encoding": "base64 raw Ed25519 public (32 bytes) and private (64 bytes); generated solely for this file; NEVER use outside tests",
+  "bindings": {
+    "dylan-intelligence": [
+      "intelligence",
+      "intelligence-worker"
+    ],
+    "dylan-core": [
+      "core-api",
+      "core-worker"
+    ]
+  },
+  "system_callers": [
+    "core-worker",
+    "intelligence",
+    "intelligence-worker",
+    "ajs-scheduler"
+  ],
+  "keys": [
+    {
+      "issuer": "dylan-core",
+      "kid": "test-only-1",
+      "public": "XpHDb0kJ1Ib8JAp8R5q3ydbhr8n6j+zZ7rZe6L0F6hg=",
+      "private": "DqzqPic63h50ZAYOj846HYai8TYrWIsQ5bChnsucApFekcNvSQnUhvwkCnxHmrfJ1uGvyfqP7Nnutl7ovQXqGA=="
+    },
+    {
+      "issuer": "dylan-intelligence",
+      "kid": "test-only-1",
+      "public": "Rs9zoqvA1F01xsj+JtuxlW1EQ+8bmAU7sdLQenN/z4I=",
+      "private": "/TmfobDnyYiiT4THotozPV//didCNbymGuT0kprVsh1Gz3Oiq8DUXTXGyP4m27GVbURD7xuYBTux0tB6c3/Pgg=="
+    }
+  ],
+  "vectors": [
+    {
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iss": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "jti": "dylan-core-accepted",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "client_id": "synthetic-client",
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "purpose": "recommendation"
+      },
+      "name": "dylan-core/accepted",
+      "peer_san": "spiffe://dylan/core-api",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJjbGllbnRfaWQiOiJzeW50aGV0aWMtY2xpZW50IiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWNvcmUiLCJqdGkiOiJkeWxhbi1jb3JlLWFjY2VwdGVkIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2NvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.jvNKunqV2x97huW0rlEQmoV_HlPoKySbc_bdiYlNpfVSxxrQiLCCSdq0ZoC9a9up6x7mqU7Wvjj6HJ5DCpemCg",
+      "replay": false,
+      "expected": {
+        "reason": "",
+        "caller": {
+          "Principal": "synthetic-person",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-core-accepted",
+          "Issuer": "dylan-core",
+          "Service": "core-api",
+          "TenantID": "synthetic-tenant",
+          "ClientID": "synthetic-client"
+        }
+      }
+    },
+    {
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      },
+      "claims": {
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "sub": "core-api",
+        "tenant": "synthetic-tenant",
+        "jti": "dylan-core-accepted-dns",
+        "exp": 1800000060,
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "iat": 1800000000
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtYWNjZXB0ZWQtZG5zIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6ImNvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.2kHg7jW9cWr7iSt5_7qX8p9WzpH-32ACRPZLJZinHeGZob0DZqbg0my53zTshECwvp8KWcCW47kQxyfKDWBsCg",
+      "replay": false,
+      "expected": {
+        "reason": "",
+        "caller": {
+          "TenantID": "synthetic-tenant",
+          "ClientID": "",
+          "Principal": "synthetic-person",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-core-accepted-dns",
+          "Issuer": "dylan-core",
+          "Service": "core-api"
+        }
+      },
+      "name": "dylan-core/accepted-dns",
+      "peer_san": "core-api"
+    },
+    {
+      "name": "dylan-core/accepted-system",
+      "signing_issuer": "dylan-core",
+      "peer_san": "spiffe://dylan/core-worker",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "tenant": "synthetic-tenant",
+        "principal": "system",
+        "purpose": "recommendation",
+        "sub": "spiffe://dylan/core-worker",
+        "jti": "dylan-core-accepted-system"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtYWNjZXB0ZWQtc3lzdGVtIiwicHJpbmNpcGFsIjoic3lzdGVtIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vY29yZS13b3JrZXIiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.1AwxzQUkcoXJA1-iRbK5KGsfNMz2liAgBqR6C8WnVBSQgcrr8pQkPGE91BFN7HKTEADiEE44P1TsOe5EMBEtDg",
+      "expected": {
+        "reason": "",
+        "caller": {
+          "ClientID": "",
+          "Principal": "system",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-core-accepted-system",
+          "Issuer": "dylan-core",
+          "Service": "core-worker",
+          "TenantID": "synthetic-tenant"
+        }
+      },
+      "audience": "dylan-intelligence",
+      "replay": false
+    },
+    {
+      "name": "dylan-core/expired",
+      "signing_issuer": "dylan-core",
+      "peer_san": "spiffe://dylan/core-api",
+      "claims": {
+        "iat": 1799999900,
+        "exp": 1799999960,
+        "aud": "dylan-intelligence",
+        "principal": "synthetic-person",
+        "iss": "dylan-core",
+        "sub": "spiffe://dylan/core-api",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "jti": "dylan-core-expired"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE3OTk5OTk5NjAsImlhdCI6MTc5OTk5OTkwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtZXhwaXJlZCIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.DX-CWyZctm2bFnbDayOIW7tBUIplUFp27CHrqSYJlu3QYVmzSOn_rtsT13mLpKskkaPxn3hJGrk-Ml98O1m-Dw",
+      "replay": false,
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "expected": {
+        "reason": "expired"
+      }
+    },
+    {
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "replay": false,
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "claims": {
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "purpose": "recommendation",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "jti": "dylan-core-lifetime",
+        "iat": 1800000000,
+        "exp": 1800000061
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjEsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtbGlmZXRpbWUiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vY29yZS1hcGkiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.ih4Gw1PvmT92d9tCIX-j4caY31SkuPiDPQ0hW2gmDx3B6R8Uu6xjYCx5bNkBYugiF1UTbRod18E8OLt86jt9CA",
+      "expected": {
+        "reason": "lifetime"
+      },
+      "name": "dylan-core/lifetime"
+    },
+    {
+      "signing_issuer": "dylan-core",
+      "peer_san": "spiffe://dylan/core-api",
+      "now": 1800000000,
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      },
+      "claims": {
+        "exp": 1800000060,
+        "iss": "dylan-core",
+        "sub": "spiffe://dylan/core-api",
+        "aud": "wrong",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "jti": "dylan-core-audience",
+        "iat": 1800000000
+      },
+      "replay": false,
+      "expected": {
+        "reason": "audience"
+      },
+      "name": "dylan-core/audience",
+      "audience": "dylan-intelligence",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJ3cm9uZyIsImV4cCI6MTgwMDAwMDA2MCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJkeWxhbi1jb3JlIiwianRpIjoiZHlsYW4tY29yZS1hdWRpZW5jZSIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.yT3E--bSsNaxdUTGD3pK-9paMMdHoB5cu6AYIMt2YCLziZ2vNvGt7cXWH5kAgbsTCht3j6VIkoNNtAvBLtEYCw"
+    },
+    {
+      "peer_san": "spiffe://dylan/core-api",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoid3JvbmciLCJqdGkiOiJkeWxhbi1jb3JlLWlzc3VlciIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.lMZj2abZlinrbU3lJcJNB0b0HAuEOlhmjh76kxwep8XIl64_r18vMbH3uFTgEGP_LkSWJD2UwPKrwIa2u5DuCA",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "exp": 1800000060,
+        "sub": "spiffe://dylan/core-api",
+        "principal": "synthetic-person",
+        "jti": "dylan-core-issuer",
+        "iat": 1800000000,
+        "iss": "wrong",
+        "aud": "dylan-intelligence"
+      },
+      "replay": false,
+      "expected": {
+        "reason": "issuer"
+      },
+      "name": "dylan-core/issuer",
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence"
+    },
+    {
+      "signing_issuer": "dylan-core",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "jti": "dylan-core-unknown_kid",
+        "exp": 1800000060,
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "purpose": "recommendation",
+        "iat": 1800000000
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InVua25vd24iLCJ0eXAiOiJKV1QifQ.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtdW5rbm93bl9raWQiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vY29yZS1hcGkiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.n2MZ0heH75ssAFWvEO5zIpaImHrgbJHA0OO9Swsya1QGdDcPaSowyLyn4PrBgHDUH3zKLen56ChF4zF6ft8NBA",
+      "replay": false,
+      "name": "dylan-core/unknown_kid",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "unknown"
+      },
+      "expected": {
+        "reason": "unknown_kid"
+      }
+    },
+    {
+      "name": "dylan-core/subject_mismatch",
+      "peer_san": "spiffe://dylan/unknown",
+      "claims": {
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "jti": "dylan-core-subject_mismatch",
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "iat": 1800000000,
+        "exp": 1800000060
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtc3ViamVjdF9taXNtYXRjaCIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.q7GkenueRktTwCdrA5oA_jW1KT8zeHYn-u-SyGjbOS6izw2RARMc5Fu9X0p4lTqKNIo0IWRKyKPCBoIiuW4GAA",
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      },
+      "replay": false,
+      "expected": {
+        "reason": "subject_mismatch"
+      }
+    },
+    {
+      "name": "dylan-core/missing-exp",
+      "signing_issuer": "dylan-core",
+      "peer_san": "spiffe://dylan/core-api",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "jti": "dylan-core-missing-exp",
+        "iat": 1800000000,
+        "sub": "spiffe://dylan/core-api",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "purpose": "recommendation"
+      },
+      "audience": "dylan-intelligence",
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWNvcmUiLCJqdGkiOiJkeWxhbi1jb3JlLW1pc3NpbmctZXhwIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2NvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.eJleWUy-XVhH9Lpk1GhoHTUGzt8Jl7QYB_UV-9rmV4rFBGOuU3pqf_C74WNRDZ8SB_oXPrMFX6Wfy6h6ZNvzDg",
+      "replay": false,
+      "expected": {
+        "reason": "missing_claim"
+      }
+    },
+    {
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "purpose": "recommendation",
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "jti": "dylan-core-missing-tenant",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "principal": "synthetic-person"
+      },
+      "replay": false,
+      "name": "dylan-core/missing-tenant",
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtbWlzc2luZy10ZW5hbnQiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vY29yZS1hcGkifQ.d3crdvkO9wiwxaJMpVRsJaqgiwNTVovNi5wF_voBpx2okmN-PrIAWZ2YagqR94jolG1XntfiKEzl-cBfiRpZDA",
+      "expected": {
+        "reason": "missing_claim"
+      }
+    },
+    {
+      "signing_issuer": "dylan-core",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtbWlzc2luZy1wcmluY2lwYWwiLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.R8qFKRdUbzQHyIJEXKBe6an1ShFVkqkwzGk2qf2yXpr86Dvyl_VKDeEkPqagv24IoV5pCbe0K_b7_sPXINZeAw",
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "name": "dylan-core/missing-principal",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "claims": {
+        "aud": "dylan-intelligence",
+        "tenant": "synthetic-tenant",
+        "iat": 1800000000,
+        "iss": "dylan-core",
+        "sub": "spiffe://dylan/core-api",
+        "purpose": "recommendation",
+        "jti": "dylan-core-missing-principal",
+        "exp": 1800000060
+      },
+      "replay": false
+    },
+    {
+      "name": "dylan-core/missing-purpose",
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "now": 1800000000,
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      },
+      "claims": {
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "iat": 1800000000,
+        "sub": "spiffe://dylan/core-api",
+        "jti": "dylan-core-missing-purpose",
+        "exp": 1800000060
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtbWlzc2luZy1wdXJwb3NlIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2NvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.zq9MZFzKEjnR98PdbH34yKE_xbfkPoOBRSeuo81xXQkeKbtPw7Iu2mew5ozLAb4JrVZ3ThlyAzLRh_benL3SBQ",
+      "replay": false,
+      "expected": {
+        "reason": "missing_claim"
+      }
+    },
+    {
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-core",
+        "aud": "dylan-intelligence",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "sub": "spiffe://dylan/core-api",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "exp": 1800000060
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9jb3JlLWFwaSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.uhKjuE1NDRub2h5J0tHRT_j4rP5qHzgvv0JFWYANG5UMg6Jw0PIqrZOpSC7ML-8ZxO7OPQm3_Q0Prtalfvm0AA",
+      "replay": false,
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "name": "dylan-core/missing-jti",
+      "peer_san": "spiffe://dylan/core-api",
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      }
+    },
+    {
+      "expected": {
+        "reason": "system_principal"
+      },
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      },
+      "replay": false,
+      "name": "dylan-core/system_principal",
+      "signing_issuer": "dylan-core",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-core",
+        "jti": "dylan-core-system_principal",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "tenant": "synthetic-tenant",
+        "principal": "system",
+        "purpose": "recommendation"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtc3lzdGVtX3ByaW5jaXBhbCIsInByaW5jaXBhbCI6InN5c3RlbSIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2NvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.XGJwwVhyijLuX1I3DHja0aHRFjSbTmZ_BkmhL3bVKMBn4XI1yt5ENp96wNvGuHK207RpjXMJx55sMsNKyNszDA"
+    },
+    {
+      "name": "dylan-core/replay",
+      "signing_issuer": "dylan-core",
+      "audience": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "aud": "dylan-intelligence",
+        "sub": "spiffe://dylan/core-api",
+        "tenant": "synthetic-tenant",
+        "jti": "dylan-core-replay",
+        "exp": 1800000060,
+        "iss": "dylan-core"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJleHAiOjE4MDAwMDAwNjAsImlhdCI6MTgwMDAwMDAwMCwiaXNzIjoiZHlsYW4tY29yZSIsImp0aSI6ImR5bGFuLWNvcmUtcmVwbGF5IiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2NvcmUtYXBpIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.JnPXZKWAXj5mHeIzFIicj_OhP3gWyJ1-LTNg8BFXURQQaaWbjnQ7Ns89SJPS5c2_w7eg7pSbncZBXL-XH_AzDg",
+      "replay": true,
+      "expected": {
+        "reason": "replay"
+      }
+    },
+    {
+      "audience": "dylan-core",
+      "claims": {
+        "aud": "dylan-core",
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "exp": 1800000060,
+        "iss": "dylan-intelligence",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-accepted",
+        "iat": 1800000000,
+        "client_id": "synthetic-client"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiY2xpZW50X2lkIjoic3ludGhldGljLWNsaWVudCIsImV4cCI6MTgwMDAwMDA2MCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJqdGkiOiJkeWxhbi1pbnRlbGxpZ2VuY2UtYWNjZXB0ZWQiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.hc3ndAHuh9nGI9cnMF_X26LeA3unVuNbPVTnKlJ18DaDQAGPl-wCfPcg255W9HN5bE22d_apngfBo61eL1YcDw",
+      "replay": false,
+      "name": "dylan-intelligence/accepted",
+      "signing_issuer": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/intelligence",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "expected": {
+        "reason": "",
+        "caller": {
+          "TenantID": "synthetic-tenant",
+          "ClientID": "synthetic-client",
+          "Principal": "synthetic-person",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-intelligence-accepted",
+          "Issuer": "dylan-intelligence",
+          "Service": "intelligence"
+        }
+      }
+    },
+    {
+      "claims": {
+        "iss": "dylan-intelligence",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "aud": "dylan-core",
+        "sub": "intelligence",
+        "tenant": "synthetic-tenant",
+        "jti": "dylan-intelligence-accepted-dns"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1hY2NlcHRlZC1kbnMiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoiaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.Dsq_kOgBGmyv3I7eoikV0vXkciaIeS1VGGMJIsX_uVVYyXtr80nCAOBW-Nq7Z74qvTHxMKp4-f3qeY80OlydCQ",
+      "replay": false,
+      "signing_issuer": "dylan-intelligence",
+      "expected": {
+        "reason": "",
+        "caller": {
+          "TenantID": "synthetic-tenant",
+          "ClientID": "",
+          "Principal": "synthetic-person",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-intelligence-accepted-dns",
+          "Issuer": "dylan-intelligence",
+          "Service": "intelligence"
+        }
+      },
+      "name": "dylan-intelligence/accepted-dns",
+      "audience": "dylan-core",
+      "peer_san": "intelligence",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      }
+    },
+    {
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "claims": {
+        "jti": "dylan-intelligence-accepted-system",
+        "iat": 1800000000,
+        "iss": "dylan-intelligence",
+        "principal": "system",
+        "exp": 1800000060,
+        "aud": "dylan-core",
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1hY2NlcHRlZC1zeXN0ZW0iLCJwcmluY2lwYWwiOiJzeXN0ZW0iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.3p5C0usvsSnfhCpRM1IDH9ouKWbSinLbmrhPHJcPl0mP9ZmKSZJ5AUiO2IVqRd_eQ3q9LGzdiD5L_jr1Neu_AQ",
+      "replay": false,
+      "expected": {
+        "reason": "",
+        "caller": {
+          "Principal": "system",
+          "Purpose": "recommendation",
+          "TokenID": "dylan-intelligence-accepted-system",
+          "Issuer": "dylan-intelligence",
+          "Service": "intelligence",
+          "TenantID": "synthetic-tenant",
+          "ClientID": ""
+        }
+      },
+      "name": "dylan-intelligence/accepted-system",
+      "peer_san": "spiffe://dylan/intelligence",
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      }
+    },
+    {
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxNzk5OTk5OTYwLCJpYXQiOjE3OTk5OTk5MDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1leHBpcmVkIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2ludGVsbGlnZW5jZSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.HvnszYtv6gloiCL0BlP7kOeeor4CCuF9FHdELdmdNhdZW8do19yLRRqEvj-A3719jBULJu7dJDfu_qU_GoUsDQ",
+      "signing_issuer": "dylan-intelligence",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-intelligence",
+        "aud": "dylan-core",
+        "principal": "synthetic-person",
+        "jti": "dylan-intelligence-expired",
+        "iat": 1799999900,
+        "exp": 1799999960,
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation"
+      },
+      "replay": false,
+      "expected": {
+        "reason": "expired"
+      },
+      "name": "dylan-intelligence/expired",
+      "audience": "dylan-core",
+      "peer_san": "spiffe://dylan/intelligence",
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      }
+    },
+    {
+      "signing_issuer": "dylan-intelligence",
+      "now": 1800000000,
+      "replay": false,
+      "name": "dylan-intelligence/lifetime",
+      "audience": "dylan-core",
+      "peer_san": "spiffe://dylan/intelligence",
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "aud": "dylan-core",
+        "purpose": "recommendation",
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "jti": "dylan-intelligence-lifetime",
+        "iat": 1800000000,
+        "exp": 1800000061
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYxLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1saWZldGltZSIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.ZJhj_VFHNfyBLp3eG5zkq6OGZzR7VKCTGsKGIufqxeWoE2o5WFpPU3HlZzKB3j2OQVI8JmQbGYQmVfbLSCMBBA",
+      "expected": {
+        "reason": "lifetime"
+      }
+    },
+    {
+      "expected": {
+        "reason": "audience"
+      },
+      "name": "dylan-intelligence/audience",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "aud": "wrong",
+        "sub": "spiffe://dylan/intelligence",
+        "principal": "synthetic-person",
+        "exp": 1800000060,
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-audience",
+        "iat": 1800000000
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJ3cm9uZyIsImV4cCI6MTgwMDAwMDA2MCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJqdGkiOiJkeWxhbi1pbnRlbGxpZ2VuY2UtYXVkaWVuY2UiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.TI67zHa5WaSBZJ86_HOIz75QxsX1eyzkR19AKJBodSqOFkzJcn5XzdQ9Y9a8PkitrZ45JvPVVRu-KrJOIvoIBw",
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "peer_san": "spiffe://dylan/intelligence",
+      "replay": false
+    },
+    {
+      "name": "dylan-intelligence/issuer",
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iss": "wrong",
+        "sub": "spiffe://dylan/intelligence",
+        "principal": "synthetic-person",
+        "jti": "dylan-intelligence-issuer",
+        "exp": 1800000060,
+        "aud": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "iat": 1800000000
+      },
+      "replay": false,
+      "peer_san": "spiffe://dylan/intelligence",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6Indyb25nIiwianRpIjoiZHlsYW4taW50ZWxsaWdlbmNlLWlzc3VlciIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.3k451h_dBKCyj3bbctEunWtS0D0vSJn4O0z4Ouzy4WqdaHvTLMXO4FFTdYZfe03bGbW1kCGQnu3ysX1b8OitAQ",
+      "expected": {
+        "reason": "issuer"
+      }
+    },
+    {
+      "name": "dylan-intelligence/unknown_kid",
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InVua25vd24iLCJ0eXAiOiJKV1QifQ.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS11bmtub3duX2tpZCIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.XG0kuOMF4NIj1tkV4lxc0lrK_2hzsQDIxma7uD7zPr-_BDmmYw32RNtF3o48wrpvpUpAJkA8FsT-Zon1P7RBBg",
+      "peer_san": "spiffe://dylan/intelligence",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "unknown"
+      },
+      "claims": {
+        "aud": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-unknown_kid",
+        "iat": 1800000000,
+        "iss": "dylan-intelligence",
+        "sub": "spiffe://dylan/intelligence",
+        "exp": 1800000060
+      },
+      "replay": false,
+      "expected": {
+        "reason": "unknown_kid"
+      }
+    },
+    {
+      "signing_issuer": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/unknown",
+      "now": 1800000000,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "sub": "spiffe://dylan/intelligence",
+        "jti": "dylan-intelligence-subject_mismatch",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "aud": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "purpose": "recommendation"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1zdWJqZWN0X21pc21hdGNoIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2ludGVsbGlnZW5jZSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.7JzxEg6rWuHUWHnqd8QpgJ4rtAKZIktgvO9fg1O7IQGUMNMQbhv1OxQXhRr4kRuthZZt2HPZ73K5IyY_tVkXBw",
+      "replay": false,
+      "audience": "dylan-core",
+      "expected": {
+        "reason": "subject_mismatch"
+      },
+      "name": "dylan-intelligence/subject_mismatch"
+    },
+    {
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "peer_san": "spiffe://dylan/intelligence",
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-missing-exp",
+        "aud": "dylan-core",
+        "principal": "synthetic-person",
+        "iat": 1800000000
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJqdGkiOiJkeWxhbi1pbnRlbGxpZ2VuY2UtbWlzc2luZy1leHAiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.siJoUwhwl2ZL5KNrZ6S-Um_uKTjhIJA7KeMN16v6dHokdXhxxWGrVFJZpRBnPHHg2Xw4MQfSjf0qBgmk8F8WAw",
+      "replay": false,
+      "name": "dylan-intelligence/missing-exp",
+      "signing_issuer": "dylan-intelligence"
+    },
+    {
+      "name": "dylan-intelligence/missing-tenant",
+      "peer_san": "spiffe://dylan/intelligence",
+      "now": 1800000000,
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "sub": "spiffe://dylan/intelligence",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "aud": "dylan-core",
+        "jti": "dylan-intelligence-missing-tenant",
+        "exp": 1800000060
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1taXNzaW5nLXRlbmFudCIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UifQ.UbCzoFDT0hdgF5BXyfhKTx_L72cSVfikMCn1mwS8s1ZU6Xt4_AmIg8e2DE3zrpbX01vf9uix7kd70ura343mDg",
+      "replay": false,
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core"
+    },
+    {
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "iss": "dylan-intelligence",
+        "aud": "dylan-core",
+        "sub": "spiffe://dylan/intelligence",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-missing-principal",
+        "iat": 1800000000,
+        "tenant": "synthetic-tenant",
+        "exp": 1800000060
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1taXNzaW5nLXByaW5jaXBhbCIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2ludGVsbGlnZW5jZSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.g0vEEiOJc0jrY996zabuvhbe7aJIr_j26yI6mLhNSzfnV4lodpP2_rPTT-fkvxfkH59exVmL_74zhzN8DqclDw",
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "audience": "dylan-core",
+      "peer_san": "spiffe://dylan/intelligence",
+      "replay": false,
+      "name": "dylan-intelligence/missing-principal",
+      "signing_issuer": "dylan-intelligence",
+      "now": 1800000000
+    },
+    {
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "replay": false,
+      "name": "dylan-intelligence/missing-purpose",
+      "peer_san": "spiffe://dylan/intelligence",
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "claims": {
+        "principal": "synthetic-person",
+        "iat": 1800000000,
+        "aud": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "jti": "dylan-intelligence-missing-purpose",
+        "exp": 1800000060,
+        "iss": "dylan-intelligence",
+        "sub": "spiffe://dylan/intelligence"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1taXNzaW5nLXB1cnBvc2UiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.QwWCn_14AceOaVfKG5_MyFP4obQwafyv5fuvCvEpEGQMW3i9O949o-G6errPpJA9Nx2iotpZnAfzAbgZI-6XDw"
+    },
+    {
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      },
+      "name": "dylan-intelligence/missing-jti",
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "claims": {
+        "sub": "spiffe://dylan/intelligence",
+        "tenant": "synthetic-tenant",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "exp": 1800000060,
+        "iss": "dylan-intelligence",
+        "aud": "dylan-core",
+        "principal": "synthetic-person"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsInByaW5jaXBhbCI6InN5bnRoZXRpYy1wZXJzb24iLCJwdXJwb3NlIjoicmVjb21tZW5kYXRpb24iLCJzdWIiOiJzcGlmZmU6Ly9keWxhbi9pbnRlbGxpZ2VuY2UiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.9o5g4xSfIpI7-RqBPxt3zXeIBLXpCFHI1qS8wQUEzsbkJjSVW1gJQNbzzdwpTND_42QNthSBEXzVqxCEo1KSCQ",
+      "replay": false,
+      "expected": {
+        "reason": "missing_claim"
+      },
+      "peer_san": "spiffe://dylan/intelligence"
+    },
+    {
+      "replay": true,
+      "expected": {
+        "reason": "replay"
+      },
+      "name": "dylan-intelligence/replay",
+      "peer_san": "spiffe://dylan/intelligence",
+      "claims": {
+        "aud": "dylan-core",
+        "sub": "spiffe://dylan/intelligence",
+        "principal": "synthetic-person",
+        "purpose": "recommendation",
+        "jti": "dylan-intelligence-replay",
+        "exp": 1800000060,
+        "tenant": "synthetic-tenant",
+        "iat": 1800000000,
+        "iss": "dylan-intelligence"
+      },
+      "signing_issuer": "dylan-intelligence",
+      "audience": "dylan-core",
+      "now": 1800000000,
+      "header": {
+        "alg": "EdDSA",
+        "kid": "test-only-1",
+        "typ": "JWT"
+      },
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWludGVsbGlnZW5jZSIsImp0aSI6ImR5bGFuLWludGVsbGlnZW5jZS1yZXBsYXkiLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vaW50ZWxsaWdlbmNlIiwidGVuYW50Ijoic3ludGhldGljLXRlbmFudCJ9.-XXdFPrOIuP_Ud_ZtDG6vUQZHgSXBCfvPxjI9K9ihUwxzRLRMpu1mwU3635gcDgzaKE8_qT2sNpYF68sMtS7Bw"
+    },
+    {
+      "name": "dylan-core/issuer-binding",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJjbGllbnRfaWQiOiJzeW50aGV0aWMtY2xpZW50IiwiZXhwIjoxODAwMDAwMDYwLCJpYXQiOjE4MDAwMDAwMDAsImlzcyI6ImR5bGFuLWNvcmUiLCJqdGkiOiJkeWxhbi1jb3JlLWlzc3Vlci1iaW5kaW5nIiwicHJpbmNpcGFsIjoic3ludGhldGljLXBlcnNvbiIsInB1cnBvc2UiOiJyZWNvbW1lbmRhdGlvbiIsInN1YiI6InNwaWZmZTovL2R5bGFuL2ludGVsbGlnZW5jZSIsInRlbmFudCI6InN5bnRoZXRpYy10ZW5hbnQifQ.bBjpfD7Hu6UbNcHgdyzD2BbACeoOBHL3OgKGzsFT9ikhfI_ECwoCJewqTaXk2oET-7qc-ebGLWdkwgDzdM_ZAQ",
+      "replay": false,
+      "expected": {
+        "reason": "issuer"
+      },
+      "audience": "dylan-intelligence",
+      "now": 1800000000,
+      "claims": {
+        "iss": "dylan-core",
+        "tenant": "synthetic-tenant",
+        "principal": "synthetic-person",
+        "exp": 1800000060,
+        "client_id": "synthetic-client",
+        "aud": "dylan-intelligence",
+        "jti": "dylan-core-issuer-binding",
+        "iat": 1800000000,
+        "sub": "spiffe://dylan/intelligence",
+        "purpose": "recommendation"
+      },
+      "peer_san": "spiffe://dylan/intelligence",
+      "services": [
+        "core-api",
+        "core-worker",
+        "intelligence"
+      ],
+      "signing_issuer": "dylan-core",
+      "header": {
+        "kid": "test-only-1",
+        "typ": "JWT",
+        "alg": "EdDSA"
+      }
+    },
+    {
+      "services": [
+        "intelligence",
+        "intelligence-worker",
+        "core-api"
+      ],
+      "claims": {
+        "principal": "synthetic-person",
+        "iss": "dylan-intelligence",
+        "purpose": "recommendation",
+        "iat": 1800000000,
+        "aud": "dylan-core",
+        "exp": 1800000060,
+        "jti": "dylan-intelligence-issuer-binding",
+        "client_id": "synthetic-client",
+        "sub": "spiffe://dylan/core-api",
+        "tenant": "synthetic-tenant"
+      },
+      "name": "dylan-intelligence/issuer-binding",
+      "signing_issuer": "dylan-intelligence",
+      "peer_san": "spiffe://dylan/core-api",
+      "now": 1800000000,
+      "expected": {
+        "reason": "issuer"
+      },
+      "audience": "dylan-core",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6InRlc3Qtb25seS0xIiwidHlwIjoiSldUIn0.eyJhdWQiOiJkeWxhbi1jb3JlIiwiY2xpZW50X2lkIjoic3ludGhldGljLWNsaWVudCIsImV4cCI6MTgwMDAwMDA2MCwiaWF0IjoxODAwMDAwMDAwLCJpc3MiOiJkeWxhbi1pbnRlbGxpZ2VuY2UiLCJqdGkiOiJkeWxhbi1pbnRlbGxpZ2VuY2UtaXNzdWVyLWJpbmRpbmciLCJwcmluY2lwYWwiOiJzeW50aGV0aWMtcGVyc29uIiwicHVycG9zZSI6InJlY29tbWVuZGF0aW9uIiwic3ViIjoic3BpZmZlOi8vZHlsYW4vY29yZS1hcGkiLCJ0ZW5hbnQiOiJzeW50aGV0aWMtdGVuYW50In0.vdscebe5P4Ce3hF5nnUdXIRfmyDeFwFYhhfjfjJeZYbebX2YbfomNm3vXjJJ_pV4v64zEqRnUvZvQi25IB6WBw",
+      "replay": false,
+      "header": {
+        "typ": "JWT",
+        "alg": "EdDSA",
+        "kid": "test-only-1"
+      }
+    }
+  ],
+  "version": 1,
+  "test_only": true
+}

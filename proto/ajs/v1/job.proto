@@ -24,6 +24,12 @@ service JobService {
   // GetJobVersion returns one version of a job (the latest when version is
   // 0). Requires scope read.
   rpc GetJobVersion(GetJobVersionRequest) returns (GetJobVersionResponse) {}
+  // DeleteJob deletes a job: its Temporal Schedule is removed and its
+  // webhooks are revoked. Runs already started go on, and every run of the
+  // job stays readable. The name is free again: a later deploy creates a
+  // new job, whose version numbers continue after the deleted job's.
+  // Requires scope admin.
+  rpc DeleteJob(DeleteJobRequest) returns (DeleteJobResponse) {}
 }
 
 // Job is a named job in a namespace.
@@ -53,6 +59,15 @@ message DeployJobVersionRequest {
   string job_name = 1;
   google.protobuf.Struct spec = 2;
   string code_ref = 3;
+  // When true and the version has a schedule, this deploy leaves the
+  // schedule paused: a new schedule is created paused, and an existing one
+  // is paused before its new spec is applied. It starts no run until
+  // ScheduleService.ResumeSchedule. Ignored when the version has no
+  // schedule. When false, the schedule keeps its pause state.
+  bool pause_schedule = 4;
+  // Why the schedule is paused, shown with it. Only with pause_schedule.
+  // At most 1000 bytes.
+  string pause_note = 5;
 }
 
 message DeployJobVersionResponse {
@@ -100,4 +115,14 @@ message GetJobVersionRequest {
 
 message GetJobVersionResponse {
   JobVersion version = 1;
+}
+
+message DeleteJobRequest {
+  string name = 1;
+}
+
+message DeleteJobResponse {
+  // True when the job had a schedule and its removal from Temporal has not
+  // been applied yet; the API retries in the background.
+  bool schedule_sync_pending = 1;
 }

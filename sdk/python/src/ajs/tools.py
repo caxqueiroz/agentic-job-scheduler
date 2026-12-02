@@ -27,6 +27,13 @@ different for each fan-out item: in the ``Idempotency-Key`` header (or
 the key as that argument; the schema must then allow it. Header values from
 ``headers_from_env`` and the key are never logged.
 
+A tool task's ``tls`` setting (:class:`~ajs.clienttls.ClientTLS`) makes every
+request of the call present a client certificate over https; see
+:mod:`ajs.clienttls`. Its ``assertion`` setting
+(:class:`~ajs.serviceauth.CallerAssertion`) adds a fresh signed caller
+assertion to every request; see :mod:`ajs.serviceauth`. Redirects are never
+followed.
+
 Errors are classified: :class:`~ajs.errors.ToolError`,
 :class:`~ajs.errors.ToolTimeout`, :class:`~ajs.errors.RateLimited`,
 :class:`~ajs.errors.InvalidToolArguments` and :class:`~ajs.errors.UnknownTool`.
@@ -37,13 +44,15 @@ from __future__ import annotations
 import itertools
 import json
 import os
+import ssl
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from . import _http
+from . import _http, clienttls, serviceauth
+from .clienttls import ClientTLS
 from .errors import (
     AgentConfigError,
     InvalidToolArguments,
@@ -54,6 +63,7 @@ from .errors import (
     UnknownTool,
 )
 from .schema import check_supported, validate
+from .serviceauth import CallerAssertion
 
 DEFAULT_TIMEOUT: Final = 30.0
 #: Methods an http tool may use. Arguments are always sent as a JSON body,
@@ -169,7 +179,9 @@ def _tool_errors(tool: str) -> tuple[_http.ErrorFactory, _http.ErrorFactory]:
     return error, timeout
 
 
-def _headers(tool: Tool) -> dict[str, str]:
+def _headers(tool: Tool, signer: serviceauth.Signer | None = None) -> dict[str, str]:
+    """Headers for one request. With a signer, a fresh caller assertion:
+    every request gets its own token."""
     out: dict[str, str] = {}
     for header, var in tool.headers_from_env.items():
         value = os.environ.get(var)
@@ -178,12 +190,27 @@ def _headers(tool: Tool) -> dict[str, str]:
                 tool.name, "an environment variable named in headers_from_env is not set"
             )
         out[header] = value
+    if signer is not None:
+        out["Authorization"] = "Bearer " + signer.token()
     return out
 
 
-def call(tool: Tool, arguments: Mapping[str, Any], idempotency_key: str) -> dict[str, Any]:
+def call(
+    tool: Tool,
+    arguments: Mapping[str, Any],
+    idempotency_key: str,
+    *,
+    tls: ClientTLS | None = None,
+    assertion: CallerAssertion | None = None,
+) -> dict[str, Any]:
     """Validate ``arguments`` and call ``tool``. Returns the tool's result as
-    a JSON object (a non-object result is returned as ``{"result": ...}``)."""
+    a JSON object (a non-object result is returned as ``{"result": ...}``).
+
+    With ``tls``, every request of the call presents that client certificate
+    and trusts only that CA bundle; the tool's URL must then be https. With
+    ``assertion`` (which needs ``tls``), every request also carries a fresh
+    signed caller assertion as ``Authorization: Bearer``. The files are read
+    for each call, so rotated secrets are picked up."""
     args = dict(arguments)
     if tool.kind == "mcp" and tool.idempotency_argument:
         args[tool.idempotency_argument] = idempotency_key
@@ -192,18 +219,45 @@ def call(tool: Tool, arguments: Mapping[str, Any], idempotency_key: str) -> dict
         raise InvalidToolArguments(
             tool.name, "arguments do not match the input schema: " + ", ".join(problems)
         )
+    context = None
+    signer = None
+    if assertion is not None:
+        if tls is None:
+            raise AgentConfigError(tool.name, "a caller assertion needs tls")
+        if any(h.lower() == "authorization" for h in tool.headers_from_env):
+            raise AgentConfigError(
+                tool.name,
+                "a tool that sets Authorization from the environment cannot send an assertion",
+            )
+        if tool.kind == "http" and tool.idempotency_header.lower() == "authorization":
+            raise AgentConfigError(
+                tool.name,
+                "a tool whose idempotency header is Authorization cannot send an assertion",
+            )
+    if tls is not None:
+        if not tool.url.startswith("https://"):
+            raise AgentConfigError(tool.name, "a tool task with tls needs an https tool url")
+        context = clienttls.ssl_context(tls, tool.name)
+        if assertion is not None:
+            signer = serviceauth.signer(assertion, tls, tool.name)
     if tool.kind == "http":
-        return _call_http(tool, args, idempotency_key)
-    return _MCPSession(tool).call(args, idempotency_key)
+        return _call_http(tool, args, idempotency_key, context, signer)
+    return _MCPSession(tool, context, signer).call(args, idempotency_key)
 
 
 def _as_object(value: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, Mapping) else {"result": value}
 
 
-def _call_http(tool: Tool, args: Mapping[str, Any], key: str) -> dict[str, Any]:
+def _call_http(
+    tool: Tool,
+    args: Mapping[str, Any],
+    key: str,
+    context: ssl.SSLContext | None,
+    signer: serviceauth.Signer | None = None,
+) -> dict[str, Any]:
     error, timeout = _tool_errors(tool.name)
-    headers = _headers(tool)
+    headers = _headers(tool, signer)
     headers[tool.idempotency_header] = key
     resp = _http.post_json(
         tool.url,
@@ -214,6 +268,7 @@ def _call_http(tool: Tool, args: Mapping[str, Any], key: str) -> dict[str, Any]:
         error=error,
         timeout_error=timeout,
         method=tool.method,
+        ssl_context=context,
     )
     if not resp.body.strip():
         return {}
@@ -240,13 +295,20 @@ class _MCPSession:
     """A minimal MCP client over streamable HTTP: ``initialize``, then one
     ``tools/call``. Responses may be JSON or a server-sent event stream."""
 
-    def __init__(self, tool: Tool) -> None:
+    def __init__(
+        self,
+        tool: Tool,
+        context: ssl.SSLContext | None = None,
+        signer: serviceauth.Signer | None = None,
+    ) -> None:
         self.tool = tool
+        self.context = context
+        self.signer = signer
         self.session: str | None = None
         self.error, self.timeout_error = _tool_errors(tool.name)
 
     def _rpc(self, method: str, params: Mapping[str, Any], *, notify: bool = False) -> Any:
-        headers = _headers(self.tool)
+        headers = _headers(self.tool, self.signer)
         headers["Accept"] = "application/json, text/event-stream"
         headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
         if self.session:
@@ -272,6 +334,7 @@ class _MCPSession:
             error=self.error,
             timeout_error=self.timeout_error,
             accept_event=None if notify else is_reply,
+            ssl_context=self.context,
         )
         sid = _http.request_id(resp.headers, "mcp-session-id")
         if sid:

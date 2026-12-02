@@ -1,0 +1,4 @@
+repository: dylan-capital/dylan-intelligence
+path: contracts/serviceauth/v1/vectors.json
+commit: 21a5f028f7d984abb24813abd1a1542a75844fca
+sha256: 22132eecf03f3cfa7f492192bfc452714384fc449728511703851277ff03a662

@@ -1,10 +1,12 @@
 -- name: PutScheduleWanted :one
--- Deploy of a version with a schedule: the new wanted state. Pause state
--- is kept; a tombstone comes back to life.
+-- Deploy of a version with a schedule: the new wanted state; a tombstone
+-- comes back to life. With @paused the schedule is paused with @pause_note,
+-- also when it is created; without, the pause state is kept.
 INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
-    calendar_id, business_day_n, business_day_at)
+    calendar_id, business_day_n, business_day_at, paused, pause_note)
 VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap,
-    sqlc.narg(calendar_id)::uuid, sqlc.narg(business_day_n)::smallint, sqlc.narg(business_day_at)::text)
+    sqlc.narg(calendar_id)::uuid, sqlc.narg(business_day_n)::smallint, sqlc.narg(business_day_at)::text,
+    @paused::boolean, @pause_note::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
@@ -13,6 +15,8 @@ ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     calendar_id = EXCLUDED.calendar_id,
     business_day_n = EXCLUDED.business_day_n,
     business_day_at = EXCLUDED.business_day_at,
+    paused = job_schedules.paused OR EXCLUDED.paused,
+    pause_note = CASE WHEN EXCLUDED.paused THEN EXCLUDED.pause_note ELSE job_schedules.pause_note END,
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()

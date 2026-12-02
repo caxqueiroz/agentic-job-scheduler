@@ -46,7 +46,7 @@ SELECT w.id, w.namespace_id, w.job_id, w.secret_hash, w.event_name, j.name AS jo
 FROM job_webhooks w
 JOIN namespaces n ON n.id = w.namespace_id
 JOIN jobs j ON j.namespace_id = w.namespace_id AND j.id = w.job_id
-WHERE n.name = $1 AND w.id = $2 AND w.revoked_at IS NULL
+WHERE n.name = $1 AND w.id = $2 AND w.revoked_at IS NULL AND j.deleted_at IS NULL
 `
 
 type GetWebhookForDeliveryParams struct {
@@ -64,7 +64,7 @@ type GetWebhookForDeliveryRow struct {
 }
 
 // Looks a webhook up by the namespace name and id from its URL. A webhook of
-// another namespace is never found.
+// another namespace, or of a deleted job, is never found.
 func (q *Queries) GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error) {
 	row := q.db.QueryRow(ctx, getWebhookForDelivery, arg.NamespaceName, arg.ID)
 	var i GetWebhookForDeliveryRow
@@ -204,6 +204,25 @@ func (q *Queries) ListActiveNamespaceWebhooks(ctx context.Context, namespaceID u
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokeAllJobWebhooks = `-- name: RevokeAllJobWebhooks :execrows
+UPDATE job_webhooks SET revoked_at = now()
+WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+`
+
+type RevokeAllJobWebhooksParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+}
+
+// Deleting a job: its run webhook and every event webhook.
+func (q *Queries) RevokeAllJobWebhooks(ctx context.Context, arg RevokeAllJobWebhooksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeAllJobWebhooks, arg.NamespaceID, arg.JobID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const revokeJobWebhooks = `-- name: RevokeJobWebhooks :execrows

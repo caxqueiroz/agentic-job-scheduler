@@ -11,9 +11,29 @@ import (
 	"github.com/google/uuid"
 )
 
+const deletedJobsLatestVersion = `-- name: DeletedJobsLatestVersion :one
+SELECT COALESCE(max(latest_version), 0)::integer AS latest_version FROM jobs
+WHERE namespace_id = $1 AND name = $2 AND deleted_at IS NOT NULL
+`
+
+type DeletedJobsLatestVersionParams struct {
+	NamespaceID uuid.UUID
+	Name        string
+}
+
+// The highest version deployed under this name by jobs since deleted. A
+// new job of the name numbers its versions after it, so a name and a
+// version always mean one spec (clients look versions up by job name).
+func (q *Queries) DeletedJobsLatestVersion(ctx context.Context, arg DeletedJobsLatestVersionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, deletedJobsLatestVersion, arg.NamespaceID, arg.Name)
+	var latest_version int32
+	err := row.Scan(&latest_version)
+	return latest_version, err
+}
+
 const ensureJob = `-- name: EnsureJob :exec
 INSERT INTO jobs (namespace_id, name) VALUES ($1, $2)
-ON CONFLICT (namespace_id, name) DO NOTHING
+ON CONFLICT (namespace_id, name) WHERE deleted_at IS NULL DO NOTHING
 `
 
 type EnsureJobParams struct {
@@ -21,13 +41,15 @@ type EnsureJobParams struct {
 	Name        string
 }
 
+// Creates the live job of that name unless there is one. Deleted jobs do
+// not count: their names are free.
 func (q *Queries) EnsureJob(ctx context.Context, arg EnsureJobParams) error {
 	_, err := q.db.Exec(ctx, ensureJob, arg.NamespaceID, arg.Name)
 	return err
 }
 
 const getJobByID = `-- name: GetJobByID :one
-SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND id = $2
+SELECT id, namespace_id, name, latest_version, created_at, updated_at, deleted_at FROM jobs WHERE namespace_id = $1 AND id = $2 AND deleted_at IS NULL
 `
 
 type GetJobByIDParams struct {
@@ -35,6 +57,7 @@ type GetJobByIDParams struct {
 	ID          uuid.UUID
 }
 
+// A live job.
 func (q *Queries) GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error) {
 	row := q.db.QueryRow(ctx, getJobByID, arg.NamespaceID, arg.ID)
 	var i Job
@@ -45,12 +68,13 @@ func (q *Queries) GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, er
 		&i.LatestVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getJobByName = `-- name: GetJobByName :one
-SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND name = $2
+SELECT id, namespace_id, name, latest_version, created_at, updated_at, deleted_at FROM jobs WHERE namespace_id = $1 AND name = $2 AND deleted_at IS NULL
 `
 
 type GetJobByNameParams struct {
@@ -58,6 +82,7 @@ type GetJobByNameParams struct {
 	Name        string
 }
 
+// The live job of that name.
 func (q *Queries) GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error) {
 	row := q.db.QueryRow(ctx, getJobByName, arg.NamespaceID, arg.Name)
 	var i Job
@@ -68,6 +93,7 @@ func (q *Queries) GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job
 		&i.LatestVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -211,8 +237,8 @@ func (q *Queries) ListJobVersions(ctx context.Context, arg ListJobVersionsParams
 }
 
 const listJobs = `-- name: ListJobs :many
-SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs
-WHERE namespace_id = $1 AND name > $2::text
+SELECT id, namespace_id, name, latest_version, created_at, updated_at, deleted_at FROM jobs
+WHERE namespace_id = $1 AND name > $2::text AND deleted_at IS NULL
 ORDER BY name
 LIMIT $3
 `
@@ -239,6 +265,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 			&i.LatestVersion,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DeletedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -288,7 +315,7 @@ func (q *Queries) ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUI
 }
 
 const lockJob = `-- name: LockJob :one
-SELECT id, namespace_id, name, latest_version, created_at, updated_at FROM jobs WHERE namespace_id = $1 AND name = $2 FOR UPDATE
+SELECT id, namespace_id, name, latest_version, created_at, updated_at, deleted_at FROM jobs WHERE namespace_id = $1 AND name = $2 AND deleted_at IS NULL FOR UPDATE
 `
 
 type LockJobParams struct {
@@ -296,7 +323,8 @@ type LockJobParams struct {
 	Name        string
 }
 
-// Serialises concurrent deploys of one job inside a transaction.
+// Serialises concurrent deploys and deletes of one live job inside a
+// transaction. A job deleted while this waited is not returned.
 func (q *Queries) LockJob(ctx context.Context, arg LockJobParams) (Job, error) {
 	row := q.db.QueryRow(ctx, lockJob, arg.NamespaceID, arg.Name)
 	var i Job
@@ -307,8 +335,27 @@ func (q *Queries) LockJob(ctx context.Context, arg LockJobParams) (Job, error) {
 		&i.LatestVersion,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const markJobDeleted = `-- name: MarkJobDeleted :execrows
+UPDATE jobs SET deleted_at = now(), updated_at = now()
+WHERE namespace_id = $1 AND id = $2 AND deleted_at IS NULL
+`
+
+type MarkJobDeletedParams struct {
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+func (q *Queries) MarkJobDeleted(ctx context.Context, arg MarkJobDeletedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markJobDeleted, arg.NamespaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setJobLatestVersion = `-- name: SetJobLatestVersion :exec

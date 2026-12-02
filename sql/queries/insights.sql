@@ -1,6 +1,7 @@
 -- name: ListJobsForSummary :many
--- One page of the namespace's jobs for the Jobs list: the live schedule (if
--- any) and the latest run's status, filtered and cut after a name.
+-- One page of the namespace's live jobs for the Jobs list (deleted jobs are
+-- left out): the live schedule (if any) and the latest run's status,
+-- filtered and cut after a name.
 SELECT j.id, j.name, j.latest_version, (s.job_id IS NOT NULL)::boolean AS has_schedule
 FROM jobs j
 LEFT JOIN job_schedules s ON s.namespace_id = j.namespace_id AND s.job_id = j.id AND NOT s.deleted
@@ -11,6 +12,7 @@ LEFT JOIN LATERAL (
     LIMIT 1
 ) latest ON true
 WHERE j.namespace_id = @namespace_id
+  AND j.deleted_at IS NULL
   AND j.name > @after_name::text
   AND (@name_pattern::text = '' OR j.name ILIKE @name_pattern::text ESCAPE '\')
   AND (cardinality(@latest_statuses::text[]) = 0 OR latest.status = ANY(@latest_statuses::text[]))

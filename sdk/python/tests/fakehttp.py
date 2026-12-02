@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -34,16 +35,26 @@ class Seen:
     headers: dict[str, str]
     body: Any
     method: str = "POST"
+    #: Over TLS: the client certificate the caller presented, as
+    #: ``ssl.SSLSocket.getpeercert`` returns it.
+    peer_cert: Any = None
 
 
 class FakeServer:
     """Answers requests with ``replies`` in order (the last repeats), or with
-    ``handler(seen) -> Reply``. Use as a context manager."""
+    ``handler(seen) -> Reply``. Use as a context manager. With
+    ``ssl_context`` it serves https."""
 
-    def __init__(self, *replies: Reply, handler: Callable[[Seen], Reply] | None = None) -> None:
+    def __init__(
+        self,
+        *replies: Reply,
+        handler: Callable[[Seen], Reply] | None = None,
+        ssl_context: ssl.SSLContext | None = None,
+    ) -> None:
         self.replies = list(replies)
         self.handler = handler
         self.seen: list[Seen] = []
+        self.tls = ssl_context is not None
         self._lock = threading.Lock()
         outer = self
 
@@ -56,7 +67,10 @@ class FakeServer:
                 except ValueError:
                     body = raw
                 headers = {k.lower(): v for k, v in self.headers.items()}
-                seen = Seen(self.path, headers, body, self.command)
+                peer = None
+                if isinstance(self.connection, ssl.SSLSocket):
+                    peer = self.connection.getpeercert()
+                seen = Seen(self.path, headers, body, self.command, peer)
                 with outer._lock:
                     outer.seen.append(seen)
                     i = len(outer.seen) - 1
@@ -91,18 +105,25 @@ class FakeServer:
 
             do_PUT = do_POST
             do_PATCH = do_POST
+            # Recorded too, so a test sees a redirect that was followed as a GET.
+            do_GET = do_POST
 
             def log_message(self, *_args: object) -> None:
                 return None
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.server.daemon_threads = True
+        if ssl_context is not None:
+            # The handshake happens on accept; a refused one drops only
+            # that connection.
+            self.server.socket = ssl_context.wrap_socket(self.server.socket, server_side=True)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     @property
     def url(self) -> str:
         host, port = self.server.server_address[:2]
-        return f"http://{host}:{port}"
+        scheme = "https" if self.tls else "http"
+        return f"{scheme}://{host}:{port}"
 
     def __enter__(self) -> FakeServer:
         self.thread.start()

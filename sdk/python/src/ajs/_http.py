@@ -3,20 +3,28 @@
 Every failure becomes a :class:`~ajs.errors.SafeError` built outside the
 ``except`` block, so neither its message nor its ``__cause__`` /
 ``__context__`` carries a response body, a URL or a header.
+
+Redirects are never followed. urllib would follow a 301, 302 or 303 answer
+to a POST with a GET that keeps every header but the content ones, to any
+origin and from https to http, so credentials (``headers_from_env``, a
+caller assertion) would reach a server nobody declared. A 3xx answer fails
+the call instead, without retries.
 """
 
 from __future__ import annotations
 
 import contextlib
+import email.message
 import email.utils
 import http.client
 import json
+import ssl
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import IO, Any, Final
 
 from .errors import RateLimited, SafeError
 
@@ -52,6 +60,28 @@ def retry_after(headers: Mapping[str, str]) -> float | None:
     return max(when.timestamp() - time.time(), 0.0)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuses every redirect: the 3xx answer surfaces as an HTTPError."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: email.message.Message,
+        newurl: str,
+    ) -> urllib.request.Request | None:
+        return None
+
+
+def _opener(ssl_context: ssl.SSLContext | None) -> urllib.request.OpenerDirector:
+    handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+    if ssl_context is not None:
+        handlers.append(urllib.request.HTTPSHandler(context=ssl_context))
+    return urllib.request.build_opener(*handlers)
+
+
 def request_id(headers: Mapping[str, str], *names: str) -> str | None:
     lowered = {k.lower(): v for k, v in headers.items()}
     for n in names:
@@ -72,6 +102,7 @@ def post_json(
     request_id_headers: tuple[str, ...] = ("x-request-id", "request-id"),
     method: str = "POST",
     accept_event: Callable[[Any], bool] | None = None,
+    ssl_context: ssl.SSLContext | None = None,
 ) -> Response:
     """Send ``body`` as JSON with ``method`` and return the 2xx response.
 
@@ -80,9 +111,13 @@ def post_json(
     ``accept_event`` accepts becomes the response body; the stream is closed
     then, so a server that keeps it open does not cause a timeout.
 
+    ``ssl_context`` replaces the default TLS settings of an https URL, for
+    example to present a client certificate.
+
     429 raises :class:`RateLimited`; other statuses, timeouts and transport
     errors raise what ``error`` (or ``timeout_error``) builds. 5xx, 408 and
-    transport errors are retryable; other 4xx are not.
+    transport errors are retryable; other 4xx and every 3xx (redirects are
+    never followed) are not.
     """
     data = json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     req = urllib.request.Request(url, data=data, method=method)
@@ -93,7 +128,7 @@ def post_json(
     resp: Response | None = None
     try:
         # The URL comes from the deployment's configuration.
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _opener(ssl_context).open(req, timeout=timeout) as r:
             hdrs = dict(r.headers.items())
             ctype = {k.lower(): v for k, v in hdrs.items()}.get("content-type", "")
             if accept_event is not None and "text/event-stream" in ctype:
@@ -111,12 +146,16 @@ def post_json(
     except TimeoutError:
         failure = (timeout_error or error)("timed out", None, True)
     except urllib.error.URLError as e:
-        timed_out = isinstance(e.reason, TimeoutError)
-        failure = (
-            (timeout_error or error)("timed out", None, True)
-            if timed_out
-            else error("connection failed", None, True)
-        )
+        if isinstance(e.reason, TimeoutError):
+            failure = (timeout_error or error)("timed out", None, True)
+        elif isinstance(e.reason, ssl.SSLError):
+            # An untrusted server certificate or a refused client one.
+            failure = error("TLS handshake failed", None, True)
+        else:
+            failure = error("connection failed", None, True)
+    except ssl.SSLError:
+        # With TLS 1.3 a refused client certificate shows up on the first read.
+        failure = error("TLS handshake failed", None, True)
     except OSError:
         failure = error("connection failed", None, True)
     except http.client.HTTPException:
@@ -173,6 +212,9 @@ def _status_error(
     error: ErrorFactory,
     id_headers: tuple[str, ...],
 ) -> SafeError:
+    if 300 <= status < 400:
+        # Never followed; the Location is not repeated.
+        return error("redirect refused", status, False)
     if status == 429:
         return RateLimited(
             source,
