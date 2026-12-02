@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"regexp"
 	"strings"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
@@ -26,6 +27,8 @@ var classByType = map[string]ajsv1.FailureClass{
 	"InvalidOutput":      ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
 	"OutputTooLarge":     ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
 	"InvalidTaskResult":  ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT,
+
+	"EventNotReceived": ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED,
 }
 
 // runTimeoutPrefix starts the run error of a run that hit its run timeout
@@ -95,6 +98,10 @@ var suggestions = map[ajsv1.FailureClass][]string{
 		"The run was cancelled: nothing failed by itself.",
 		"Retry the run, or retry from the task that was running, if the cancel was a mistake.",
 	},
+	ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED: {
+		"Check that the outside system sent event <name> (an event webhook call or ajs event send).",
+		"Once the event has been sent, retry the run from the waiting task (RetryRun with from_task_id); an event within accept_since of the retried step's start counts.",
+	},
 	ajsv1.FailureClass_FAILURE_CLASS_UNSPECIFIED: {
 		"No error was recorded: check the run's tasks and the orchestrator's logs.",
 	},
@@ -103,7 +110,28 @@ var suggestions = map[ajsv1.FailureClass][]string{
 // SuggestedSteps returns the next steps for a failure class. The caller may
 // keep the slice: it is a copy.
 func SuggestedSteps(c ajsv1.FailureClass) []string {
-	return append([]string(nil), suggestions[c]...)
+	return SuggestedStepsFor(c, "")
+}
+
+// eventNamePattern finds the event name in an EventNotReceived error text
+// ("event NAME was not received within ...").
+var eventNamePattern = regexp.MustCompile(`^event (\S+) was not received`)
+
+// SuggestedStepsFor is SuggestedSteps with the failure's error text: the
+// event name in an event_not_received suggestion is taken from it.
+func SuggestedStepsFor(c ajsv1.FailureClass, errorText string) []string {
+	steps := append([]string(nil), suggestions[c]...)
+	if c != ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED {
+		return steps
+	}
+	name := "the event the task waits for"
+	if m := eventNamePattern.FindStringSubmatch(errorText); m != nil {
+		name = "event " + m[1]
+	}
+	for i := range steps {
+		steps[i] = strings.ReplaceAll(steps[i], "event <name>", name)
+	}
+	return steps
 }
 
 // ClassName turns FAILURE_CLASS_RATE_LIMIT into "rate_limit".

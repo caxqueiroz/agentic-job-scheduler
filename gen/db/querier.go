@@ -6,52 +6,142 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 type Querier interface {
 	// Marks a generation applied, only if the row still has that generation.
+	// horizon_until is the end of the computed run times applied (NULL without
+	// a calendar).
 	AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error)
 	// Appends log lines of one task attempt. Lines already stored (same
 	// attempt and seq) are left as they are, so a retried append is harmless.
 	// @lines is a JSON array of {seq, logged_at, level, message}.
 	AppendTaskLogs(ctx context.Context, arg AppendTaskLogsParams) (int64, error)
+	// Upserts the beat of this replica. In the same statement it deletes the
+	// rows of the component that are over a day older than the beat; they come
+	// from dead replicas.
+	BeatComponent(ctx context.Context, arg BeatComponentParams) error
+	// A calendar's weekend days or holidays changed: every current schedule
+	// naming it must be applied again.
+	BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error)
+	// Synced calendar schedules whose computed run times end before @before
+	// are applied again, so the horizon rolls forward without a deploy.
+	BumpExpiringHorizons(ctx context.Context, arg BumpExpiringHorizonsParams) ([]uuid.UUID, error)
+	// Leases due alerts until @lease_until and counts the attempt. SKIP LOCKED
+	// plus the lease keeps API replicas from sending the same alert.
+	ClaimDueNotifications(ctx context.Context, arg ClaimDueNotificationsParams) ([]Notification, error)
 	// Leases pending and cancelling runs not checked since @checked_before.
 	// SKIP LOCKED plus the lease keeps API replicas from working on the same run.
 	ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToReconcileParams) ([]Run, error)
+	// Background classifier only: one namespace's failed runs with no stored
+	// cause, newest settled first (settled_at is finished_at, or created_at when
+	// a failed run has none), settled after @after_at and strictly before the
+	// keyset (@before_at, @before_id). The classifier drains old runs by moving
+	// the keyset down, then reads only recent ones with @after_at. "No bound" is
+	// a far-future keyset or a zero @after_at, never an OR, so every bound stays
+	// an index condition on runs_failed_settled_idx. Run inside a transaction:
+	// the row locks keep API replicas from classifying the same run, and NO KEY
+	// UPDATE still lets other tables insert rows that reference the run
+	// (retries, alerts, summaries). A run that finished in the last 10 seconds
+	// waits, so task rows the orchestrator indexes late land before it is
+	// classified.
+	ClaimUnclassifiedFailedRuns(ctx context.Context, arg ClaimUnclassifiedFailedRunsParams) ([]ClaimUnclassifiedFailedRunsRow, error)
+	CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error)
+	// Finished runs created since from, by outcome, per job.
+	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
+	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
+	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
+	DeleteNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (int64, error)
 	// The highest version deployed under this name by jobs since deleted. A
 	// new job of the name numbers its versions after it, so a name and a
 	// version always mean one spec (clients look versions up by job name).
 	DeletedJobsLatestVersion(ctx context.Context, arg DeletedJobsLatestVersionParams) (int32, error)
+	// Alerts still waiting to be sent are never sent once the settings are gone.
+	DropPendingNotifications(ctx context.Context, namespaceID uuid.UUID) (int64, error)
+	// Queues a calendar_coverage_ending alert; the dedupe key holds the
+	// holidays_through date, so each holiday list alerts once.
+	EnqueueCalendarNotification(ctx context.Context, arg EnqueueCalendarNotificationParams) (int64, error)
 	// Creates the live job of that name unless there is one. Deleted jobs do
 	// not count: their names are free.
 	EnsureJob(ctx context.Context, arg EnsureJobParams) error
 	// Creates the namespace if it does not exist and returns it.
 	EnsureNamespace(ctx context.Context, name string) (Namespace, error)
+	// The newest event of the run's job with this name received at or after
+	// since. The job comes from the run, which the workflow activity knows.
+	FindJobEvent(ctx context.Context, arg FindJobEventParams) (JobEvent, error)
+	// Ends a claimed alert. A NULL status code keeps the last one seen. The
+	// attempts check leaves alone a row another sender claimed again since, or
+	// one already dropped.
+	FinishNotification(ctx context.Context, arg FinishNotificationParams) (int64, error)
 	// Ends a scheduled run whose CreateScheduledRun did not report success: the
 	// activity may still have inserted the row (a lost response, or an attempt
 	// still running). Inserts the run already terminal, or ends the row it finds.
 	// A later InsertScheduledRun then hits the row and changes nothing. Returns
 	// the row only when this write ended the run, so it is counted once.
+	// A failed run also queues its run_failed alert, in the same statement, when
+	// the namespace's notification settings select it.
 	FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error)
 	GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error)
 	GetApproval(ctx context.Context, arg GetApprovalParams) (Approval, error)
+	GetCalendarByID(ctx context.Context, arg GetCalendarByIDParams) (Calendar, error)
+	GetCalendarByName(ctx context.Context, arg GetCalendarByNameParams) (Calendar, error)
+	// The failed runs created in [from, to), counted per (job, local day), per
+	// (local weekday, hour) and per stored failure class, plus one total row, in
+	// one pass. kind names the grouping set: 'job_day', 'hour', 'class' or
+	// 'total'. day_start is the instant the local day starts in the zone; weekday is 0 = Monday ... 6 = Sunday. failure_class is the
+	// ajs.v1.FailureClass number, or -1 for runs with no run_failure_classes row
+	// yet (unclassified). A NULL job_id means every job. Unused columns of a row
+	// hold placeholders ('', epoch, -1).
+	GetFailureStats(ctx context.Context, arg GetFailureStatsParams) ([]GetFailureStatsRow, error)
 	GetFailureSummary(ctx context.Context, arg GetFailureSummaryParams) (RunFailureSummary, error)
 	// A live job.
 	GetJobByID(ctx context.Context, arg GetJobByIDParams) (Job, error)
 	// The live job of that name.
 	GetJobByName(ctx context.Context, arg GetJobByNameParams) (Job, error)
+	// Per job over the runs created in [prev_from, to_time): current is
+	// created_at >= from_time, previous is before it. Counts, duration
+	// percentiles of succeeded runs and usage of the current period, the number
+	// of succeeded runs with a duration in each period, and the previous period's
+	// p50. Durations, usage and cost_incomplete follow GetRunStats (same lateral
+	// usage sum and the GetRunUsage rule). The duration columns are -1 when no
+	// succeeded run has both timestamps. Jobs with no current run are left out.
+	GetJobStats(ctx context.Context, arg GetJobStatsParams) ([]GetJobStatsRow, error)
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
+	GetNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (NotificationSetting, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
+	// What a run alert says, read at send time: never inputs, outputs or error
+	// text. waited_event is the event of a timed out event wait whose task
+	// attempt failed with EventNotReceived, or ''.
+	GetRunAlertFacts(ctx context.Context, arg GetRunAlertFactsParams) (GetRunAlertFactsRow, error)
+	// Run counts, duration percentiles of succeeded runs, and usage of the runs
+	// created in [from, to), per bucket plus one total row (is_total). bucket_local is the bucket's
+	// wall-clock start in the zone, the key to match buckets; bucket_start is the instant.
+	// A run's cost is incomplete by the GetRunUsage rule: some attempt has
+	// cost_complete = false. A NULL job_id means every job. The duration columns
+	// are -1 when no succeeded run has both timestamps.
+	GetRunStats(ctx context.Context, arg GetRunStatsParams) ([]GetRunStatsRow, error)
 	// Token and cost totals of a run over every attempt, failed ones included.
 	// cost_complete is false when any attempt had a call without a price;
 	// total_cost_pusd then covers only the priced calls.
 	GetRunUsage(ctx context.Context, arg GetRunUsageParams) (GetRunUsageRow, error)
 	GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSchedule, error)
+	// Per base task (fan-out instances "<task>[<i>]" roll up under "<task>") over
+	// the runs of one job created in [prev_from, to_time): counts, duration
+	// percentiles of succeeded roll-ups, tokens and cost. Current is
+	// created_at >= from_time, previous is before it. Step 1 rolls up each
+	// (run, base task): the final status follows rollUp in insights_grid.go
+	// (running, waiting, pending, failed, cancelled, succeeded, else skipped) over
+	// the latest attempt of each instance; start is the first start and finish the
+	// last finish of those attempts; usage sums every attempt. Skipped roll-ups are
+	// not runs. The duration columns are -1 when there is no succeeded roll-up with
+	// both timestamps. cost_incomplete follows the GetRunUsage rule.
+	GetTaskStats(ctx context.Context, arg GetTaskStatsParams) ([]GetTaskStatsRow, error)
 	GetToken(ctx context.Context, arg GetTokenParams) (ApiToken, error)
 	// Authentication lookup. This is the one query not filtered by namespace:
 	// it is how the caller's namespace is found.
@@ -59,7 +149,11 @@ type Querier interface {
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
 	// another namespace, or of a deleted job, is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
+	InsertCalendar(ctx context.Context, arg InsertCalendarParams) (Calendar, error)
+	InsertCalendarHoliday(ctx context.Context, arg InsertCalendarHolidayParams) error
+	InsertFailureClass(ctx context.Context, arg InsertFailureClassParams) (int64, error)
 	InsertFailureSummary(ctx context.Context, arg InsertFailureSummaryParams) error
+	InsertJobEvent(ctx context.Context, arg InsertJobEventParams) (InsertJobEventRow, error)
 	InsertJobVersion(ctx context.Context, arg InsertJobVersionParams) (JobVersion, error)
 	InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error)
 	// A run RetryRun starts: the retried run's version and inputs, and, for a
@@ -72,28 +166,89 @@ type Querier interface {
 	// already running with its workflow's IDs, so the reconciler never starts
 	// it. Repeating it (an activity retry) inserts nothing.
 	InsertScheduledRun(ctx context.Context, arg InsertScheduledRunParams) (int64, error)
+	// A job's active webhooks: the run webhook first, then event webhooks by event name.
+	ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWebhooksParams) ([]JobWebhook, error)
+	// Every job's active webhooks in a namespace: by job name, then the run
+	// webhook first, then event webhooks by event name.
+	ListActiveNamespaceWebhooks(ctx context.Context, namespaceID uuid.UUID) ([]ListActiveNamespaceWebhooksRow, error)
 	ListApprovals(ctx context.Context, arg ListApprovalsParams) ([]Approval, error)
+	// Current business-day schedules naming the calendar, for checking that a
+	// weekend change leaves their Nth business day reachable.
+	ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error)
+	ListCalendarHolidays(ctx context.Context, arg ListCalendarHolidaysParams) ([]CalendarHoliday, error)
+	ListCalendars(ctx context.Context, arg ListCalendarsParams) ([]Calendar, error)
+	ListComponentHeartbeats(ctx context.Context) ([]ListComponentHeartbeatsRow, error)
+	// Calendars a current schedule names, in a namespace whose settings select
+	// calendar_coverage_ending.
+	ListCoverageCalendars(ctx context.Context, namespaceID uuid.UUID) ([]Calendar, error)
+	ListEventWaits(ctx context.Context, arg ListEventWaitsParams) ([]EventWait, error)
+	// The event waits of a job's runs, newest started first
+	// (event_waits_job_started_idx). run_finished marks a wait on a finished run.
+	// open_only keeps the waits ListOpenEventWaits would find.
+	ListJobEventWaits(ctx context.Context, arg ListJobEventWaitsParams) ([]ListJobEventWaitsRow, error)
+	// A job's events, newest first, optionally of one name
+	// (job_events_lookup_idx with a name, job_events_job_received_idx without).
+	ListJobEvents(ctx context.Context, arg ListJobEventsParams) ([]ListJobEventsRow, error)
+	// Jobs whose current schedule names the calendar, by name; one more than
+	// the 10 an error message lists, to tell whether there are more.
+	ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error)
 	ListJobVersions(ctx context.Context, arg ListJobVersionsParams) ([]JobVersion, error)
 	ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, error)
+	// One page of the namespace's jobs for the Jobs list: the live schedule (if
+	// any) and the latest run's status, filtered and cut after a name.
+	ListJobsForSummary(ctx context.Context, arg ListJobsForSummaryParams) ([]ListJobsForSummaryRow, error)
+	// Names of the jobs that have a pending, running or cancelling run.
+	ListJobsWithLiveRuns(ctx context.Context, namespaceID uuid.UUID) ([]ListJobsWithLiveRunsRow, error)
 	// The last @row_limit lines of one task attempt (a fan-out item when
 	// item_index is set), newest first.
 	ListLastTaskLogs(ctx context.Context, arg ListLastTaskLogsParams) ([]TaskLog, error)
 	// Used by the reconciler, which then works one namespace at a time.
 	ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error)
+	// Every live (not deleted) schedule of the namespace, paused ones included,
+	// with its job's name and the scheduled version number.
+	ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error)
+	// Namespaces with alerts due by @now. The sender then claims one namespace
+	// at a time.
+	ListNotificationNamespaces(ctx context.Context, now time.Time) ([]uuid.UUID, error)
+	// The waits an event of this job and name can reach: waiting, on a run that
+	// is not finished.
+	ListOpenEventWaits(ctx context.Context, arg ListOpenEventWaitsParams) ([]ListOpenEventWaitsRow, error)
+	// The newest per_job runs of each of the jobs.
+	ListRecentRunsForJobs(ctx context.Context, arg ListRecentRunsForJobsParams) ([]ListRecentRunsForJobsRow, error)
+	// The newest row_limit runs of one job, newest first.
+	ListRecentRunsOfJob(ctx context.Context, arg ListRecentRunsOfJobParams) ([]ListRecentRunsOfJobRow, error)
 	// Synced tombstones deleted since @since, least recently checked first. The
 	// reconciler checks that Temporal has no schedule for them, in case a create
 	// whose outcome was unknown landed after the delete, and marks each one
 	// checked, so the next pass moves on to the others.
 	ListRecentScheduleTombstones(ctx context.Context, arg ListRecentScheduleTombstonesParams) ([]uuid.UUID, error)
+	// A run's waits with the receipt time of the event that ended each one.
+	ListRunEventWaits(ctx context.Context, arg ListRunEventWaitsParams) ([]ListRunEventWaitsRow, error)
 	ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsRow, error)
+	// The live schedules of the jobs, with the scheduled version number.
+	ListSchedulesForJobs(ctx context.Context, arg ListSchedulesForJobsParams) ([]ListSchedulesForJobsRow, error)
 	// Log lines of a run in (task, item, attempt, seq) order, optionally for
 	// one task, fan-out item or attempt.
 	ListTaskLogs(ctx context.Context, arg ListTaskLogsParams) ([]TaskLog, error)
 	ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]TaskRun, error)
+	// Every attempt of every task of the runs, in the order the rows were made
+	// (task_runs_namespace_run_idx).
+	ListTaskRunsForRuns(ctx context.Context, arg ListTaskRunsForRunsParams) ([]ListTaskRunsForRunsRow, error)
 	ListTokens(ctx context.Context, arg ListTokensParams) ([]ApiToken, error)
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
+	// ListRuns for the waiting filters. It starts from the runs that wait (the
+	// small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
+	// and not from the newest runs. With both flags set, a run waiting for either
+	// matches. Only live runs can wait.
+	ListWaitingRuns(ctx context.Context, arg ListWaitingRunsParams) ([]ListWaitingRunsRow, error)
+	// Locks a calendar row for the rest of the transaction, so changes to its
+	// holidays never interleave and a concurrent delete is seen. NO KEY UPDATE
+	// is enough (the key never changes) and, unlike UPDATE, doesn't block the
+	// KEY SHARE lock a deploy's foreign key check takes, so deploys naming the
+	// calendar don't wait for a holiday update to finish.
+	LockCalendar(ctx context.Context, arg LockCalendarParams) (Calendar, error)
 	// Serialises concurrent deploys and deletes of one live job inside a
 	// transaction. A job deleted while this waited is not returned.
 	LockJob(ctx context.Context, arg LockJobParams) (Job, error)
@@ -105,6 +260,8 @@ type Querier interface {
 	// never confirmed and is not visible in Temporal after the grace period.
 	MarkRunCancelled(ctx context.Context, arg MarkRunCancelledParams) (int64, error)
 	// Only for a start that Temporal definitively rejected.
+	// Also queues the run_failed alert when the namespace's notification
+	// settings select it.
 	MarkRunStartFailed(ctx context.Context, arg MarkRunStartFailedParams) (int64, error)
 	// Records the Temporal run ID and moves pending to running. Any other
 	// status (cancelling or terminal) is left as it is.
@@ -114,7 +271,14 @@ type Querier interface {
 	// Writes the run's terminal status. A run that is already terminal keeps
 	// its status, so a repeated write never changes the outcome. Returns the
 	// row only for the write that ended the run, so it is counted once.
+	// A failed run also queues its run_failed alert, in the same statement, when
+	// the namespace's notification settings select it.
 	OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error)
+	// Flags a run that went past its late_after. late_at is the due time. No row
+	// means the run was already late or already over, so it is not counted.
+	// The run_late alert is queued in the same statement, when the namespace's
+	// notification settings select it.
+	OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error)
 	// The orchestrator's first index write. Moves pending to running; a
 	// cancelling run stays cancelling and a terminal run is left alone.
 	OrchestratorMarkRunRunning(ctx context.Context, arg OrchestratorMarkRunRunningParams) (int64, error)
@@ -126,20 +290,36 @@ type Querier interface {
 	// Scheduled runs are started by Temporal, never by the API.
 	RecordStartAttempt(ctx context.Context, arg RecordStartAttemptParams) (RecordStartAttemptRow, error)
 	RequestRunCancel(ctx context.Context, arg RequestRunCancelParams) (string, error)
+	// Schedules a claimed alert's next attempt, under the same check as
+	// FinishNotification.
+	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
+	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
-	// Deploy of a version without a schedule.
+	// A deploy naming the calendar holds this until it commits: it waits for a
+	// weekend or holiday change in progress (which holds NO KEY UPDATE), so the
+	// deploy's first sync reads the changed calendar; that change's bump can't
+	// see a row the deploy hasn't committed. A delete in progress makes it see
+	// no calendar.
+	ShareCalendarByName(ctx context.Context, arg ShareCalendarByNameParams) (Calendar, error)
+	// Deploy of a version without a schedule. The tombstone names no calendar,
+	// so it never keeps one from being deleted.
 	TombstoneSchedule(ctx context.Context, arg TombstoneScheduleParams) (int64, error)
 	TouchJobWebhook(ctx context.Context, arg TouchJobWebhookParams) error
 	// Records use at most once a minute per token.
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
 	// The reconciler's lock: a job another replica is syncing is skipped.
 	TryLockSchedule(ctx context.Context, arg TryLockScheduleParams) (JobSchedule, error)
+	UpdateCalendarWeekend(ctx context.Context, arg UpdateCalendarWeekendParams) (Calendar, error)
 	// Records an approval step. Only a waiting approval changes, so the first
 	// outcome the workflow recorded is kept and repeated writes are harmless.
 	UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error
+	// Records an event wait step. Only a waiting row changes, so the first
+	// outcome the workflow recorded is kept and repeated writes are harmless.
+	UpsertEventWait(ctx context.Context, arg UpsertEventWaitParams) error
+	UpsertNotificationSettings(ctx context.Context, arg UpsertNotificationSettingsParams) (NotificationSetting, error)
 	// Records one task attempt. Repeating a write is harmless, and a terminal
 	// attempt status is never replaced. Usage is set, never added to, so a
 	// repeated write cannot count tokens or cost twice.

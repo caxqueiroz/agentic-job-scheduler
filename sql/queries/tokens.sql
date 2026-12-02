@@ -6,7 +6,7 @@ RETURNING *;
 -- name: GetTokenByHash :one
 -- Authentication lookup. This is the one query not filtered by namespace:
 -- it is how the caller's namespace is found.
-SELECT t.id, t.namespace_id, n.name AS namespace_name, t.scopes, t.revoked_at, t.last_used_at
+SELECT t.id, t.name, t.namespace_id, n.name AS namespace_name, t.scopes, t.revoked_at, t.last_used_at
 FROM api_tokens t
 JOIN namespaces n ON n.id = t.namespace_id
 WHERE t.token_hash = @token_hash;

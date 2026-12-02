@@ -24,18 +24,25 @@ from ajs.clienttls import ClientTLS
 from ajs.errors import SpecError
 from ajs.serviceauth import CallerAssertion
 
-type Kind = Literal["python", "llm", "tool", "approval"]
+type Kind = Literal["python", "llm", "tool", "approval", "event"]
 type IdempotencyMode = Literal["idempotent", "not_idempotent", "keyed"]
 type OverlapPolicy = Literal["skip", "buffer_one", "allow_all"]
 type DurationLike = timedelta | int | float
 type TaskFunction = Callable[..., Any]
 
-KINDS: Final = ("python", "llm", "tool", "approval")
+KINDS: Final = ("python", "llm", "tool", "approval", "event")
 
 #: Outputs every approval task has.
 APPROVAL_OUTPUTS: Final[Mapping[str, Mapping[str, str]]] = {
     "approved": {"type": "boolean"},
     "comment": {"type": "string"},
+}
+
+#: Outputs every event task has.
+EVENT_OUTPUTS: Final[Mapping[str, Mapping[str, str]]] = {
+    "event_id": {"type": "string"},
+    "received_at": {"type": "string"},
+    "body": {},
 }
 
 
@@ -62,6 +69,19 @@ class RetryPolicy:
 
 
 @dataclass(frozen=True)
+class BusinessDay:
+    """The ``n``-th business day of the month at ``at`` (``HH:MM``).
+
+    ``n`` is 1..23 from the start of the month or -1..-23 from its end
+    (-1 is the last business day). Months without that many business days
+    are skipped.
+    """
+
+    n: int
+    at: str
+
+
+@dataclass(frozen=True)
 class Schedule:
     """A cron schedule, evaluated in ``timezone``.
 
@@ -69,11 +89,31 @@ class Schedule:
     scheduled run is still running: ``"skip"`` it (the default), start it
     when the running one ends (``"buffer_one"``, at most one waiting), or
     start it at once (``"allow_all"``).
+
+    ``calendar`` names a business calendar of the job's namespace: the job
+    then runs only at cron times whose local date is a business day. Use
+    :meth:`business_day` to run on the Nth business day of each month
+    instead.
     """
 
-    cron: str
+    cron: str = ""
     timezone: str = "UTC"
     overlap: OverlapPolicy = "skip"
+    calendar: str | None = None
+    rule: BusinessDay | None = None
+
+    @classmethod
+    def business_day(
+        cls,
+        n: int,
+        *,
+        at: str,
+        calendar: str,
+        timezone: str = "UTC",
+        overlap: OverlapPolicy = "skip",
+    ) -> Schedule:
+        """Run at ``at`` on the ``n``-th business day of each month of ``calendar``."""
+        return cls(timezone=timezone, overlap=overlap, calendar=calendar, rule=BusinessDay(n, at))
 
 
 @dataclass(frozen=True)
@@ -162,6 +202,8 @@ class Task:
         start_to_close: object = None,
         heartbeat: object = None,
         approval_wait: object = None,
+        event_wait: object = None,
+        accept_since: object = None,
         idempotency: object = None,
         idempotency_key: object = None,
         outputs: object = None,
@@ -175,6 +217,8 @@ class Task:
         self.start_to_close = start_to_close
         self.heartbeat = heartbeat
         self.approval_wait = approval_wait
+        self.event_wait = event_wait
+        self.accept_since = accept_since
         self.idempotency = idempotency
         self.idempotency_key = idempotency_key
         self.outputs = outputs
@@ -333,6 +377,7 @@ class Job:
         input_schema: object = None,
         schedule: object = None,
         run_timeout: object = None,
+        late_after: object = None,
     ) -> None:
         self.fn = fn
         self.name = name
@@ -340,6 +385,7 @@ class Job:
         self.input_schema = input_schema
         self.schedule = schedule
         self.run_timeout = run_timeout
+        self.late_after = late_after
 
     def __repr__(self) -> str:
         return f"Job({self.name!r})"
@@ -551,6 +597,33 @@ def approval(
     )
 
 
+def wait_for_event(
+    name: str,
+    *,
+    timeout: DurationLike,
+    accept_since: DurationLike | None = None,
+    task_id: str | None = None,
+) -> Task:
+    """Declare a step that waits for a named event.
+
+    The run waits until an event called ``name`` is sent to the API
+    (``RunService.SendEvent`` or the job's event webhook), up to ``timeout``;
+    without one the task fails with ``EventNotReceived``. An event stored up
+    to ``accept_since`` before the step starts also counts (at most 20 days).
+    The task's outputs are ``event_id`` (string), ``received_at`` (string) and
+    ``body`` (the event's JSON body): bind one with ``node.output("body")``.
+    The task id defaults to ``name``.
+    """
+    return Task(
+        None,
+        task_id=task_id if task_id is not None else name,
+        kind="event",
+        event_wait=timeout,
+        config={"name": name},
+        accept_since=accept_since,
+    )
+
+
 @overload
 def job(fn: Callable[[], object], /) -> Job: ...
 @overload
@@ -561,6 +634,7 @@ def job(
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
     run_timeout: DurationLike | None = None,
+    late_after: DurationLike | None = None,
 ) -> Callable[[Callable[[], object]], Job]: ...
 def job(
     fn: Callable[[], object] | None = None,
@@ -571,11 +645,15 @@ def job(
     input_schema: Mapping[str, object] | None = None,
     schedule: Schedule | str | None = None,
     run_timeout: DurationLike | None = None,
+    late_after: DurationLike | None = None,
 ) -> Job | Callable[[Callable[[], object]], Job]:
     """Declare a job. The decorated function's body declares its tasks.
 
     ``run_timeout`` bounds a run's wall time; when it passes, running tasks
-    are cancelled and the run fails.
+    are cancelled and the run fails. ``late_after`` flags a run that is
+    still running this long after its reference time (the scheduled time for a
+    scheduled run, its start otherwise); the run keeps going. It must be
+    positive and shorter than ``run_timeout``.
     """
 
     def wrap(f: Callable[[], object]) -> Job:
@@ -586,6 +664,7 @@ def job(
             input_schema=input_schema,
             schedule=Schedule(schedule) if isinstance(schedule, str) else schedule,
             run_timeout=run_timeout,
+            late_after=late_after,
         )
 
     if fn is not None:

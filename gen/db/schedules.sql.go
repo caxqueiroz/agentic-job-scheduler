@@ -10,30 +10,124 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const ackScheduleSync = `-- name: AckScheduleSync :execrows
-UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
-WHERE namespace_id = $2 AND job_id = $3 AND generation = $1
+UPDATE job_schedules SET synced_generation = $1, sync_error = NULL, sync_failed_at = NULL, synced_at = now(),
+    horizon_until = $2::timestamptz
+WHERE namespace_id = $3 AND job_id = $4 AND generation = $1
 `
 
 type AckScheduleSyncParams struct {
-	Generation  int64
-	NamespaceID uuid.UUID
-	JobID       uuid.UUID
+	Generation   int64
+	HorizonUntil pgtype.Timestamptz
+	NamespaceID  uuid.UUID
+	JobID        uuid.UUID
 }
 
 // Marks a generation applied, only if the row still has that generation.
+// horizon_until is the end of the computed run times applied (NULL without
+// a calendar).
 func (q *Queries) AckScheduleSync(ctx context.Context, arg AckScheduleSyncParams) (int64, error) {
-	result, err := q.db.Exec(ctx, ackScheduleSync, arg.Generation, arg.NamespaceID, arg.JobID)
+	result, err := q.db.Exec(ctx, ackScheduleSync,
+		arg.Generation,
+		arg.HorizonUntil,
+		arg.NamespaceID,
+		arg.JobID,
+	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
 }
 
+const bumpCalendarSchedules = `-- name: BumpCalendarSchedules :many
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = $1 AND calendar_id = $2 AND NOT deleted
+RETURNING job_id
+`
+
+type BumpCalendarSchedulesParams struct {
+	NamespaceID uuid.UUID
+	CalendarID  *uuid.UUID
+}
+
+// A calendar's weekend days or holidays changed: every current schedule
+// naming it must be applied again.
+func (q *Queries) BumpCalendarSchedules(ctx context.Context, arg BumpCalendarSchedulesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bumpCalendarSchedules, arg.NamespaceID, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var job_id uuid.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const bumpExpiringHorizons = `-- name: BumpExpiringHorizons :many
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = $1 AND calendar_id IS NOT NULL AND NOT deleted
+  AND generation = synced_generation AND horizon_until < $2::timestamptz
+RETURNING job_id
+`
+
+type BumpExpiringHorizonsParams struct {
+	NamespaceID uuid.UUID
+	Before      time.Time
+}
+
+// Synced calendar schedules whose computed run times end before @before
+// are applied again, so the horizon rolls forward without a deploy.
+func (q *Queries) BumpExpiringHorizons(ctx context.Context, arg BumpExpiringHorizonsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, bumpExpiringHorizons, arg.NamespaceID, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var job_id uuid.UUID
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const countJobsUsingCalendar = `-- name: CountJobsUsingCalendar :one
+SELECT count(*) FROM job_schedules
+WHERE namespace_id = $1 AND calendar_id = $2 AND NOT deleted
+`
+
+type CountJobsUsingCalendarParams struct {
+	NamespaceID uuid.UUID
+	CalendarID  *uuid.UUID
+}
+
+func (q *Queries) CountJobsUsingCalendar(ctx context.Context, arg CountJobsUsingCalendarParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countJobsUsingCalendar, arg.NamespaceID, arg.CalendarID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const getSchedule = `-- name: GetSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at, calendar_id, business_day_n, business_day_at, horizon_until FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
 `
 
 type GetScheduleParams struct {
@@ -63,8 +157,149 @@ func (q *Queries) GetSchedule(ctx context.Context, arg GetScheduleParams) (JobSc
 		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CalendarID,
+		&i.BusinessDayN,
+		&i.BusinessDayAt,
+		&i.HorizonUntil,
 	)
 	return i, err
+}
+
+const listBusinessDaySchedulesOnCalendar = `-- name: ListBusinessDaySchedulesOnCalendar :many
+SELECT j.name, s.business_day_n FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = $1 AND s.calendar_id = $2 AND NOT s.deleted
+  AND s.business_day_n IS NOT NULL
+ORDER BY abs(s.business_day_n) DESC, j.name
+`
+
+type ListBusinessDaySchedulesOnCalendarParams struct {
+	NamespaceID uuid.UUID
+	CalendarID  *uuid.UUID
+}
+
+type ListBusinessDaySchedulesOnCalendarRow struct {
+	Name         string
+	BusinessDayN pgtype.Int2
+}
+
+// Current business-day schedules naming the calendar, for checking that a
+// weekend change leaves their Nth business day reachable.
+func (q *Queries) ListBusinessDaySchedulesOnCalendar(ctx context.Context, arg ListBusinessDaySchedulesOnCalendarParams) ([]ListBusinessDaySchedulesOnCalendarRow, error) {
+	rows, err := q.db.Query(ctx, listBusinessDaySchedulesOnCalendar, arg.NamespaceID, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBusinessDaySchedulesOnCalendarRow{}
+	for rows.Next() {
+		var i ListBusinessDaySchedulesOnCalendarRow
+		if err := rows.Scan(&i.Name, &i.BusinessDayN); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listJobNamesUsingCalendar = `-- name: ListJobNamesUsingCalendar :many
+SELECT j.name FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = $1 AND s.calendar_id = $2 AND NOT s.deleted
+ORDER BY j.name
+LIMIT 11
+`
+
+type ListJobNamesUsingCalendarParams struct {
+	NamespaceID uuid.UUID
+	CalendarID  *uuid.UUID
+}
+
+// Jobs whose current schedule names the calendar, by name; one more than
+// the 10 an error message lists, to tell whether there are more.
+func (q *Queries) ListJobNamesUsingCalendar(ctx context.Context, arg ListJobNamesUsingCalendarParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listJobNamesUsingCalendar, arg.NamespaceID, arg.CalendarID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamespaceSchedules = `-- name: ListNamespaceSchedules :many
+SELECT s.namespace_id, s.job_id, s.job_version_id, s.temporal_schedule_id, s.cron, s.timezone, s.overlap, s.paused, s.pause_note, s.deleted, s.generation, s.synced_generation, s.sync_error, s.sync_failed_at, s.synced_at, s.tombstone_checked_at, s.created_at, s.updated_at, s.calendar_id, s.business_day_n, s.business_day_at, s.horizon_until, j.name AS job_name, v.version AS job_version
+FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+JOIN job_versions v ON v.namespace_id = s.namespace_id AND v.id = s.job_version_id
+WHERE s.namespace_id = $1 AND NOT s.deleted
+ORDER BY j.name
+`
+
+type ListNamespaceSchedulesRow struct {
+	JobSchedule JobSchedule
+	JobName     string
+	JobVersion  int32
+}
+
+// Every live (not deleted) schedule of the namespace, paused ones included,
+// with its job's name and the scheduled version number.
+func (q *Queries) ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error) {
+	rows, err := q.db.Query(ctx, listNamespaceSchedules, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamespaceSchedulesRow{}
+	for rows.Next() {
+		var i ListNamespaceSchedulesRow
+		if err := rows.Scan(
+			&i.JobSchedule.NamespaceID,
+			&i.JobSchedule.JobID,
+			&i.JobSchedule.JobVersionID,
+			&i.JobSchedule.TemporalScheduleID,
+			&i.JobSchedule.Cron,
+			&i.JobSchedule.Timezone,
+			&i.JobSchedule.Overlap,
+			&i.JobSchedule.Paused,
+			&i.JobSchedule.PauseNote,
+			&i.JobSchedule.Deleted,
+			&i.JobSchedule.Generation,
+			&i.JobSchedule.SyncedGeneration,
+			&i.JobSchedule.SyncError,
+			&i.JobSchedule.SyncFailedAt,
+			&i.JobSchedule.SyncedAt,
+			&i.JobSchedule.TombstoneCheckedAt,
+			&i.JobSchedule.CreatedAt,
+			&i.JobSchedule.UpdatedAt,
+			&i.JobSchedule.CalendarID,
+			&i.JobSchedule.BusinessDayN,
+			&i.JobSchedule.BusinessDayAt,
+			&i.JobSchedule.HorizonUntil,
+			&i.JobName,
+			&i.JobVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listRecentScheduleTombstones = `-- name: ListRecentScheduleTombstones :many
@@ -140,7 +375,7 @@ func (q *Queries) ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSch
 }
 
 const lockSchedule = `-- name: LockSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2 FOR UPDATE
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at, calendar_id, business_day_n, business_day_at, horizon_until FROM job_schedules WHERE namespace_id = $1 AND job_id = $2 FOR UPDATE
 `
 
 type LockScheduleParams struct {
@@ -172,6 +407,10 @@ func (q *Queries) LockSchedule(ctx context.Context, arg LockScheduleParams) (Job
 		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CalendarID,
+		&i.BusinessDayN,
+		&i.BusinessDayAt,
+		&i.HorizonUntil,
 	)
 	return i, err
 }
@@ -194,20 +433,24 @@ func (q *Queries) MarkScheduleTombstoneChecked(ctx context.Context, arg MarkSche
 
 const putScheduleWanted = `-- name: PutScheduleWanted :one
 INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
-                           paused, pause_note)
+    calendar_id, business_day_n, business_day_at, paused, pause_note)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-        $8::boolean, $9::text)
+    $8::uuid, $9::smallint, $10::text,
+    $11::boolean, $12::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
     timezone = EXCLUDED.timezone,
     overlap = EXCLUDED.overlap,
+    calendar_id = EXCLUDED.calendar_id,
+    business_day_n = EXCLUDED.business_day_n,
+    business_day_at = EXCLUDED.business_day_at,
     paused = job_schedules.paused OR EXCLUDED.paused,
     pause_note = CASE WHEN EXCLUDED.paused THEN EXCLUDED.pause_note ELSE job_schedules.pause_note END,
     deleted = false,
     generation = job_schedules.generation + 1,
     updated_at = now()
-RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at
+RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at, calendar_id, business_day_n, business_day_at, horizon_until
 `
 
 type PutScheduleWantedParams struct {
@@ -218,6 +461,9 @@ type PutScheduleWantedParams struct {
 	Cron               string
 	Timezone           string
 	Overlap            string
+	CalendarID         *uuid.UUID
+	BusinessDayN       pgtype.Int2
+	BusinessDayAt      pgtype.Text
 	Paused             bool
 	PauseNote          string
 }
@@ -234,6 +480,9 @@ func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedPa
 		arg.Cron,
 		arg.Timezone,
 		arg.Overlap,
+		arg.CalendarID,
+		arg.BusinessDayN,
+		arg.BusinessDayAt,
 		arg.Paused,
 		arg.PauseNote,
 	)
@@ -257,6 +506,10 @@ func (q *Queries) PutScheduleWanted(ctx context.Context, arg PutScheduleWantedPa
 		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CalendarID,
+		&i.BusinessDayN,
+		&i.BusinessDayAt,
+		&i.HorizonUntil,
 	)
 	return i, err
 }
@@ -281,7 +534,7 @@ const setSchedulePaused = `-- name: SetSchedulePaused :one
 UPDATE job_schedules SET
     paused = $1, pause_note = $2, generation = generation + 1, updated_at = now()
 WHERE namespace_id = $3 AND job_id = $4 AND NOT deleted
-RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at
+RETURNING namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at, calendar_id, business_day_n, business_day_at, horizon_until
 `
 
 type SetSchedulePausedParams struct {
@@ -318,13 +571,17 @@ func (q *Queries) SetSchedulePaused(ctx context.Context, arg SetSchedulePausedPa
 		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CalendarID,
+		&i.BusinessDayN,
+		&i.BusinessDayAt,
+		&i.HorizonUntil,
 	)
 	return i, err
 }
 
 const tombstoneSchedule = `-- name: TombstoneSchedule :execrows
 UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now(),
-    tombstone_checked_at = NULL
+    tombstone_checked_at = NULL, calendar_id = NULL
 WHERE namespace_id = $1 AND job_id = $2 AND NOT deleted
 `
 
@@ -333,7 +590,8 @@ type TombstoneScheduleParams struct {
 	JobID       uuid.UUID
 }
 
-// Deploy of a version without a schedule.
+// Deploy of a version without a schedule. The tombstone names no calendar,
+// so it never keeps one from being deleted.
 func (q *Queries) TombstoneSchedule(ctx context.Context, arg TombstoneScheduleParams) (int64, error) {
 	result, err := q.db.Exec(ctx, tombstoneSchedule, arg.NamespaceID, arg.JobID)
 	if err != nil {
@@ -343,7 +601,7 @@ func (q *Queries) TombstoneSchedule(ctx context.Context, arg TombstoneSchedulePa
 }
 
 const tryLockSchedule = `-- name: TryLockSchedule :one
-SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
+SELECT namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap, paused, pause_note, deleted, generation, synced_generation, sync_error, sync_failed_at, synced_at, tombstone_checked_at, created_at, updated_at, calendar_id, business_day_n, business_day_at, horizon_until FROM job_schedules WHERE namespace_id = $1 AND job_id = $2
 FOR UPDATE SKIP LOCKED
 `
 
@@ -375,6 +633,10 @@ func (q *Queries) TryLockSchedule(ctx context.Context, arg TryLockScheduleParams
 		&i.TombstoneCheckedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.CalendarID,
+		&i.BusinessDayN,
+		&i.BusinessDayAt,
+		&i.HorizonUntil,
 	)
 	return i, err
 }

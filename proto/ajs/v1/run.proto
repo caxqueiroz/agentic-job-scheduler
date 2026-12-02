@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package ajs.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -40,6 +41,101 @@ service RunService {
   // Temporal history, and runs that task and everything after it again.
   // Requires scope run.
   rpc RetryRun(RetryRunRequest) returns (RetryRunResponse) {}
+  // SendEvent stores an event for a job and delivers it to the runs of that
+  // job that are waiting for an event of this name. A run that is not yet
+  // waiting still finds the stored event when its wait opens within the
+  // task's accept_since. Requires scope run.
+  rpc SendEvent(SendEventRequest) returns (SendEventResponse) {}
+  // ListJobEvents lists the events a job received, newest first, with bodies
+  // redacted like task inputs. Requires scope read.
+  rpc ListJobEvents(ListJobEventsRequest) returns (ListJobEventsResponse) {}
+  // ListJobEventWaits lists the event waits of a job's runs, newest started
+  // first. Requires scope read.
+  rpc ListJobEventWaits(ListJobEventWaitsRequest) returns (ListJobEventWaitsResponse) {}
+}
+
+// EventWaitStatus is the state of an event wait step.
+enum EventWaitStatus {
+  EVENT_WAIT_STATUS_UNSPECIFIED = 0;
+  EVENT_WAIT_STATUS_WAITING = 1;
+  EVENT_WAIT_STATUS_RECEIVED = 2;
+  // The event did not arrive before the deadline.
+  EVENT_WAIT_STATUS_TIMED_OUT = 3;
+  // The run was cancelled or timed out while waiting.
+  EVENT_WAIT_STATUS_CANCELLED = 4;
+}
+
+// EventWait is the wait step of an event task.
+message EventWait {
+  string task_id = 1;
+  // The event name the task waits for.
+  string name = 2;
+  EventWaitStatus status = 3;
+  // Events received at or after this time count for the wait.
+  google.protobuf.Timestamp since = 4;
+  google.protobuf.Timestamp started_at = 5;
+  google.protobuf.Timestamp deadline = 6;
+  // When the event that ended the wait was received. Unset unless received.
+  google.protobuf.Timestamp received_at = 7;
+  // The event that ended the wait. Empty unless received.
+  string event_id = 8;
+  // The run the wait belongs to. Set by ListJobEventWaits and GetRun.
+  string run_id = 9;
+}
+
+// JobEvent is an event a job received.
+message JobEvent {
+  string id = 1;
+  string name = 2;
+  google.protobuf.Timestamp received_at = 3;
+  // "webhook" or "api".
+  string source = 4;
+  // The body with secret-looking values redacted (as task inputs are).
+  google.protobuf.Value body = 5;
+}
+
+message ListJobEventsRequest {
+  string job_name = 1;
+  // Optional: only events of this name.
+  string name = 2;
+  // Default 50, at most 200.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListJobEventsResponse {
+  // Newest first.
+  repeated JobEvent events = 1;
+  string next_page_token = 2;
+}
+
+message ListJobEventWaitsRequest {
+  string job_name = 1;
+  // Only waits still waiting on runs that are not finished.
+  bool open_only = 2;
+  // Default 50, at most 200.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+
+message ListJobEventWaitsResponse {
+  // Newest started first.
+  repeated EventWait waits = 1;
+  string next_page_token = 2;
+}
+
+message SendEventRequest {
+  string job_name = 1;
+  // Matches ^[a-z][a-z0-9_]{0,62}$.
+  string name = 2;
+  // Any JSON value of at most 64 KiB as compact JSON. Unset is null.
+  google.protobuf.Value body = 3;
+}
+
+message SendEventResponse {
+  string event_id = 1;
+  // The runs the event was signalled to.
+  repeated string delivered_to = 2;
 }
 
 // ApprovalStatus is the state of an approval step.
@@ -168,6 +264,12 @@ message Run {
   string retry_of_run_id = 13;
   // Set when the retry started from a task: that task's id.
   string retry_from_task_id = 14;
+  // Set only on a run that went past its job's late_after: the time it was
+  // due to be done (its reference time plus late_after).
+  google.protobuf.Timestamp late_at = 15;
+  // Set with late_at: how late the run is. For a run still going it is the
+  // time since late_at; for a finished run it is finished_at - late_at.
+  google.protobuf.Duration late_by = 16;
 }
 
 // TaskRun is one attempt of one task of a run.
@@ -223,6 +325,15 @@ message ListRunsRequest {
   string page_token = 6;
   // Only runs with one of these triggers.
   repeated RunTrigger triggers = 7;
+  // Only runs that went past their job's late_after.
+  bool late = 8;
+  // Only runs with an approval in status waiting.
+  bool waiting_for_approval = 9;
+  // Only runs with an event wait in status waiting. When both waiting
+  // filters are set, runs waiting for either are returned.
+  bool waiting_for_event = 10;
+  // Failed runs whose stored cause is one of these; empty: no filter.
+  repeated FailureClass failure_classes = 11;
 }
 
 message ListRunsResponse {
@@ -241,6 +352,8 @@ message GetRunResponse {
   Usage usage = 3;
   // The run's approval steps, in the order they were requested.
   repeated Approval approvals = 4;
+  // The run's event waits, in the order they started.
+  repeated EventWait event_waits = 5;
 }
 
 message CancelRunRequest {
@@ -320,6 +433,8 @@ enum FailureClass {
   FAILURE_CLASS_CODE_EXCEPTION = 6;
   // The task or the run was cancelled.
   FAILURE_CLASS_CANCELLED = 7;
+  // An event task's timeout passed before its event arrived.
+  FAILURE_CLASS_EVENT_NOT_RECEIVED = 8;
 }
 
 // LlmSummaryStatus says whether an explanation has a language model summary.

@@ -2,21 +2,41 @@ import { Code, ConnectError, createClient, type Client, type Interceptor, type T
 import { createConnectTransport } from "@connectrpc/connect-web";
 
 import { AuthService } from "./gen/ajs/v1/auth_pb";
+import { CalendarService } from "./gen/ajs/v1/calendar_pb";
+import { InsightsService } from "./gen/ajs/v1/insights_pb";
 import { JobService } from "./gen/ajs/v1/job_pb";
+import { NotificationService } from "./gen/ajs/v1/notification_pb";
 import { RunService } from "./gen/ajs/v1/run_pb";
-import { Scope } from "./gen/ajs/v1/token_pb";
+import { ScheduleService } from "./gen/ajs/v1/schedule_pb";
+import { Scope, TokenService } from "./gen/ajs/v1/token_pb";
+import { WebhookService } from "./gen/ajs/v1/webhook_pb";
+import { WorkerService } from "./gen/ajs/v1/worker_pb";
 
 export type Clients = {
   auth: Client<typeof AuthService>;
+  calendars: Client<typeof CalendarService>;
+  insights: Client<typeof InsightsService>;
   jobs: Client<typeof JobService>;
+  notifications: Client<typeof NotificationService>;
   runs: Client<typeof RunService>;
+  schedules: Client<typeof ScheduleService>;
+  tokens: Client<typeof TokenService>;
+  webhooks: Client<typeof WebhookService>;
+  workers: Client<typeof WorkerService>;
 };
 
 export function makeClients(transport: Transport): Clients {
   return {
     auth: createClient(AuthService, transport),
+    calendars: createClient(CalendarService, transport),
+    insights: createClient(InsightsService, transport),
     jobs: createClient(JobService, transport),
+    notifications: createClient(NotificationService, transport),
     runs: createClient(RunService, transport),
+    schedules: createClient(ScheduleService, transport),
+    tokens: createClient(TokenService, transport),
+    webhooks: createClient(WebhookService, transport),
+    workers: createClient(WorkerService, transport),
   };
 }
 

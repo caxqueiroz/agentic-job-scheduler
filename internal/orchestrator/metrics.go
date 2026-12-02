@@ -25,6 +25,7 @@ var runDurationBuckets = []float64{1, 5, 15, 30, 60, 300, 900, 1800, 3600, 10800
 type Metrics struct {
 	runsFinished metric.Int64Counter
 	runDuration  metric.Float64Histogram
+	runsLate     metric.Int64Counter
 	taskAttempts metric.Int64Counter
 	llmTokens    metric.Int64Counter
 	llmCost      metric.Int64Counter
@@ -38,6 +39,7 @@ type Metrics struct {
 var knownErrorTypes = map[string]bool{
 	ErrTypeBinding: true, ErrTypeIdempotencyKey: true, ErrTypeInvalidApproval: true, ErrTypeInvalidResult: true,
 	ErrTypeUnsupportedFanOut: true, ErrTypeUnsupportedKind: true, ErrTypeRateLimited: true, "ProviderError": true,
+	ErrTypeEventNotReceived: true, ErrTypeEventWaitUnavailable: true, ErrTypeInvalidEvent: true,
 	"ModelRefusal": true, "AgentConfigError": true, "InvalidModelOutput": true, "InvalidToolArguments": true,
 	"ToolError": true, "ToolTimeout": true, "UnknownTool": true, "InvalidInput": true, "Timeout": true,
 	"InvalidTaskInput": true, "InvalidOutput": true, "OutputTooLarge": true, "AgentTaskError": true,
@@ -72,6 +74,10 @@ func NewMetrics(m metric.Meter) (*Metrics, error) {
 		metric.WithDescription("Time from a run's start to its end."),
 		metric.WithExplicitBucketBoundaries(runDurationBuckets...)); err != nil {
 		return nil, fmt.Errorf("create run duration histogram: %w", err)
+	}
+	if x.runsLate, err = m.Int64Counter("ajs_runs_late",
+		metric.WithDescription("Runs that went past their job's late_after.")); err != nil {
+		return nil, fmt.Errorf("create runs late counter: %w", err)
 	}
 	if x.taskAttempts, err = m.Int64Counter("ajs_task_attempts",
 		metric.WithDescription("Task attempts that ran and ended, by status and error type.")); err != nil {
@@ -112,6 +118,15 @@ func (m *Metrics) runFinished(ctx context.Context, status, trigger string, d tim
 	attrs := metric.WithAttributes(attribute.String("status", status), attribute.String("trigger", trigger))
 	m.runsFinished.Add(ctx, 1, attrs)
 	m.runDuration.Record(ctx, d.Seconds(), attrs)
+}
+
+// runLate counts a run the index just flagged late. Its only label is the
+// trigger: no run, namespace or job label.
+func (m *Metrics) runLate(ctx context.Context, trigger string) {
+	if m == nil {
+		return
+	}
+	m.runsLate.Add(ctx, 1, metric.WithAttributes(attribute.String("trigger", trigger)))
 }
 
 // taskAttempt records an attempt that ran and ended, and its usage. Skipped

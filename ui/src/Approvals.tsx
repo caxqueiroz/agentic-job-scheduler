@@ -1,11 +1,15 @@
-import { useState } from "react";
-import { Link } from "react-router";
+import { Box, Button, Field, Heading, HStack, Text, Textarea } from "@chakra-ui/react";
+import { useState, type ReactNode } from "react";
 
 import { errorMessage } from "./api";
-import { Badge, ErrorBox, Facts } from "./components";
-import { formatTime, none } from "./format";
+import { none } from "./format";
 import { ApprovalStatus, type Approval } from "./gen/ajs/v1/run_pb";
 import { approvalStatus } from "./status";
+import { AppLink } from "./ui/AppLink";
+import { ErrorState } from "./ui/States";
+import { Facts } from "./ui/Section";
+import { StatusBadge } from "./ui/StatusBadge";
+import { When } from "./ui/When";
 import { useClients } from "./useSession";
 
 type Props = {
@@ -17,13 +21,19 @@ type Props = {
   onDecided: () => void;
   // Link each approval to its task page.
   linkTasks?: boolean;
+  // The URL of a task's page; the run page gives one that keeps ?pane and
+  // the other view parameters. Without it the plain task URL is used.
+  taskHref?: (rowId: string) => string;
+  // When set, a token that may not decide sees Approve and Reject disabled
+  // with this reason as their title, instead of a note.
+  disabledReason?: string;
 };
 
 // Approvals lists a run's approval steps. A waiting step gets Approve and
 // Reject when the token may decide.
-export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true }: Props) {
+export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = true, taskHref, disabledReason }: Props) {
   if (approvals.length === 0) {
-    return <p className="muted">This run has no approval steps.</p>;
+    return <Text color="fg.muted">This run has no approval steps.</Text>;
   }
   return (
     <>
@@ -35,6 +45,8 @@ export function Approvals({ runId, approvals, canDecide, onDecided, linkTasks = 
           canDecide={canDecide}
           onDecided={onDecided}
           linkTask={linkTasks}
+          taskHref={taskHref}
+          disabledReason={disabledReason}
         />
       ))}
     </>
@@ -47,18 +59,22 @@ function ApprovalItem({
   canDecide,
   onDecided,
   linkTask,
+  taskHref,
+  disabledReason,
 }: {
   runId: string;
   approval: Approval;
   canDecide: boolean;
   onDecided: () => void;
   linkTask: boolean;
+  taskHref?: (rowId: string) => string;
+  disabledReason?: string;
 }) {
   const { runs } = useClients();
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [label, tone] = approvalStatus(a.status);
+  const [label] = approvalStatus(a.status);
   const waiting = a.status === ApprovalStatus.WAITING;
 
   const decide = async (approve: boolean) => {
@@ -78,50 +94,63 @@ function ApprovalItem({
 
   const decided = a.decidedAt !== undefined;
   return (
-    <div className="approval" aria-label={`Approval ${a.taskId}`} role="group">
-      <h3>
+    <Box role="group" aria-label={`Approval ${a.taskId}`} _notFirst={{ mt: "4", pt: "4", borderTopWidth: "1px" }}>
+      <Heading as="h3" size="sm" mb="1">
         {linkTask ? (
-          <Link to={`/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} className="mono">
+          <AppLink to={taskHref ? taskHref(a.taskId) : `/runs/${runId}/tasks/${encodeURIComponent(a.taskId)}`} mono>
             {a.taskId}
-          </Link>
+          </AppLink>
         ) : (
-          <span className="mono">{a.taskId}</span>
+          <Text as="span" fontFamily="mono">
+            {a.taskId}
+          </Text>
         )}{" "}
-        <Badge label={label} tone={tone} />
-      </h3>
-      {a.message && <p className="approval-message">{a.message}</p>}
+        <StatusBadge status={label} />
+      </Heading>
+      {a.message && <Text mb="2">{a.message}</Text>}
       <Facts
         items={[
-          ["Requested", formatTime(a.requestedAt)],
-          ["Expires", a.expiresAt ? formatTime(a.expiresAt) : "never"],
+          ["Requested", <When at={a.requestedAt} />],
+          ["Expires", a.expiresAt ? <When at={a.expiresAt} /> : "never"],
           ["On timeout", a.onTimeout || none],
           ...(decided || a.decidedBy
             ? ([
                 ["Decided by", a.decidedBy || none],
-                ["Decided", formatTime(a.decidedAt)],
-              ] as [string, string][])
+                ["Decided", <When at={a.decidedAt} />],
+              ] as [string, ReactNode][])
             : []),
-          ...(a.comment ? ([["Comment", a.comment]] as [string, string][]) : []),
+          ...(a.comment ? ([["Comment", a.comment]] as [string, ReactNode][]) : []),
         ]}
       />
-      {waiting && canDecide && (
-        <div className="approval-decide">
-          <label>
-            Comment
-            <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
-          </label>
-          <div className="actions">
-            <button type="button" onClick={() => void decide(true)} disabled={busy}>
+      {waiting && (canDecide || disabledReason) && (
+        <Box mt="3">
+          <Field.Root maxW="md" mb="2" disabled={!canDecide}>
+            <Field.Label>Comment</Field.Label>
+            <Textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="optional" rows={2} />
+          </Field.Root>
+          <HStack gap="2">
+            <Button size="sm" onClick={() => void decide(true)} disabled={busy || !canDecide} title={canDecide ? undefined : disabledReason}>
               Approve
-            </button>
-            <button type="button" className="danger" onClick={() => void decide(false)} disabled={busy}>
+            </Button>
+            <Button
+              size="sm"
+              colorPalette="red"
+              variant="outline"
+              onClick={() => void decide(false)}
+              disabled={busy || !canDecide}
+              title={canDecide ? undefined : disabledReason}
+            >
               Reject
-            </button>
-          </div>
-        </div>
+            </Button>
+          </HStack>
+        </Box>
       )}
-      {waiting && !canDecide && <p className="muted">Deciding needs a token with the approve scope.</p>}
-      <ErrorBox message={error} />
-    </div>
+      {waiting && !canDecide && !disabledReason && (
+        <Text color="fg.muted" mt="2">
+          Deciding needs a token with the approve scope.
+        </Text>
+      )}
+      {error && <ErrorState message={error} />}
+    </Box>
   );
 }

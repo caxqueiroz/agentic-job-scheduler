@@ -1,0 +1,353 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "ajs/v1/calendar.proto";
+import "ajs/v1/run.proto";
+import "ajs/v1/schedule.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// InsightsService answers the web UI's overview pages. Every call works in
+// the namespace of the caller's token and requires scope read.
+service InsightsService {
+  // GetSystemHealth reports the state of the API's parts and of the workers.
+  // A part that cannot be checked is UNKNOWN or DOWN; the call still succeeds.
+  rpc GetSystemHealth(GetSystemHealthRequest) returns (GetSystemHealthResponse) {}
+
+  // ListJobSummaries returns one page of the namespace's jobs with their
+  // schedule, next run, recent runs and outcome counts, by name.
+  rpc ListJobSummaries(ListJobSummariesRequest) returns (ListJobSummariesResponse) {}
+
+  // GetRunStats counts runs created in a range by status, per time bucket and
+  // in total, with duration percentiles, tokens and cost. Buckets without
+  // runs are included.
+  rpc GetRunStats(GetRunStatsRequest) returns (GetRunStatsResponse) {}
+
+  // ListSchedules returns every schedule of the namespace with its run times
+  // in a window, for the Schedules calendar and the Next runs list.
+  rpc ListSchedules(ListSchedulesRequest) returns (ListSchedulesResponse) {}
+
+  // GetTaskGrid returns a job's latest runs as columns and its tasks as rows,
+  // one cell per run and task, for the job page's Grid tab.
+  rpc GetTaskGrid(GetTaskGridRequest) returns (GetTaskGridResponse) {}
+
+  // GetTaskStats returns per-task duration percentiles, failures, tokens and
+  // cost of a job's runs created in a range, for the job page's Overview.
+  rpc GetTaskStats(GetTaskStatsRequest) returns (GetTaskStatsResponse) {}
+
+  // ListJobFailures returns a job's most recent failed runs with the failure
+  // class and a one-line explanation, for the job page's Overview. It never
+  // asks for a language model summary.
+  rpc ListJobFailures(ListJobFailuresRequest) returns (ListJobFailuresResponse) {}
+
+  // GetFailureStats returns where and when failed runs created in a range fall.
+  rpc GetFailureStats(GetFailureStatsRequest) returns (GetFailureStatsResponse) {}
+
+  // GetJobStats returns per-job run counts, failures, duration percentiles, tokens and cost in a range.
+  rpc GetJobStats(GetJobStatsRequest) returns (GetJobStatsResponse) {}
+}
+
+message GetFailureStatsRequest {
+  string job_name = 1;                // empty: every job
+  google.protobuf.Timestamp from = 2; // required, [from, to)
+  google.protobuf.Timestamp to = 3;   // required, at most 400 days after from
+  string time_zone = 4;               // IANA; empty means UTC
+}
+
+message JobDayFailures {
+  string job_name = 1;
+  google.protobuf.Timestamp day = 2;
+  int32 failed = 3;
+}
+
+message HourOfWeekFailures {
+  int32 weekday = 1; // 0 = Monday ... 6 = Sunday
+  int32 hour = 2;    // 0-23 local
+  int32 failed = 3;
+}
+
+message ClassFailures {
+  FailureClass failure_class = 1;
+  int32 failed = 2;
+}
+
+message GetFailureStatsResponse {
+  repeated JobDayFailures by_job_day = 1;          // non-zero cells only, ordered by job_name, day
+  repeated HourOfWeekFailures by_hour_of_week = 2; // non-zero cells only
+  repeated ClassFailures by_class = 3;             // non-zero, ordered by failed desc
+  int32 unclassified = 4;                          // failed runs with no stored class yet
+  int32 total = 5;
+}
+
+message GetJobStatsRequest {
+  google.protobuf.Timestamp from = 1;
+  google.protobuf.Timestamp to = 2;
+  string time_zone = 3;
+}
+
+message JobStats {
+  string job_name = 1;
+  int32 runs = 2;
+  int32 failed = 3;
+  google.protobuf.Duration duration_p50 = 4; // of succeeded runs; unset with none
+  google.protobuf.Duration duration_p95 = 5;
+  google.protobuf.Duration previous_p50 = 6; // previous equal-length period; unset unless both periods have >= 5 succeeded runs
+  int64 input_tokens = 7;
+  int64 output_tokens = 8;
+  int64 cost_pusd = 9;
+  bool cost_incomplete = 10;
+}
+
+message GetJobStatsResponse {
+  repeated JobStats jobs = 1; // jobs with >= 1 run in range, ordered by job_name
+}
+
+enum HealthState {
+  HEALTH_STATE_UNSPECIFIED = 0;
+  HEALTH_STATE_OK = 1;
+  HEALTH_STATE_DEGRADED = 2; // shown amber
+  HEALTH_STATE_DOWN = 3;     // shown red
+  HEALTH_STATE_UNKNOWN = 4;  // could not tell, e.g. Temporal unreachable or no pass yet
+  HEALTH_STATE_OFF = 5;      // turned off by configuration
+}
+
+message ComponentHealth {
+  // api, postgres, temporal, orchestrator, run_reconciler,
+  // schedule_reconciler or slack_sender.
+  string component = 1;
+  HealthState state = 2;
+  // Short text for people ("2 pollers", "last pass 4m ago"). Never a URL or secret.
+  string detail = 3;
+  google.protobuf.Timestamp last_ok_at = 4;
+  google.protobuf.Duration latency = 5;
+}
+
+message WorkerHealth {
+  HealthState state = 1;
+  // Jobs with a pending, running or cancelling run, or a scheduled run due within 1 h.
+  int32 active_jobs = 2;
+  int32 active_jobs_with_workers = 3;
+  // At most 20, by name.
+  repeated string jobs_without_workers = 4;
+}
+
+message GetSystemHealthRequest {}
+
+message GetSystemHealthResponse {
+  string api_version = 1;
+  // All seven components, in the order listed on ComponentHealth.component.
+  repeated ComponentHealth components = 2;
+  WorkerHealth workers = 3;
+  google.protobuf.Timestamp checked_at = 4;
+}
+
+message RunBrief {
+  string id = 1;
+  RunStatus status = 2;
+  google.protobuf.Timestamp created_at = 3;
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  // finished_at - started_at; for a run still going, now - started_at;
+  // unset before the run starts.
+  google.protobuf.Duration duration = 6;
+  // The run went past its job's late_after.
+  bool late = 7;
+}
+
+message JobSummary {
+  string name = 1;
+  int32 latest_version = 2;
+  // Unset when the job has no schedule. Its next_run_times is left empty.
+  JobSchedule schedule = 3;
+  // Unset without a schedule, when paused, or when no run falls in the next 400 days.
+  google.protobuf.Timestamp next_run_at = 4;
+  // Newest first, at most recent_runs. The latest run is recent_runs[0].
+  repeated RunBrief recent_runs = 5;
+  // Runs created since range_from that finished with each outcome.
+  int32 succeeded = 6;
+  int32 failed = 7;
+  int32 cancelled = 8;
+}
+
+message ListJobSummariesRequest {
+  // Default 25, at most 100.
+  int32 recent_runs = 1;
+  // Default 30 days ago.
+  google.protobuf.Timestamp range_from = 2;
+  // Case-insensitive substring of the job name; % and _ match themselves.
+  string name_contains = 3;
+  // Only jobs whose latest run has one of these statuses (jobs with no runs never match).
+  repeated RunStatus latest_statuses = 4;
+  // Only jobs with (true) or without (false) a schedule.
+  optional bool has_schedule = 5;
+  // Default 100, at most 500.
+  int32 page_size = 6;
+  string page_token = 7;
+}
+
+message ListJobSummariesResponse {
+  // By name.
+  repeated JobSummary jobs = 1;
+  string next_page_token = 2;
+}
+
+enum StatsBucket {
+  STATS_BUCKET_UNSPECIFIED = 0;
+  STATS_BUCKET_HOUR = 1;
+  STATS_BUCKET_DAY = 2;
+  STATS_BUCKET_WEEK = 3;  // ISO weeks, starting Monday
+  STATS_BUCKET_MONTH = 4;
+}
+
+message RunStats {
+  // Start of the bucket in the request's time zone; unset on the total.
+  google.protobuf.Timestamp start = 1;
+  int32 pending = 2;
+  int32 running = 3;
+  int32 cancelling = 4;
+  int32 succeeded = 5;
+  int32 failed = 6;
+  int32 cancelled = 7;
+  int32 late = 8;
+  // Of succeeded runs (finished_at - started_at); unset when there are none.
+  google.protobuf.Duration duration_p50 = 9;
+  google.protobuf.Duration duration_p95 = 10;
+  int64 input_tokens = 11;
+  int64 output_tokens = 12;
+  // Picodollars, as task usage stores them.
+  int64 cost_pusd = 13;
+  // Some run in the bucket has a call without a price (the GetRunUsage rule).
+  bool cost_incomplete = 14;
+}
+
+message GetRunStatsRequest {
+  // Empty: every job.
+  string job_name = 1;
+  // Required; runs created in [from, to).
+  google.protobuf.Timestamp from = 2;
+  // Required; after from, at most 400 days later.
+  google.protobuf.Timestamp to = 3;
+  // Required; at most 400 buckets.
+  StatsBucket bucket = 4;
+  // IANA zone for bucket boundaries; empty means UTC.
+  string time_zone = 5;
+}
+
+message GetRunStatsResponse {
+  // Every bucket from the one holding from to the one holding the instant
+  // before to, in order, empty buckets included.
+  repeated RunStats buckets = 1;
+  RunStats total = 2;
+}
+
+message ScheduledJob {
+  // next_run_times holds at most one time, the next run from now whatever the
+  // window is. It is empty when paused.
+  JobSchedule schedule = 1;
+  // Run start times in the window, ascending, at most 200. Empty when paused.
+  repeated google.protobuf.Timestamp run_times = 2;
+  // More than 200 runs fall in the window.
+  bool truncated = 3;
+  // Local dates (YYYY-MM-DD, schedule's zone) with at least one run in the
+  // window. Empty when paused. Lets a dense schedule show on every day.
+  repeated string run_dates = 4;
+  // Holidays of the schedule's calendar dated in the window (schedule's zone).
+  repeated Holiday holidays = 5;
+}
+
+message ListSchedulesRequest {
+  // Default now. Run times start at max(from, now): past runs are on the Runs page.
+  google.protobuf.Timestamp from = 1;
+  // Required; after from, at most 32 days (768 h) later.
+  google.protobuf.Timestamp to = 2;
+}
+
+message ListSchedulesResponse {
+  // Every schedule in the namespace, by job name; at most 1000.
+  repeated ScheduledJob schedules = 1;
+}
+
+message TaskCell {
+  // TASK_RUN_STATUS_UNSPECIFIED when the task did not run in this run (not in its version, or not reached).
+  TaskRunStatus status = 1;
+  // Attempts of the task (for fan-out: the most attempts of any instance).
+  int32 attempts = 2;
+  // Fan-out instances rolled into this cell; 0 for a plain task.
+  int32 instances = 3;
+  // First attempt's start and last attempt's finish (any instance).
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  // The outputs were reused from an earlier run (a retry from a later task).
+  bool reused = 6;
+}
+
+message GridRow {
+  string task_id = 1;
+  // One cell per run, in the order of GetTaskGridResponse.runs.
+  repeated TaskCell cells = 2;
+}
+
+message GetTaskGridRequest {
+  string job_name = 1;
+  // Default 25, at most 100.
+  int32 runs = 2;
+}
+
+message GetTaskGridResponse {
+  // Oldest first (left to right), at most `runs`.
+  repeated RunBrief runs = 1;
+  // Latest version's DAG order first, then tasks only older versions had, in first-seen order.
+  repeated GridRow rows = 2;
+}
+
+message TaskStats {
+  string task_id = 1;
+  // Runs in the range in which the task ran (its final status, instances rolled up).
+  int32 runs = 2;
+  int32 failed = 3;
+  // Of the final succeeded attempt (finished_at - started_at; fan-out: first start to last finish); unset with no successes.
+  google.protobuf.Duration duration_p50 = 4;
+  google.protobuf.Duration duration_p95 = 5;
+  // p50 in the previous period of equal length; unset unless both periods have >= 5 runs of the task.
+  google.protobuf.Duration previous_p50 = 6;
+  int64 input_tokens = 7;
+  int64 output_tokens = 8;
+  int64 cost_pusd = 9;
+  bool cost_incomplete = 10;
+}
+
+message GetTaskStatsRequest {
+  string job_name = 1;
+  // Required; [from, to), at most 400 days.
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+}
+
+message GetTaskStatsResponse {
+  // By duration_p50 descending, tasks without a p50 last, then by task_id.
+  repeated TaskStats tasks = 1;
+}
+
+message JobFailure {
+  string run_id = 1;
+  google.protobuf.Timestamp finished_at = 2;
+  FailureClass failure_class = 3;
+  // The task the explanation blames; empty for a run-level failure.
+  string task_id = 4;
+  // One line, redacted (the explanation's summary line).
+  string summary = 5;
+}
+
+message ListJobFailuresRequest {
+  string job_name = 1;
+  // Default 5, at most 20.
+  int32 limit = 2;
+}
+
+message ListJobFailuresResponse {
+  // Newest first.
+  repeated JobFailure failures = 1;
+}

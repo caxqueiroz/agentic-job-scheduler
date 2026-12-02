@@ -38,6 +38,21 @@ message JobSchedule {
   // ID of the Temporal Schedule.
   string temporal_schedule_id = 9;
   google.protobuf.Timestamp updated_at = 10;
+  // The calendar the schedule runs on; empty when it names none.
+  string calendar = 11;
+  // Set instead of cron for "the Nth business day of the month" schedules.
+  BusinessDay business_day = 12;
+  // The rule in words, e.g. "1st business day of the month at 10:00,
+  // America/Sao_Paulo, calendar br".
+  string description = 13;
+  // The next (at most 20) times a run starts, computed from the schedule
+  // and its calendar.
+  repeated google.protobuf.Timestamp next_run_times = 14;
+  bool next_run_times_unavailable = 15;
+  // Set from 60 days before the calendar's holiday list runs out, e.g.
+  // "calendar br has holidays only through 2026-12-31; runs after that
+  // ignore holidays".
+  string coverage_warning = 16;
 }
 
 message GetScheduleRequest {

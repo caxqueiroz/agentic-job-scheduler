@@ -40,7 +40,9 @@ tokens in your secret store; nothing in this repository holds real ones.
 **API** ([api.md](api.md#configuration)): `DATABASE_URL` (required),
 `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`, `TEMPORAL_TASK_QUEUE` (default
 `ajs-orchestrator`, must match the orchestrator), `PORT`, `METRICS_PORT`,
-`AJS_RECONCILE_INTERVAL`, `AJS_EXPLAIN_LLM_SUMMARY` (default `false`).
+`AJS_RECONCILE_INTERVAL`, `AJS_FAILURE_CLASSIFIER_INTERVAL` (default `30s`),
+`AJS_EXPLAIN_LLM_SUMMARY` (default `false`),
+and for [Slack alerts](#slack-alerts) `AJS_SECRET_KEY` and `AJS_UI_URL`.
 
 **Orchestrator** ([orchestrator.md](orchestrator.md#configuration)):
 `DATABASE_URL`, `TEMPORAL_ADDRESS`, `TEMPORAL_NAMESPACE`,
@@ -118,6 +120,68 @@ Rolling out new code:
 - Alternatively, give the new code a new job name, so it gets its own task
   queue, and retire the old job once its runs are done.
 
+When a release adds a migration, upgrade in the order given under
+[Slack alerts](#rollout-order).
+
+## Slack alerts
+
+A namespace can send run late, run failed and calendar coverage alerts to a
+Slack incoming webhook (`ajs notifications`, see [cli.md](cli.md#slack-alerts)).
+The webhook URL is stored encrypted, so the API needs a key:
+
+| Variable | Meaning |
+|----------|---------|
+| `AJS_SECRET_KEY` | Base64 of exactly 32 bytes. Make one with `openssl rand -base64 32`. Without it alerts are off: the API starts, logs `slack alerts off`, sends nothing, and setting or testing a webhook answers `failed_precondition`. Every API replica needs the same key |
+| `AJS_UI_URL` | The UI's base URL, for the link to the run in each alert (`AJS_UI_URL/runs/<id>`). Unset, alerts have no link |
+| `AJS_SLACK_URL_OVERRIDE` | Local stacks only: post alerts to this URL instead of the stored webhook, so tests never reach Slack |
+
+Keep the key in your secret store. The webhook URL can't be recovered from
+the database without it: if the key is lost or changed, the stored webhooks
+can't be opened and each namespace has to set its webhook again
+(`ajs notifications slack set`).
+
+### Rollout order
+
+Do it in this order, one step at a time:
+
+1. Apply migration 00090. Either run `make migrate-up` from the new
+   release's checkout (`DATABASE_URL` set), or start a single API of the
+   new release with `AJS_MIGRATE=up`. Only the new API embeds 00090, so
+   the second way already starts one new API; that is safe, because the new
+   API works with the old orchestrators. Upgrade nothing else until it has
+   started.
+2. Upgrade the orchestrators.
+3. Upgrade the rest of the API replicas (with `AJS_SECRET_KEY` and
+   `AJS_UI_URL`).
+
+Never run a new orchestrator on a database without 00090. Its statements
+that end a run (succeeded, failed or cancelled) and that mark a run late
+write to the new tables, so on the old schema every one of them fails. The
+run ends in Temporal, but the index never records it: the run stays `running` in the UI, `ListRuns` and MCP for good, and its end metrics
+(`ajs_runs_finished`, `ajs_run_duration`, and `ajs_runs_late` for a late
+flag) are never counted. Nothing repairs these runs later.
+
+To roll back, go in the reverse order: roll back the orchestrators first,
+then the API (the new API reads the new tables, and with `AJS_MIGRATE=up`
+applies 00090 again when it starts), and only then roll back migration
+00090 (`make migrate-down` from the new release's checkout). Rolling 00090
+back under new orchestrators leaves runs stuck as `running` in the same
+way.
+
+An orchestrator without late runs also fails a job with `late_after` at
+load (`load run: decode job spec: unknown field`), so deploy such a job only
+after step 2.
+
+### Alerts in operation
+
+The API sends the alerts, from a queue in Postgres; several replicas share
+it. A failed post is retried with a growing delay and given up 24 hours
+after the alert was queued. The counter `ajs_notifications_total` on the
+API's `/metrics` has labels `event` and `outcome` (`sent`, `retry`,
+`failed`, `dropped`); `ajs notifications test` counts as event `test`. Alert
+text has the job name, run ID and the event in words, never inputs, outputs,
+logs or errors, and the webhook URL is never logged.
+
 ## Bring it up
 
 1. **Database.** Apply the migrations with goose
@@ -160,3 +224,14 @@ Rolling out new code:
   `AJS_EXPLAIN_LLM_SUMMARY=true` and the explainer runs.
 - **Schedules:** pause one with `ScheduleService/PauseSchedule` (scope
   `run`); it stays paused across deploys.
+
+### Component heartbeats
+
+The run reconciler, the schedule reconciler and the Slack sender each record
+their last good pass in the `component_heartbeats` table (one row per
+component and replica; it is system data, with no namespace). Home's health
+tiles show the newest pass across replicas: amber when it is older than 3
+loop intervals and red when it is older than 10. A replica that dies leaves
+its rows behind; rows older than 1 day are pruned. A component with no row
+yet shows as unknown ("no pass yet"), and the Slack sender shows as off when
+`AJS_SECRET_KEY` is not set.

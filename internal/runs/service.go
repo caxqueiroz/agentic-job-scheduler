@@ -64,6 +64,9 @@ type Config struct {
 	BatchSize int32
 	// Now returns the current time (tests). Default time.Now.
 	Now func() time.Time
+	// OnPass, when set, is called by RunReconciler after each pass that
+	// returned no error, with the loop's interval.
+	OnPass func(ctx context.Context, interval time.Duration)
 }
 
 func (c Config) withDefaults() Config {
@@ -90,6 +93,7 @@ func (c Config) withDefaults() Config {
 // status written by the orchestrator.
 type Service struct {
 	q        db.Querier
+	events   EventStore
 	launcher Launcher
 	logger   *slog.Logger
 	cfg      Config
@@ -105,7 +109,7 @@ func NewService(q db.Querier, l Launcher, logger *slog.Logger, cfg Config) *Serv
 		metric.WithDescription("Workflow start attempts by outcome (accepted, rejected, ambiguous)."))
 	reconcile, _ := meter.Int64Counter("ajs.run.reconcile.actions",
 		metric.WithDescription("Reconciler actions by kind."))
-	return &Service{q: q, launcher: l, logger: logger, cfg: cfg.withDefaults(), starts: starts, reconcile: reconcile}
+	return &Service{q: q, events: q, launcher: l, logger: logger, cfg: cfg.withDefaults(), starts: starts, reconcile: reconcile}
 }
 
 // Launch starts the workflow of a pending run and records the outcome. It
@@ -292,8 +296,14 @@ func (s *Service) RunReconciler(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if _, err := s.ReconcileOnce(ctx); err != nil && ctx.Err() == nil {
-				s.logger.WarnContext(ctx, "reconcile pass failed", "error", err)
+			if _, err := s.ReconcileOnce(ctx); err != nil {
+				if ctx.Err() == nil {
+					s.logger.WarnContext(ctx, "reconcile pass failed", "error", err)
+				}
+				continue
+			}
+			if s.cfg.OnPass != nil {
+				s.cfg.OnPass(ctx, interval)
 			}
 		}
 	}

@@ -21,10 +21,10 @@ A request without a token, or with an unknown or revoked token, gets
 
 | Scope | Methods |
 |-------|---------|
-| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure`, `ScheduleService.GetSchedule` |
-| `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
+| `read` | `HealthService.Check`, `AuthService.WhoAmI`, `CalendarService.ListCalendars/GetCalendar`, `JobService.ListJobs/GetJob/ListJobVersions/GetJobVersion`, `RunService.ListRuns/GetRun/ListTaskLogs/ExplainFailure/ListJobEvents/ListJobEventWaits`, `InsightsService.*`, `ScheduleService.GetSchedule` |
+| `run` | `RunService.StartRun`, `RunService.CancelRun`, `RunService.RetryRun`, `RunService.SendEvent`, `WorkerService.*`, `ScheduleService.PauseSchedule/ResumeSchedule` |
 | `approve` | `RunService.Approve`, `RunService.Reject` |
-| `admin` | `JobService.DeployJobVersion/DeleteJob`, `TokenService.*`, `WebhookService.*`, and every other scope |
+| `admin` | `JobService.DeployJobVersion/DeleteJob`, `CalendarService.CreateCalendar/UpdateCalendar/SetHolidays/DeleteCalendar`, `TokenService.*`, `WebhookService.*` (including the event webhooks and `ListWebhooks`), and every other scope |
 
 Tokens belong to a namespace. Every call works only on the namespace of its
 token: no request carries a namespace, and data of another namespace answers
@@ -56,7 +56,60 @@ AJS_TOKEN=ajs_... ajs token create --api http://127.0.0.1:8080 \
 ## Services
 
 **AuthService.** `WhoAmI` returns the namespace, scopes and ID of the
-caller's token. The UI calls it to sign in and to show the namespace.
+caller's token, and `token_name`, the token's name. The UI calls it to
+sign in and to show the namespace and the token name.
+
+**InsightsService.** The read-side views behind the UI's Home, Jobs and
+Schedules pages. Every RPC needs scope `read` and is scoped to the token's
+namespace. The aggregate RPCs take an IANA `time_zone`, and their buckets
+start at local midnight or hour in that zone.
+
+- `GetSystemHealth` returns the state of each part (`ok`, `degraded`, `down`,
+  `unknown` or `off`) with a short detail that never carries a URL or a
+  secret: API, Postgres, Temporal, orchestrator, the run reconciler, the
+  schedule reconciler, the Slack sender, and the workers. A job counts
+  against worker health only when it has a pending or running run, or a
+  scheduled run due within 1 hour; the API caches Temporal's answer about
+  pollers for 30 seconds. With Temporal down the call still answers, with
+  the Temporal, orchestrator and workers parts `unknown` or `down`.
+- `ListJobSummaries` returns one row per job: latest version, schedule,
+  next run, the most recent runs and the counts of succeeded, failed and
+  cancelled runs over the range. At most 100 recent runs per job
+  (`recent_runs`). It filters by name, latest status and whether the job
+  has a schedule, and pages with `page_token`.
+- `GetRunStats` returns run counts, duration percentiles, tokens and cost per
+  bucket (hour, day, week or month) over a range, for one job or the namespace. A
+  range is at most 400 days and at most 400 buckets.
+- `GetFailureStats` returns where and when failed runs created in a range
+  fall, for one job or the namespace: counts by job and day, by hour of the
+  week (Monday 0, local hour), by stored failure class, the number still
+  without a class (`unclassified`, the classifier has not reached them) and
+  the `total`. Only non-zero cells are listed. A range is at most 400 days.
+- `GetJobStats` returns, per job with at least one run in the range, run and
+  failure counts, duration p50 and p95 of succeeded runs, tokens and cost.
+  The previous period's p50 is reported only when both periods have at least
+  5 succeeded runs. Jobs are ordered by name.
+- `ListSchedules` returns every schedule of the namespace with its run times
+  in a window. The window is at most 32 days (768 hours, so a local month
+  with a fall-back hour fits) and each schedule gets at most 200 times; when
+  there are more, `truncated` is set and `run_dates` lists each local date
+  with a run, so a dense schedule such as `* * * * *` still shows on every
+  day.
+
+The job page's tabs use these RPCs (all `read`, all scoped to the namespace):
+
+- `GetTaskGrid` returns the last `runs` runs of a job (default 25, at most
+  100; oldest first) as columns and its tasks as rows: the union of every
+  version's tasks, the latest version's order first. A cell is empty for a
+  task the run's version did not have. Fan-out instances (`task[i]`) roll up
+  under their base task: pending or running wins, then failed, then
+  cancelled, else succeeded.
+- `GetTaskStats` returns, per task, run counts, duration percentiles, tokens
+  and cost over a range of at most 400 days. The previous period's p50 is
+  reported only when both periods have at least 5 runs of the task.
+- `ListJobFailures` lists a job's recent failed runs with a one-line,
+  redacted summary (default 5, at most 20). It never calls the language
+  model summarizer.
 
 **JobService.** `DeployJobVersion` stores a job spec (JSON, from the Python
 SDK) and a code reference (a container image or package version) as a new,
@@ -104,8 +157,23 @@ input schema. Errors name the input location and the failed keyword, never
 the value. It records the run, then starts the `RunJob` Temporal workflow on
 the `ajs-orchestrator` task queue with workflow ID `run-<run id>` (see
 [orchestrator.md](orchestrator.md) for what the workflow does).
-`ListRuns` filters by job, statuses, triggers and creation time, newest
-first.
+`ListRuns` filters by job, statuses, triggers, creation time, `late`
+(only runs that went past their job's `late_after`), `waiting_for_approval`
+(runs with an approval still waiting), `waiting_for_event` (runs waiting
+for an event) and `failure_classes` (failed runs whose stored cause is one of
+these), newest first. A background classifier in the API stores each failed
+run's cause in `run_failure_classes` with the same rules as
+`ExplainFailure` (never a language model), one namespace at a time. When
+the API starts it works through each namespace's failed runs without a
+cause, newest first, a batch per pass; once done it reads only failures
+settled since its last pass (less a 10-minute margin), and the next start
+picks up any older run still left. A run it cannot explain is stored as
+`FAILURE_CLASS_UNSPECIFIED`; a run it could not read for a database error
+is tried again on the next pass. Once the backlog is done, a fresh failure
+matches the filter within one `AJS_FAILURE_CLASSIFIER_INTERVAL`.
+A late run has `Run.late_at`, the time it was due, and `Run.late_by`, how
+late it is: until it ends, now minus `late_at`; after, `finished_at` minus
+`late_at`.
 `GetRun` returns the run with its task attempts, the outputs of each
 succeeded attempt, and the inputs each attempt was started with as the
 orchestrator recorded them, with secrets redacted the same way as in
@@ -114,6 +182,23 @@ orchestrator recorded them, with secrets redacted the same way as in
 attempt, seq) order, optionally for one task, item or attempt. Each line has
 a `task_row_id` that matches the task attempt in `GetRun` (`fetch[2]` for item
 2 of a fan-out task).
+
+`SendEvent` (scope `run`; request `{job_name, name, body}`) stores an event
+for a job and signals every run of that job that is waiting for an event of
+this name. The answer is `{event_id, delivered_to}`, the IDs of the runs
+signalled; it is empty when none was waiting, and the event still counts for
+waits that start within their `accept_since`. The name matches
+`^[a-z][a-z0-9_]{0,62}$`. The body is any JSON value of at most 64 KiB
+(larger is `invalid_argument`, `event body is larger than 64 KiB`); unset is
+`null`. The body goes through `google.protobuf.Value`: integers above 2^53
+lose precision (they become doubles) and object keys are stored sorted, not
+in the sender's order. The order is fixed: store the event, list the open waits, signal
+them, so a wait that opens in between finds the stored event. A run that
+finished between the listing and the signal is left out without an error.
+`GetRun` returns the run's `event_waits` (task, event name, status
+`waiting`, `received`, `timed_out` or `cancelled`, the window start, the
+deadline and, once received, the event's ID and time). Event bodies are
+never logged.
 
 Run statuses: `pending`, `running`, `cancelling`, `succeeded`, `failed`,
 `cancelled`.
@@ -189,6 +274,8 @@ refused there, because only the server starts those runs. The trigger a
 caller declares is not checked: tokens do not say whether they belong to a
 person, a program or an agent.
 
+**CalendarService.** See [Calendars](#calendars).
+
 **ScheduleService.** See [Schedules](#schedules).
 
 **WebhookService** (admin). See [Webhooks](#webhooks).
@@ -208,6 +295,56 @@ in the caller's namespace.
 
 Lists take `page_size` (default 50, at most 500) and return a
 `next_page_token`.
+
+## Calendars
+
+A business calendar says which days of a namespace are business days: not
+a weekend day and not a holiday. Teams enter their own holidays; nothing is
+built in or fetched. A schedule can name a calendar to run on business days
+only (see [Schedules](#schedules)).
+
+- Names are 1-63 lower-case letters, digits or `-`, starting with a letter,
+  unique in the namespace, and never change. Another namespace's calendar
+  answers `not_found`.
+- Weekend days are ISO weekdays (`WEEKDAY_MONDAY` ... `WEEKDAY_SUNDAY`);
+  `CreateCalendar` without any means Saturday and Sunday. At least one day
+  of the week must stay a business day. `UpdateCalendar` changes only the
+  weekend days.
+- Dates are civil dates, `YYYY-MM-DD`, with no time zone.
+- `SetHolidays` replaces the holidays between `from` and `to` (inclusive,
+  at most 3660 days apart) with the ones given (at most 400, each inside the
+  range, names of 1-100 characters without control characters) and sets
+  `holidays_through`, in one transaction. Holidays outside the range are
+  kept, so the yearly update is one call per year and can be repeated.
+- `holidays_through` is the last date the team says the list is complete
+  for. It is set explicitly, never guessed from the last holiday, since a
+  year may have no holidays left. Empty means no holidays were entered.
+- `GetCalendar` returns the holidays, all of them or (`year`) one year's.
+  `ListCalendars` pages by name and leaves the holidays out.
+
+## Notifications
+
+**NotificationService** (admin) manages a namespace's Slack alerts: `run_late`,
+`run_failed` (any trigger; a run waiting for an event that never came is a
+failure, a cancelled run is not) and `calendar_coverage_ending`.
+
+- `SetSlackWebhook` takes `url`, `events` (empty: all three) and `jobs`
+  (empty: every job; the filter applies to run alerts only; an unknown job
+  is `invalid_argument`), replacing earlier settings. The URL must be
+  `https://hooks.slack.com/services/...` (no port, no userinfo), else
+  `invalid_argument`. It is stored encrypted; `GetNotificationSettings`
+  returns only `slack_set`, `slack_host`, `events`, `jobs` and
+  `updated_at`, and the URL never appears in a response, log or error.
+- `DeleteSlackWebhook` removes the settings and drops alerts not yet sent;
+  with nothing set it answers `not_found`.
+- `SendTestNotification` posts a test alert now and returns `slack_status`.
+  With no webhook it is `failed_precondition` ("no Slack webhook is set");
+  when Slack refuses it is `unavailable` ("slack answered HTTP 404").
+- Without `AJS_SECRET_KEY` on the API, set and test answer
+  `failed_precondition`.
+
+Alerts are queued once per event (retries and replays do not repeat them)
+and sent by the API with retries for 24 hours.
 
 ## Schedules
 
@@ -238,6 +375,41 @@ Deploying a version without a schedule removes it, and so does
   `running`, with trigger `schedule` and the workflow ID Temporal gave it
   (`<schedule id>-<time>`). The API's reconciler never starts it.
 
+### Business days
+
+A schedule can name a `calendar` of the namespace. With a `cron`, the job
+runs at every cron time whose local date (in the schedule's time zone) is a
+business day. With `businessDay` instead of `cron`, it runs on the Nth
+business day of each month at a time of day; `n` is 1..23, or -1..-23 from
+the end of the month, and a month without that many business days is
+skipped:
+
+```json
+{"cron": "0 5 * * *", "timezone": "America/Sao_Paulo", "calendar": "br"}
+{"timezone": "America/Sao_Paulo", "calendar": "br", "businessDay": {"n": 1, "at": "10:00"}}
+```
+
+- Deploying fails with `invalid_argument` when the calendar doesn't exist
+  in the namespace, when `cron` and `businessDay` are both set, when
+  `businessDay` has no calendar, or when the calendar's weekend days leave
+  no month with that many business days.
+- The API computes the run times 13 months ahead and writes them into the
+  Temporal Schedule: skipped weekend days and holidays for a cron, one
+  entry per run for a business day. Changing the calendar's weekend days or
+  holidays re-applies every schedule that names it, and the reconciler
+  re-applies a schedule 30 days before its 13 months run out.
+- `GetSchedule` (and the deploy response) show the `calendar`,
+  `businessDay`, the rule in words (`description`, e.g. "1st business day of
+  the month at 10:00 (America/Sao_Paulo, calendar br)") and the next 20 run
+  times (`next_run_times`). The API computes them from the schedule and its
+  calendar, so they are there when Temporal is down and they skip holidays
+  the same way the Temporal Schedule does.
+- After the calendar's `holidays_through`, runs skip weekend days only.
+  From 60 days before, the schedule carries a `coverage_warning`: "calendar
+  br has holidays only through 2026-12-31; runs after that ignore holidays".
+- `CalendarService.DeleteCalendar` fails with `failed_precondition` while a
+  job's current schedule names the calendar, naming the jobs.
+
 How changes reach Temporal: deploys, pauses and resumes only change the
 job's row in `job_schedules` and bump its generation. The API then applies the
 row to Temporal while holding the row's lock and marks that generation
@@ -252,6 +424,25 @@ schedule for the job, in case a create whose outcome was unknown landed late.
 Each pass handles up to 100 schedules per namespace; unsynced schedules that
 keep failing and tombstones checked most recently go last, so every one gets
 its turn.
+
+## Job events and waits
+
+`RunService.ListJobEvents` (scope `read`) lists the events a job received,
+newest first, optionally only those of one event `name`. Page size is 50 by
+default and at most 200; page with `page_token`. Event bodies pass through
+the same redaction as task inputs before they leave the server, so a
+secret-looking field comes back masked. `RunService.ListJobEventWaits`
+(scope `read`) lists the event waits of a job's runs, newest started first;
+`open_only` keeps only waits still waiting on runs that are not finished.
+Page size is 50 by default and at most 200.
+
+`WebhookService.ListWebhooks` (scope `admin`, request `{job_name}`) lists a
+job's active webhooks: the run webhook first, then the event webhooks by
+event name. With an empty `job_name` it lists the active webhooks of every job
+in the namespace, ordered by job name, then the run webhook first, then the
+event webhooks by event name; each carries its `job_name`. It returns paths
+only and never a secret. The UI calls it for admin tokens only: a job's
+Events tab lists that job's webhooks, and Admin > Webhooks lists every job's.
 
 ## Webhooks
 
@@ -286,6 +477,43 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
 - Runs started this way record trigger `webhook`. Neither the body nor the
   secret is logged.
 
+### Event webhooks
+
+`WebhookService.CreateEventWebhook`, `GetEventWebhook` and
+`DeleteEventWebhook` (admin; request `{job_name, event_name}`) manage a
+webhook per job and event name. Secrets, hashing and rotation work as for run
+webhooks; rotating one event's webhook leaves the job's run webhook and the
+other events' webhooks alone. An event webhook posts to
+`/webhooks/v1/<namespace>/events/<webhook id>`:
+
+```bash
+curl -X POST "$AJS_API/webhooks/v1/team-a/events/<webhook id>" \
+  -H "Content-Type: application/json" \
+  -H "Ajs-Webhook-Secret: ajsw_..." \
+  -d '{"period": "2026-11"}'
+# {"eventId": "...", "deliveredTo": ["<run id>"]}
+```
+
+- The body is the event's body: any JSON value of at most 64 KiB (larger is
+  `400 invalid_argument`, `event body is larger than 64 KiB`). An empty body
+  is `null`. The request limit stays 1 MiB.
+- The event is stored with source `webhook` and signals the runs waiting for
+  that event name; `deliveredTo` lists the runs signalled.
+- A run webhook's ID is refused on the events path and an event webhook's ID
+  on the run path, with the same `401` answer as a wrong secret.
+- Managing them (admin), with `curl`; there is no CLI command:
+
+  ```bash
+  curl -X POST "$AJS_API/ajs.v1.WebhookService/CreateEventWebhook" \
+    -H "Authorization: Bearer $AJS_TOKEN" -H "Content-Type: application/json" \
+    -d '{"jobName": "client_reports", "eventName": "month_end_close"}'
+  # {"webhook": {"id": "...", "path": "/webhooks/v1/team-a/events/<id>", ...}, "secret": "ajsw_..."}
+  ```
+
+  Creating again for the same job and event name rotates the secret.
+- The alias of the Connect RPC `WebhookIngestService.DeliverEvent`. Event
+  bodies are never logged.
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -298,7 +526,11 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
 | `PORT` | `8080` | API port |
 | `METRICS_PORT` | `9090` | Prometheus `/metrics` port |
 | `AJS_RECONCILE_INTERVAL` | `30s` | How often pending and cancelling runs are checked |
+| `AJS_FAILURE_CLASSIFIER_INTERVAL` | `30s` | How often failed runs get their cause stored for the Insights page and the `failure_classes` filter |
 | `AJS_TASK_QUEUE_OVERRIDE` | unset | Task queue `GetTaskQueue` returns for every job (local development only; must match the orchestrator's) |
+| `AJS_SECRET_KEY` | unset | Base64 of 32 bytes (`openssl rand -base64 32`) that seals Slack webhook URLs. Unset: Slack alerts are off |
+| `AJS_UI_URL` | unset | UI base URL for the run link in alerts |
+| `AJS_SLACK_URL_OVERRIDE` | unset | Post alerts here instead of to Slack (local stacks only) |
 | `AJS_EXPLAIN_LLM_SUMMARY` | `false` | `true` lets `ExplainFailure` ask the explainer for a language model summary |
 | `AJS_EXPLAIN_TASK_QUEUE` | `ajs-explain` | The explainer's task queue |
 | `AJS_EXPLAIN_TIMEOUT` | `30s` | How long `ExplainFailure` waits for a summary |
@@ -314,7 +546,11 @@ curl -X POST "$AJS_API/webhooks/v1/team-a/<webhook id>" \
   context propagation.
 - Metrics: RPC metrics from `otelconnect`, plus `ajs_run_starts_total` (by
   outcome: accepted, rejected, ambiguous) and
-  `ajs_run_reconcile_actions_total`, and Go runtime metrics.
+  `ajs_run_reconcile_actions_total`, `ajs_notifications_total` and Go runtime
+  metrics. `ajs_notifications_total{event, outcome}` counts Slack alerts:
+  `event` is `run_late`, `run_failed`, `calendar_coverage_ending` or `test`
+  (from `SendTestNotification`); `outcome` is `sent`, `retry`, `failed` or
+  `dropped`. It has no namespace, job or run label.
 
 ## Tests
 

@@ -82,3 +82,10 @@ def test_job_decorator_takes_run_timeout() -> None:
         t()
 
     assert ajs.spec_from_job(timed).to_dict()["runTimeout"] == "30s"
+
+
+@pytest.mark.parametrize(("value", "expected"), [(1800, "1800s"), (timedelta(minutes=30), "1800s")])
+def test_late_after_is_a_duration(value: object, expected: str) -> None:
+    t = ajs.task(id="t")(_noop)
+    assert build(lambda: t(), late_after=value)["lateAfter"] == expected
+    assert "lateAfter" not in build(lambda: t())

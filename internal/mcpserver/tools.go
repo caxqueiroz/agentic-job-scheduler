@@ -27,12 +27,14 @@ const (
 	ToolCancelRun      = "cancel_run"
 	ToolRetryRun       = "retry_run"
 	ToolExplainFailure = "explain_failure"
+	ToolSendEvent      = "send_event"
 )
 
 // ToolNames lists every tool, in the order they are registered.
 var ToolNames = []string{
 	ToolListJobs, ToolDescribeJob, ToolStartRun, ToolGetRun, ToolListRuns,
 	ToolGetTaskLogs, ToolApprove, ToolReject, ToolCancelRun, ToolRetryRun, ToolExplainFailure,
+	ToolSendEvent,
 }
 
 // Limits shared by schemas and handlers.
@@ -40,12 +42,13 @@ const (
 	maxPageSize   = 500
 	maxJobNameLen = 200
 	// maxTaskIDLen leaves room for a fan-out suffix such as "[12]".
-	maxTaskIDLen    = 220
-	maxCommentLen   = 2000
-	maxCommentBytes = 4096 // the API's limit on an approval comment
-	maxLogLines     = 500  // the API's largest page of log lines
-	defaultLogLines = 200
-	maxPageToken    = 1024
+	maxTaskIDLen     = 220
+	maxCommentLen    = 2000
+	maxCommentBytes  = 4096 // the API's limit on an approval comment
+	maxLogLines      = 500  // the API's largest page of log lines
+	defaultLogLines  = 200
+	maxPageToken     = 1024
+	eventNamePattern = `^[a-z][a-z0-9_]{0,62}$`
 	// maxLogPageToken is larger: a log cursor wraps the API's cursor, which
 	// holds the task id.
 	maxLogPageToken = 4096
@@ -75,15 +78,23 @@ type DescribeJobInput struct {
 
 // DescribeJobOutput is the output of describe_job.
 type DescribeJobOutput struct {
-	JobName       string         `json:"job_name"`
-	Version       int32          `json:"version" jsonschema:"the version described"`
-	LatestVersion int32          `json:"latest_version" jsonschema:"highest deployed version of the job"`
-	InputSchema   any            `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match, exactly as deployed: an object, or the boolean schemas true (any input) or false (no input passes); absent when the job declares no input schema"`
-	Tasks         []TaskSummary  `json:"tasks" jsonschema:"the tasks of the job graph"`
-	Spec          map[string]any `json:"spec" jsonschema:"the full job spec: tasks, edges, settings and schedule"`
-	CodeRef       string         `json:"code_ref" jsonschema:"container image or package holding the job code"`
-	SpecDigest    string         `json:"spec_digest" jsonschema:"hex SHA-256 of the canonical spec"`
-	CreatedAt     string         `json:"created_at,omitempty" jsonschema:"when this version was deployed (RFC 3339)"`
+	JobName       string           `json:"job_name"`
+	Version       int32            `json:"version" jsonschema:"the version described"`
+	LatestVersion int32            `json:"latest_version" jsonschema:"highest deployed version of the job"`
+	InputSchema   any              `json:"input_schema,omitempty" jsonschema:"JSON Schema the inputs of start_run must match, exactly as deployed: an object, or the boolean schemas true (any input) or false (no input passes); absent when the job declares no input schema"`
+	Tasks         []TaskSummary    `json:"tasks" jsonschema:"the tasks of the job graph"`
+	Spec          map[string]any   `json:"spec" jsonschema:"the full job spec: tasks, edges, settings and schedule"`
+	CodeRef       string           `json:"code_ref" jsonschema:"container image or package holding the job code"`
+	SpecDigest    string           `json:"spec_digest" jsonschema:"hex SHA-256 of the canonical spec"`
+	CreatedAt     string           `json:"created_at,omitempty" jsonschema:"when this version was deployed (RFC 3339)"`
+	Schedule      *ScheduleSummary `json:"schedule,omitempty" jsonschema:"the job's current schedule; absent when it runs only when started"`
+}
+
+// ScheduleSummary is a job's current schedule, as the scheduler runs it.
+type ScheduleSummary struct {
+	Description     string   `json:"description" jsonschema:"the rule in words, e.g. 1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)"`
+	NextRunTimes    []string `json:"next_run_times" jsonschema:"the next times a run starts (RFC 3339); empty when unknown"`
+	CoverageWarning string   `json:"coverage_warning,omitempty" jsonschema:"set when the calendar's holiday list runs out soon: runs after it skip weekends only"`
 }
 
 // TaskSummary names one task of a job and what it depends on.
@@ -117,10 +128,11 @@ type RetryRunInput struct {
 
 // GetRunOutput is the output of get_run.
 type GetRunOutput struct {
-	Run       Run        `json:"run"`
-	TaskRuns  []TaskRun  `json:"task_runs" jsonschema:"every task attempt so far, in order"`
-	Approvals []Approval `json:"approvals" jsonschema:"the run's approval steps, in the order they were requested; approve and reject act on those with status waiting"`
-	Usage     *Usage     `json:"usage,omitempty" jsonschema:"token use and cost over every task attempt, failed ones included; absent when no attempt called a model"`
+	Run        Run         `json:"run"`
+	TaskRuns   []TaskRun   `json:"task_runs" jsonschema:"every task attempt so far, in order"`
+	Approvals  []Approval  `json:"approvals" jsonschema:"the run's approval steps, in the order they were requested; approve and reject act on those with status waiting"`
+	EventWaits []EventWait `json:"event_waits" jsonschema:"the run's event wait steps; send_event ends those with status waiting"`
+	Usage      *Usage      `json:"usage,omitempty" jsonschema:"token use and cost over every task attempt, failed ones included; absent when no attempt called a model"`
 }
 
 // ListRunsInput is the input of list_runs.
@@ -129,6 +141,7 @@ type ListRunsInput struct {
 	Statuses      []string `json:"statuses,omitempty" jsonschema:"only runs with one of these statuses"`
 	CreatedAfter  string   `json:"created_after,omitempty" jsonschema:"only runs created at or after this RFC 3339 time, e.g. 2026-01-02T15:04:05Z"`
 	CreatedBefore string   `json:"created_before,omitempty" jsonschema:"only runs created before this RFC 3339 time"`
+	Late          bool     `json:"late,omitempty" jsonschema:"only runs that went past their job's late_after"`
 	PageSize      int32    `json:"page_size,omitempty" jsonschema:"runs per page, 1 to 500; default 50"`
 	PageToken     string   `json:"page_token,omitempty" jsonschema:"next_page_token from the previous list_runs call with the same filters"`
 }
@@ -188,6 +201,19 @@ type DecisionOutput struct {
 	SubmittedAt string `json:"submitted_at" jsonschema:"when the decision was submitted (RFC 3339)"`
 }
 
+// SendEventInput is the input of send_event.
+type SendEventInput struct {
+	JobName string `json:"job_name" jsonschema:"name of the job whose runs wait for the event"`
+	Name    string `json:"name" jsonschema:"event name: a lowercase letter, then lowercase letters, digits or underscores, at most 63 characters in all"`
+	Body    any    `json:"body,omitempty" jsonschema:"any JSON value of at most 64 KiB, handed to the waiting task as its body output; omit for null"`
+}
+
+// SendEventOutput is the output of send_event.
+type SendEventOutput struct {
+	EventID     string   `json:"event_id" jsonschema:"ID of the stored event"`
+	DeliveredTo []string `json:"delivered_to" jsonschema:"IDs of the runs that were waiting for the event and got it; empty when none was waiting"`
+}
+
 // ExplainFailureOutput is the output of explain_failure, shared with the
 // ajs command line.
 type ExplainFailureOutput = explain.Explanation
@@ -203,11 +229,12 @@ type AttemptInfo = explain.AttemptInfo
 func ptr[T any](v T) *T { return &v }
 
 var (
-	readOnly    = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
-	startRunAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
-	decisionAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
-	cancelAnn   = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
-	retryRunAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
+	readOnly     = &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: ptr(false)}
+	startRunAnn  = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
+	decisionAnn  = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
+	sendEventAnn = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
+	cancelAnn    = &mcp.ToolAnnotations{DestructiveHint: ptr(true), IdempotentHint: true, OpenWorldHint: ptr(false)}
+	retryRunAnn  = &mcp.ToolAnnotations{DestructiveHint: ptr(false), OpenWorldHint: ptr(false)}
 )
 
 func (s *Server) addTools() error {
@@ -239,14 +266,15 @@ func (s *Server) addTools() error {
 			return add(s, &mcp.Tool{
 				Name: ToolGetRun, Title: "Get a run", Annotations: readOnly,
 				Description: "Get a run's status, trigger, inputs, timings and error, every task attempt with its status, error, outputs " +
-					"and token use and cost, the run's total cost, and its approval steps. " +
+					"and token use and cost, the run's total cost, its approval steps, and its event waits. " +
+					"A run that went past its job's late_after has late: true and late_by (e.g. \"40 min\"). " +
 					"A run is finished when its status is succeeded, failed or cancelled. Needs scope read.",
 			}, s.getRun, uuidRule("run_id"))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
 				Name: ToolListRuns, Title: "List runs", Annotations: readOnly,
-				Description: "List runs in your namespace, newest first, optionally filtered by job, status and creation time. " +
+				Description: "List runs in your namespace, newest first, optionally filtered by job, status, creation time and late (only runs that went past late_after). " +
 					"Results are paged: when next_page_token is present, call again with the same filters and it as page_token. Needs scope read.",
 			}, s.listRuns, jobNameRule("job_name", false), statusesRule("statuses"), dateTimeRule("created_after"),
 				dateTimeRule("created_before"), pageSizeRule("page_size"), maxLenRule("page_token", maxPageToken))
@@ -276,6 +304,15 @@ func (s *Server) addTools() error {
 					"The decision is recorded with the name of your API token. The run applies the first decision it gets, " +
 					"so confirm the outcome with get_run. A step that is not waiting fails with failed_precondition. Needs scope approve.",
 			}, s.reject, uuidRule("run_id"), taskIDRule("task_id"), lenRule("reason", 1, maxCommentLen))
+		},
+		func() error {
+			return add(s, &mcp.Tool{
+				Name: ToolSendEvent, Title: "Send an event", Annotations: sendEventAnn,
+				Description: "Send a named event, with an optional JSON body, to the runs of a job that wait for it (see event_waits in get_run). " +
+					"The event is stored, so a wait that accepts earlier events (accept_since) can still use it, and every run waiting for the name gets it; " +
+					"delivered_to lists those runs. If it is stored but could not reach a waiting run, the call fails with unavailable: send it again, " +
+					"a wait takes the first event it gets. Needs scope run.",
+			}, s.sendEvent, jobNameRule("job_name", true), eventNameRule("name"))
 		},
 		func() error {
 			return add(s, &mcp.Tool{
@@ -345,6 +382,19 @@ func (s *Server) describeJob(ctx context.Context, in DescribeJobInput) (Describe
 	if schema, err := inputschema.Raw(spec); err == nil && schema != nil {
 		out.InputSchema = schema
 	}
+	sched, err := s.sched.GetSchedule(ctx, connect.NewRequest(&ajsv1.GetScheduleRequest{JobName: in.JobName}))
+	switch {
+	case connect.CodeOf(err) == connect.CodeNotFound:
+	case err != nil:
+		return DescribeJobOutput{}, fromAPI("get schedule", err)
+	default:
+		js := sched.Msg.GetSchedule()
+		sum := &ScheduleSummary{Description: js.GetDescription(), NextRunTimes: []string{}, CoverageWarning: js.GetCoverageWarning()}
+		for _, t := range js.GetNextRunTimes() {
+			sum.NextRunTimes = append(sum.NextRunTimes, ts(t))
+		}
+		out.Schedule = sum
+	}
 	return out, nil
 }
 
@@ -401,12 +451,12 @@ func (s *Server) getRun(ctx context.Context, in RunIDInput) (GetRunOutput, error
 	}
 	return GetRunOutput{
 		Run: runFromProto(resp.Msg.GetRun()), TaskRuns: taskRunsFromProto(resp.Msg.GetTaskRuns()),
-		Approvals: approvalsFromProto(resp.Msg.GetApprovals()), Usage: usageFromProto(resp.Msg.GetUsage()),
+		Approvals: approvalsFromProto(resp.Msg.GetApprovals()), EventWaits: eventWaitsFromProto(resp.Msg.GetEventWaits()), Usage: usageFromProto(resp.Msg.GetUsage()),
 	}, nil
 }
 
 func (s *Server) listRuns(ctx context.Context, in ListRunsInput) (ListRunsOutput, error) {
-	req := &ajsv1.ListRunsRequest{JobName: in.JobName, PageSize: in.PageSize, PageToken: in.PageToken}
+	req := &ajsv1.ListRunsRequest{JobName: in.JobName, PageSize: in.PageSize, PageToken: in.PageToken, Late: in.Late}
 	for _, name := range in.Statuses {
 		st, ok := parseRunStatus(name)
 		if !ok {

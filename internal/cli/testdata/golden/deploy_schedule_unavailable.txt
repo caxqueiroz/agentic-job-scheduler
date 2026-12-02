@@ -1,0 +1,5 @@
+Deployed digest version 3.
+Code:     registry.example/jobs:3
+Digest:   sha256:0000000000000000000000000000000000000000000000000000000000000000
+Schedule: Every day at 05:00 (UTC)
+Next:     unavailable (the scheduler could not be asked)

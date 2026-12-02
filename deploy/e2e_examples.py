@@ -4,19 +4,21 @@ ajs command line and the MCP server (see `bash deploy/smoke.sh e2e-jobs`).
 Usage:
   AJS_E2E_TOKEN=<admin token> python3 -I deploy/e2e_examples.py \\
       --api URL --mcp URL --tool URL --ajs PATH --python CMD --spec-dir DIR --repo DIR \\
-      --namespace NAME --temporal CMD
+      --namespace NAME --temporal CMD --slack URL
 
 --namespace is the token's namespace (webhook paths name it). --temporal is
 the command line of a Temporal CLI that reaches the stack's Temporal (for
 example `docker compose ... exec -T temporal temporal`); the suite uses it to
 trigger the digest schedule at once instead of waiting for its next cron tick.
+--slack is the fake Slack's address (deploy/fake_slack.py): the suite sets a
+webhook for the namespace, runs the late cells and waits for the late alert.
 
-<spec dir> holds research.json, approval_pipeline.json, digest.json and
-flaky_tool.json (from `ajs spec`). The worker serving the examples must use
-the token's namespace, the stub provider, examples/prices.json and
-examples/tools.json.
+<spec dir> holds research.json, approval_pipeline.json, digest.json,
+flaky_tool.json, client_reports.json and catalogue.json (from `ajs spec`).
+The worker serving the examples must use the token's namespace, the stub
+provider, examples/prices.json and examples/tools.json.
 
-Every example runs through every interface (12 cells), plus a webhook-started
+Every example runs through every interface (12 cells), plus Slack alerts, a webhook-started
 research run; the checks print one ok/FAIL line each, prefixed with the cell.
 Synthetic data only.
 """
@@ -31,6 +33,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -805,6 +808,143 @@ def webhook_cells(c: Checks, api: API, cli: CLI, mcp: MCP, base: str, namespace:
     c.expect(cell, status == 401, f"a deleted webhook is refused with 401 ({status})")
 
 
+# ---- event waits: a run waits for the month-end close, a webhook delivers it --
+
+CLOSE_EVENT = "month_end_close"
+
+
+def event_wait(api: API, run_id: str) -> dict[str, Any]:
+    """The run's event wait step (the example has exactly one)."""
+    waits = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id}).get("eventWaits", [])
+    return dict(waits[0]) if waits else {}
+
+
+def wait_event_waiting(api: API, run_id: str) -> dict[str, Any]:
+    def waiting() -> dict[str, Any] | None:
+        wait = event_wait(api, run_id)
+        if short(wait.get("status")) == "waiting":
+            return wait
+        run = api.get(run_id)
+        if run.view.status in TERMINAL:
+            raise RuntimeError(f"run {run_id} ended before its event wait: {run.view.status}")
+        return None
+
+    return wait_until(f"event wait of {run_id}", waiting, RUN_TIMEOUT)
+
+
+def check_reports(c: Checks, cell: str, run: Run, period: str) -> None:
+    c.expect(cell, run.view.status == "succeeded", f"the run succeeded ({run.view.status})")
+    reports = run.last("build_reports")
+    c.expect(
+        cell,
+        reports is not None
+        and reports.status == "succeeded"
+        and reports.outputs == {"report": f"Client reports for {period}"},
+        f"build_reports received the event body ({reports})",
+    )
+    close = run.last(CLOSE_EVENT)
+    c.expect(
+        cell,
+        close is not None
+        and close.status == "succeeded"
+        and isinstance(close.outputs.get("body"), dict)
+        and close.outputs["body"] == {"period": period}
+        and bool(close.outputs.get("event_id"))
+        and bool(close.outputs.get("received_at")),
+        f"the event step has event_id, received_at and the body ({close})",
+    )
+
+
+def event_cells(
+    c: Checks, api: API, cli: CLI, mcp: MCP, base: str, namespace: str, spec_dir: Path
+) -> None:
+    cell = "events/api"
+    # The schedule of client_reports names calendar br, so it must exist to deploy.
+    api.c.call("ajs.v1.CalendarService/CreateCalendar", {"name": "br"})
+    api.deploy("client_reports", spec_dir / "client_reports.json")
+    period = "2026-11"
+
+    run_id = api.start("client_reports", {})
+    wait = wait_event_waiting(api, run_id)
+    c.expect(cell, wait.get("name") == CLOSE_EVENT, f"the run waits for {CLOSE_EVENT} ({wait})")
+    c.expect(cell, bool(wait.get("deadline")), "the wait shows its deadline")
+
+    created = api.c.call(
+        "ajs.v1.WebhookService/CreateEventWebhook",
+        {"jobName": "client_reports", "eventName": CLOSE_EVENT},
+    )
+    hook, secret = created["webhook"], str(created.get("secret") or "")
+    path = str(hook.get("path") or "")
+    c.expect(
+        cell,
+        path == f"/webhooks/v1/{namespace}/events/{hook.get('id')}",
+        f"the event webhook path names the namespace and the webhook ({path})",
+    )
+    url = base.rstrip("/") + path
+    status, _ = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": "ajsw_not-the-secret"})
+    c.expect(cell, status == 401, f"a wrong secret is refused with 401 ({status})")
+    status, out = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": secret})
+    c.expect(cell, status == 200, f"the secret delivers the event ({status} {out})")
+    c.expect(
+        cell,
+        run_id in out.get("deliveredTo", []),
+        f"deliveredTo holds the waiting run ({out})",
+    )
+    event_id = str(out.get("eventId") or "")
+
+    run = api.wait(run_id)
+    check_reports(c, cell, run, period)
+    received = event_wait(api, run_id)
+    c.expect(
+        cell,
+        short(received.get("status")) == "received" and received.get("eventId") == event_id,
+        f"the wait is received with the event's ID ({received})",
+    )
+
+    # The event is stored now, so a run that starts later takes it at once.
+    second = api.start("client_reports", {})
+    run2 = api.wait(second)
+    check_reports(c, "events/accept_since", run2, period)
+    again = event_wait(api, second)
+    c.expect(
+        "events/accept_since",
+        short(again.get("status")) == "received" and again.get("eventId") == event_id,
+        f"the stored event answered the wait ({again})",
+    )
+
+    # No run waits now: ajs says the event is stored for later waits.
+    proc = subprocess.run(
+        [
+            cli.ajs,
+            "event",
+            "send",
+            "client_reports",
+            CLOSE_EVENT,
+            "--body",
+            '{"period": "2026-12"}',
+        ],
+        cwd=cli.repo,
+        env=cli.env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    c.expect(
+        "events/cli",
+        proc.returncode == 0 and "no run is waiting for it" in proc.stdout,
+        f"ajs event send with no waiting run says so ({proc.returncode} {proc.stdout!r} "
+        f"{proc.stderr!r})",
+    )
+
+    api.c.call(
+        "ajs.v1.WebhookService/DeleteEventWebhook",
+        {"jobName": "client_reports", "eventName": CLOSE_EVENT},
+    )
+    status, _ = post_json(url, {"period": period}, {"Ajs-Webhook-Secret": secret})
+    c.expect(cell, status == 401, f"a deleted event webhook is refused with 401 ({status})")
+
+
 # ---- the schedule: a real scheduled run, read through every interface --------
 
 
@@ -885,6 +1025,196 @@ def scheduled_cells(c: Checks, api: API, cli: CLI, mcp: MCP, temporal: str) -> N
     check_digest(c, "digest/mcp", mcp.get(run_id), "schedule")
 
 
+# ---- late runs: a run past its job's late_after is flagged, then stays so ----
+
+
+def spec_version(python: str, document: Mapping[str, Any]) -> str:
+    """The version of a spec document, from the SDK (run through --python)."""
+    code = (
+        "import json, sys; from ajs.spec import compute_version; "
+        "print(compute_version(json.load(sys.stdin)))"
+    )
+    proc = subprocess.run(
+        [*shlex.split(python), "-c", code],
+        input=json.dumps(document),
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"compute_version exited {proc.returncode}: {proc.stderr}")
+    return proc.stdout.strip()
+
+
+def seconds(duration: Any) -> float:
+    """A protojson Duration such as "4.2s", in seconds."""
+    return float(str(duration).removesuffix("s"))
+
+
+def late_cells(c: Checks, api: API, cli: CLI, mcp: MCP, python: str, spec_dir: Path) -> str:
+    """Run the late cells; return the ID of the run that was flagged late."""
+    cell = "late/api"
+    original = spec_dir / "catalogue.json"
+    spec = json.loads(original.read_text())
+    # The calendar br exists since event_cells; a run is late after two seconds here.
+    spec["lateAfter"] = "2s"
+    spec["version"] = spec_version(python, spec)
+    short_spec = spec_dir / "catalogue-late-2s.json"
+    short_spec.write_text(json.dumps(spec))
+    api.deploy("catalogue", short_spec)
+
+    run_id = api.start("catalogue", {"delay_seconds": 6})
+
+    def flagged() -> dict[str, Any] | None:
+        run = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+        if run.get("lateAt"):
+            return run
+        if short(run.get("status")) in TERMINAL:
+            raise RuntimeError(f"run {run_id} ended before it was flagged late: {run}")
+        return None
+
+    running = wait_until(f"run {run_id} to be late", flagged, RUN_TIMEOUT, interval=0.5)
+    c.expect(
+        cell,
+        short(running.get("status")) == "running",
+        f"GetRun has lateAt while the run runs ({running.get('status')})",
+    )
+
+    code, out = cli.run("runs", "--late", "--job", "catalogue")
+    listed = [r for r in (out or {}).get("runs", []) if r.get("run_id") == run_id]
+    c.expect("late/cli", code == 0 and bool(listed), "ajs runs --late lists the late run")
+    got = mcp.c.call("get_run", {"run_id": run_id})
+    c.expect(
+        "late/mcp",
+        got["run"].get("late") is True,
+        f"get_run says the run is late ({got['run'].get('late')})",
+    )
+
+    api.wait(run_id)
+    done = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+    c.expect(cell, short(done.get("status")) == "succeeded", f"the late run succeeded ({done})")
+    late_by = seconds(done.get("lateBy", "0s"))
+    c.expect(cell, late_by >= 4, f"lateBy is at least 4s ({done.get('lateBy')})")
+    time.sleep(2)
+    again = api.c.call("ajs.v1.RunService/GetRun", {"runId": run_id})["run"]
+    c.expect(
+        cell,
+        again.get("lateBy") == done.get("lateBy") and again.get("lateAt") == done.get("lateAt"),
+        f"lateBy stays the same once the run ended ({done.get('lateBy')}, {again.get('lateBy')})",
+    )
+
+    # Back to the example's own spec: the last version has late_after 2h.
+    version = api.deploy("catalogue", original)
+    got = api.c.call(
+        "ajs.v1.JobService/GetJobVersion", {"jobName": "catalogue", "version": version}
+    )
+    c.expect(
+        cell,
+        got["version"]["spec"].get("lateAfter") == "7200s",
+        f"the last version has late_after 2h ({got['version']['spec'].get('lateAfter')})",
+    )
+
+    # On time: under the 2h version, so a slow stack cannot make it late.
+    on_time = api.wait(api.start("catalogue", {"delay_seconds": 0}))
+    run = api.c.call("ajs.v1.RunService/GetRun", {"runId": on_time.view.run_id})["run"]
+    c.expect(
+        cell,
+        on_time.view.status == "succeeded" and not run.get("lateAt"),
+        f"a run that ends in time succeeds with no lateAt ({run})",
+    )
+    return run_id
+
+
+# ---- slack alerts: a fake Slack receives them (deploy/fake_slack.py) --------
+
+SLACK_PATH = "/services/T0000/B0000/E2E0000"
+SLACK_URL = f"https://hooks.slack.com{SLACK_PATH}"
+SLACK_WAIT = 60.0
+
+
+def slack_messages(slack: str) -> list[dict[str, Any]]:
+    out = http_json(f"{slack}/messages")["messages"]
+    assert isinstance(out, list)
+    return out
+
+
+def slack_texts(slack: str) -> list[tuple[str, str]]:
+    """(path, text) of every message the fake Slack has received."""
+    return [(m["path"], str(m["body"].get("text", ""))) for m in slack_messages(slack)]
+
+
+def slack_cells(
+    c: Checks,
+    api: API,
+    cli: CLI,
+    mcp: MCP,
+    python: str,
+    spec_dir: Path,
+    slack: str,
+    namespace: str,
+) -> None:
+    """Set the webhook, send a test alert, run the late cells and wait for the
+    late alert. The webhook is deleted at the end, so later cells send nothing."""
+    cell = "slack"
+    # The job filter names a deployed job.
+    api.deploy("catalogue", spec_dir / "catalogue.json")
+    api.c.call(
+        "ajs.v1.NotificationService/SetSlackWebhook",
+        {"url": SLACK_URL, "events": ["run_late", "run_failed"], "jobs": ["catalogue"]},
+    )
+    try:
+        settings = api.c.call("ajs.v1.NotificationService/GetNotificationSettings", {})
+        c.expect(
+            cell,
+            "/services/" not in json.dumps(settings)
+            and settings["settings"].get("slackHost") == "hooks.slack.com",
+            f"GetNotificationSettings has the host and no URL path ({settings})",
+        )
+        proc = subprocess.run(
+            [cli.ajs, "notifications", "show"],
+            cwd=cli.repo,
+            env=cli.env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        c.expect(
+            "slack/cli",
+            proc.returncode == 0 and "Slack: set (hooks.slack.com)" in proc.stdout,
+            f"ajs notifications show prints the host ({proc.stdout.strip()!r})",
+        )
+        api.c.call("ajs.v1.NotificationService/SendTestNotification", {})
+        want = f"Test alert from ajs: Slack alerts for namespace {namespace} are set up."
+        c.expect(
+            cell,
+            (SLACK_PATH, want) in slack_texts(slack),
+            "the test alert reached the fake Slack at the webhook path",
+        )
+
+        run_id = late_cells(c, api, cli, mcp, python, spec_dir)
+
+        def alert() -> str | None:
+            for _, text in slack_texts(slack):
+                if text.startswith("Run late: catalogue") and f"Run {run_id}." in text:
+                    return text
+            return None
+
+        try:
+            text = wait_until(f"the late alert of run {run_id}", alert, SLACK_WAIT, interval=1.0)
+        except Exception:
+            print(f"fake Slack received: {json.dumps(slack_messages(slack))}", file=sys.stderr)
+            raise
+        c.expect(
+            cell,
+            text.endswith("|Open run>") and f" <http://localhost:3000/runs/{run_id}|" in text,
+            f"the late alert links to the run ({text})",
+        )
+    finally:
+        api.c.call("ajs.v1.NotificationService/DeleteSlackWebhook", {})
+
+
 def cell(c: Checks, name: str, fn: Callable[[], None]) -> None:
     """Run one group of cells; an exception fails it without stopping the rest."""
     try:
@@ -905,6 +1235,7 @@ def main() -> int:
         "--repo",
         "--namespace",
         "--temporal",
+        "--slack",
     ):
         p.add_argument(flag, required=True)
     args = p.parse_args()
@@ -941,6 +1272,23 @@ def main() -> int:
         ("digest/mcp", lambda: mcp_digest(c, mcp)),
         ("flaky_tool/mcp", lambda: mcp_flaky(c, mcp, tool)),
         ("webhook", lambda: webhook_cells(c, api, cli, mcp, args.api, args.namespace)),
+        (
+            "events",
+            lambda: event_cells(c, api, cli, mcp, args.api, args.namespace, spec_dir),
+        ),
+        (
+            "slack",
+            lambda: slack_cells(
+                c,
+                api,
+                cli,
+                mcp,
+                args.python,
+                spec_dir,
+                args.slack.rstrip("/"),
+                args.namespace,
+            ),
+        ),
         ("digest/schedule", lambda: scheduled_cells(c, api, cli, mcp, args.temporal)),
     ]
     for name, fn in groups:

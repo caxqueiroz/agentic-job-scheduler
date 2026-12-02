@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "size": "npm run build && node scripts/check-size.mjs",
     "lint": "eslint .",
     "preview": "vite preview",
     "generate": "cd .. && go tool -modfile=tools/go.mod buf generate --template buf.gen.ui.yaml",
@@ -19,12 +20,21 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
+    "@chakra-ui/charts": "3.38.0",
+    "@chakra-ui/react": "3.38.0",
     "@connectrpc/connect": "2.3.0",
     "@connectrpc/connect-web": "2.3.0",
+    "@emotion/react": "11.14.0",
+    "@tanstack/react-query": "5.108.4",
+    "@tanstack/react-table": "9.3.1",
     "@xyflow/react": "12.12.1",
+    "cmdk": "1.1.1",
+    "next-themes": "0.4.6",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "react-router": "7.18.6"
+    "react-icons": "5.7.0",
+    "react-router": "7.18.6",
+    "recharts": "3.11.3"
   },
   "devDependencies": {
     "@bufbuild/protoc-gen-es": "2.17.0",

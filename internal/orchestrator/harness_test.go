@@ -55,11 +55,23 @@ type fakeStore struct {
 	approvals   map[string]db.UpsertApprovalParams
 	approvalLog []string
 
+	// Event waits: the rows written, the write log, and what lookups find.
+	eventWaits   map[string]db.UpsertEventWaitParams
+	eventWaitLog []string
+	eventWaitErr error
+	storedEvent  *db.JobEvent
+	findErr      error
+	lookups      []db.FindJobEventParams
+
 	// What OrchestratorFinishRun returns for the first terminal write of a
 	// run; later writes return no row, like the query.
 	trigger     string
 	startedAt   time.Time
 	finishedIDs map[uuid.UUID]bool
+
+	// late records every late write; lateIDs the runs already flagged.
+	late    []db.OrchestratorMarkRunLateParams
+	lateIDs map[uuid.UUID]bool
 }
 
 func (f *fakeStore) log(e string) {
@@ -100,7 +112,25 @@ func (f *fakeStore) OrchestratorMarkRunRunning(_ context.Context, arg db.Orchest
 		return 0, f.startErr
 	}
 	f.started = append(f.started, arg)
+	f.events = append(f.events, "run started")
 	return 1, nil
+}
+
+// OrchestratorMarkRunLate flags a run once, and never one already over,
+// like the query.
+func (f *fakeStore) OrchestratorMarkRunLate(_ context.Context, arg db.OrchestratorMarkRunLateParams) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.late = append(f.late, arg)
+	if f.lateIDs[arg.ID] || f.finishedIDs[arg.ID] {
+		return "", pgx.ErrNoRows
+	}
+	if f.lateIDs == nil {
+		f.lateIDs = map[uuid.UUID]bool{}
+	}
+	f.lateIDs[arg.ID] = true
+	f.events = append(f.events, "run late")
+	return f.trigger, nil
 }
 
 func (f *fakeStore) OrchestratorFinishRun(_ context.Context, arg db.OrchestratorFinishRunParams) (db.OrchestratorFinishRunRow, error) {
@@ -188,6 +218,45 @@ func (f *fakeStore) UpsertApproval(_ context.Context, arg db.UpsertApprovalParam
 	return nil
 }
 
+// UpsertEventWait keeps the first ended status, like the real query.
+func (f *fakeStore) UpsertEventWait(_ context.Context, arg db.UpsertEventWaitParams) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.eventWaitErr != nil {
+		return f.eventWaitErr
+	}
+	if f.eventWaits == nil {
+		f.eventWaits = map[string]db.UpsertEventWaitParams{}
+	}
+	if cur, ok := f.eventWaits[arg.TaskID]; ok && cur.Status != "waiting" {
+		return nil
+	}
+	f.eventWaits[arg.TaskID] = arg
+	f.eventWaitLog = append(f.eventWaitLog, arg.TaskID+"="+arg.Status)
+	return nil
+}
+
+// FindJobEvent returns storedEvent when it is in the window, else no row.
+func (f *fakeStore) FindJobEvent(_ context.Context, arg db.FindJobEventParams) (db.JobEvent, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lookups = append(f.lookups, arg)
+	if f.findErr != nil {
+		return db.JobEvent{}, f.findErr
+	}
+	e := f.storedEvent
+	if e == nil || e.Name != arg.Name || e.ReceivedAt.Before(arg.Since) {
+		return db.JobEvent{}, pgx.ErrNoRows
+	}
+	return *e, nil
+}
+
+func (f *fakeStore) eventWait(taskID string) db.UpsertEventWaitParams {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.eventWaits[taskID]
+}
+
 func (f *fakeStore) approval(taskID string) db.UpsertApprovalParams {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -268,6 +337,9 @@ type harness struct {
 	// tasks are looked up when an activity runs, so tests may add behaviours
 	// that need the harness after newHarness returns.
 	tasks map[string]taskFunc
+	// trigger is the workflow input's trigger ("schedule" for a run a
+	// Temporal Schedule started); empty for the others.
+	trigger string
 }
 
 func newHarness(t *testing.T, spec *ajsv1.JobSpec, tasks map[string]taskFunc) *harness {
@@ -310,7 +382,7 @@ func newHarnessWithConfig(t *testing.T, spec *ajsv1.JobSpec, tasks map[string]ta
 func (h *harness) run() (RunResult, error) {
 	h.t.Helper()
 	h.env.ExecuteWorkflow(RunJob, runs.WorkflowInput{
-		NamespaceID: testNS.String(), RunID: testRun.String(), JobVersionID: testVersion.String(),
+		NamespaceID: testNS.String(), RunID: testRun.String(), JobVersionID: testVersion.String(), Trigger: h.trigger,
 	})
 	if !h.env.IsWorkflowCompleted() {
 		h.t.Fatal("workflow did not complete")

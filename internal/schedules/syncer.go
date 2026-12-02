@@ -5,17 +5,20 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 )
 
 const maxSyncErrorLength = 2000
@@ -33,6 +36,9 @@ type Config struct {
 	TombstoneWindow time.Duration
 	// Now returns the current time (tests). Default time.Now.
 	Now func() time.Time
+	// OnPass, when set, is called by RunReconciler after each pass that
+	// returned no error, with the loop's interval.
+	OnPass func(ctx context.Context, interval time.Duration)
 }
 
 func (c Config) withDefaults() Config {
@@ -107,11 +113,15 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 		tctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 		defer cancel()
 		outcome := "applied"
+		var horizon pgtype.Timestamptz
 		if row.Deleted {
 			outcome = "deleted"
 			applyErr = s.sched.Delete(tctx, row.TemporalScheduleID)
 		} else {
-			applyErr = s.sched.Apply(tctx, wantedFrom(row))
+			var w Wanted
+			if w, horizon, applyErr = s.wanted(ctx, q, row); applyErr == nil {
+				applyErr = s.sched.Apply(tctx, w)
+			}
 		}
 		if applyErr != nil {
 			s.count(ctx, "failed")
@@ -122,7 +132,7 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 			})
 		}
 		if _, err := q.AckScheduleSync(ctx, db.AckScheduleSyncParams{
-			NamespaceID: nsID, JobID: jobID, Generation: row.Generation,
+			NamespaceID: nsID, JobID: jobID, Generation: row.Generation, HorizonUntil: horizon,
 		}); err != nil {
 			return fmt.Errorf("ack schedule sync: %w", err)
 		}
@@ -137,6 +147,31 @@ func (s *Syncer) sync(ctx context.Context, nsID, jobID uuid.UUID, wait bool) (ap
 	return applied, applyErr
 }
 
+// wanted is the full state to apply for row. A schedule with a calendar
+// gets its run times (business-day rule) or its skipped days (cron)
+// computed from the calendar, from today in the schedule's zone through
+// Horizon months ahead; horizon is when they run out (NULL without a
+// calendar). It runs under the row's lock: a calendar change bumps the
+// row's generation, so it waits for this sync and is applied next.
+func (s *Syncer) wanted(ctx context.Context, q *db.Queries, row db.JobSchedule) (w Wanted, horizon pgtype.Timestamptz, err error) {
+	return WantedAt(ctx, q, row, s.cfg.Now())
+}
+
+// ParseAt parses a business-day time of day, HH:MM.
+func ParseAt(s string) (hour, minute int, err error) {
+	m := timeOfDay.FindStringSubmatch(s)
+	if m == nil {
+		return 0, 0, fmt.Errorf("business day at %q: want HH:MM", s)
+	}
+	hour, _ = strconv.Atoi(m[1])
+	minute, _ = strconv.Atoi(m[2])
+	return hour, minute, nil
+}
+
+func pgDate(d calendar.Date) pgtype.Date {
+	return pgtype.Date{Time: time.Date(d.Year, d.Month, d.Day, 0, 0, 0, 0, time.UTC), Valid: true}
+}
+
 func wantedFrom(row db.JobSchedule) Wanted {
 	return Wanted{
 		ScheduleID:   row.TemporalScheduleID,
@@ -148,6 +183,13 @@ func wantedFrom(row db.JobSchedule) Wanted {
 		Paused:       row.Paused,
 		Note:         row.PauseNote,
 	}
+}
+
+// NextTimes asks Temporal for the next times the schedule starts a run.
+func (s *Syncer) NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error) {
+	tctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	return s.sched.NextTimes(tctx, scheduleID)
 }
 
 // checkTombstone removes a schedule Temporal still has for a deleted row:
@@ -201,6 +243,11 @@ func (s *Syncer) ReconcileOnce(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, nsID := range nsIDs {
+		if _, err := q.BumpExpiringHorizons(ctx, db.BumpExpiringHorizonsParams{
+			NamespaceID: nsID, Before: s.cfg.Now().Add(HorizonRenewBefore),
+		}); err != nil {
+			return n, fmt.Errorf("renew schedule horizons: %w", err)
+		}
 		jobs, err := q.ListUnsyncedSchedules(ctx, db.ListUnsyncedSchedulesParams{NamespaceID: nsID, RowLimit: s.cfg.BatchSize})
 		if err != nil {
 			return n, fmt.Errorf("list unsynced schedules: %w", err)
@@ -242,8 +289,14 @@ func (s *Syncer) RunReconciler(ctx context.Context, interval time.Duration) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if _, err := s.ReconcileOnce(ctx); err != nil && ctx.Err() == nil {
-				s.logger.WarnContext(ctx, "schedule reconcile pass failed", "error", err)
+			if _, err := s.ReconcileOnce(ctx); err != nil {
+				if ctx.Err() == nil {
+					s.logger.WarnContext(ctx, "schedule reconcile pass failed", "error", err)
+				}
+				continue
+			}
+			if s.cfg.OnPass != nil {
+				s.cfg.OnPass(ctx, interval)
 			}
 		}
 	}

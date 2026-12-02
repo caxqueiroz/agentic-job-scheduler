@@ -9,6 +9,7 @@ from ajs.builder import build, build_all, jobs_in, spec_from_job
 from ajs.clienttls import ClientTLS
 from ajs.definition import (
     Branch,
+    BusinessDay,
     Job,
     JobInput,
     OutputRef,
@@ -23,6 +24,7 @@ from ajs.definition import (
     llm_task,
     task,
     tool_task,
+    wait_for_event,
 )
 from ajs.errors import SafeError, SpecError
 from ajs.llm import Message, Prompt
@@ -32,6 +34,7 @@ from ajs.spec import JobSpec, compute_version
 
 __all__ = [
     "Branch",
+    "BusinessDay",
     "CallerAssertion",
     "ClientTLS",
     "Job",
@@ -61,6 +64,7 @@ __all__ = [
     "spec_from_job",
     "task",
     "tool_task",
+    "wait_for_event",
 ]
 
 __version__ = "0.0.0"

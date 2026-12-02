@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
@@ -22,6 +23,9 @@ type Scheduler interface {
 	Delete(ctx context.Context, scheduleID string) error
 	// Exists reports whether Temporal has the schedule.
 	Exists(ctx context.Context, scheduleID string) (bool, error)
+	// NextTimes returns the next times the schedule will start a run, as
+	// Temporal computes them; nil for a missing schedule.
+	NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error)
 }
 
 // TemporalScheduler implements Scheduler with the Temporal Go SDK. Scheduled
@@ -56,8 +60,47 @@ func (t *TemporalScheduler) action(w Wanted) *client.ScheduleWorkflowAction {
 	}
 }
 
+func exactly(v int) []client.ScheduleRange { return []client.ScheduleRange{{Start: v, End: v}} }
+
+// wholeDay is a skip entry's time of day. Temporal takes an unset hour,
+// minute or second as 0, which would skip only midnight.
+func wholeDay(c client.ScheduleCalendarSpec) client.ScheduleCalendarSpec {
+	c.Hour = []client.ScheduleRange{{Start: 0, End: 23}}
+	c.Minute = []client.ScheduleRange{{Start: 0, End: 59}}
+	c.Second = []client.ScheduleRange{{Start: 0, End: 59}}
+	return c
+}
+
+// spec is the Temporal spec of w. Without a calendar it is the cron
+// expression alone, as it always was. With a calendar and a cron, cron
+// times are skipped on weekend days and holidays, by local date, so the
+// entries grow with holidays, not with runs. A business-day rule is one
+// exact entry per run.
 func spec(w Wanted) client.ScheduleSpec {
-	return client.ScheduleSpec{CronExpressions: []string{w.Cron}, TimeZoneName: w.Timezone}
+	s := client.ScheduleSpec{TimeZoneName: w.Timezone}
+	if len(w.RunAt) > 0 || w.Cron == "" {
+		for _, r := range w.RunAt {
+			s.Calendars = append(s.Calendars, client.ScheduleCalendarSpec{
+				Year: exactly(r.Date.Year), Month: exactly(int(r.Date.Month)), DayOfMonth: exactly(r.Date.Day),
+				Hour: exactly(r.Hour), Minute: exactly(r.Minute), Second: exactly(0),
+			})
+		}
+		return s
+	}
+	s.CronExpressions = []string{w.Cron}
+	if len(w.Weekend) > 0 {
+		days := make([]client.ScheduleRange, len(w.Weekend))
+		for i, d := range w.Weekend {
+			days[i] = client.ScheduleRange{Start: int(d), End: int(d)}
+		}
+		s.Skip = append(s.Skip, wholeDay(client.ScheduleCalendarSpec{DayOfWeek: days, Comment: "weekend"}))
+	}
+	for _, d := range w.SkipDates {
+		s.Skip = append(s.Skip, wholeDay(client.ScheduleCalendarSpec{
+			Year: exactly(d.Year), Month: exactly(int(d.Month)), DayOfMonth: exactly(d.Day), Comment: "holiday",
+		}))
+	}
+	return s
 }
 
 // Apply creates the schedule, or updates it when it exists.
@@ -151,4 +194,17 @@ func (t *TemporalScheduler) Exists(ctx context.Context, scheduleID string) (bool
 	default:
 		return false, fmt.Errorf("describe schedule: %w", err)
 	}
+}
+
+// NextTimes returns the schedule's next action times.
+func (t *TemporalScheduler) NextTimes(ctx context.Context, scheduleID string) ([]time.Time, error) {
+	d, err := t.client.GetHandle(ctx, scheduleID).Describe(ctx)
+	var nf *serviceerror.NotFound
+	switch {
+	case errors.As(err, &nf):
+		return nil, nil
+	case err != nil:
+		return nil, fmt.Errorf("describe schedule: %w", err)
+	}
+	return d.Info.NextActionTimes, nil
 }

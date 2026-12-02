@@ -324,6 +324,8 @@ func TestDevServerGraphShapes(t *testing.T) {
 		spec   func() *ajsv1.JobSpec
 		tasks  func(*fakeStore) map[string]taskFunc
 		wantOK bool
+		// check, when set, checks the store after the run.
+		check func(*testing.T, *fakeStore)
 	}
 	flaky := func(failures int) func(*fakeStore) map[string]taskFunc {
 		return func(*fakeStore) map[string]taskFunc {
@@ -451,6 +453,35 @@ func TestDevServerGraphShapes(t *testing.T) {
 			},
 			wantOK: true,
 		},
+		{
+			// A run past its late_after: flagged while its task runs, and
+			// it still succeeds.
+			name: "late_run",
+			spec: func() *ajsv1.JobSpec {
+				s := spec("late", []*ajsv1.TaskSpec{pyTask("slow")})
+				s.LateAfter = durationpb.New(time.Second)
+				return s
+			},
+			tasks: func(*fakeStore) map[string]taskFunc {
+				return map[string]taskFunc{"slow": func(context.Context, TaskInput) (map[string]any, error) {
+					time.Sleep(3 * time.Second)
+					return nil, nil
+				}}
+			},
+			wantOK: true,
+			check: func(t *testing.T, s *fakeStore) {
+				s.mu.Lock()
+				late, started := slices.Clone(s.late), len(s.started)
+				s.mu.Unlock()
+				if len(late) != 1 || started != 1 {
+					t.Fatalf("late writes %+v, started %d, want one late write", late, started)
+				}
+				if f := s.final(); f.Status != runs.StatusSucceeded || f.FinishedAt.Before(late[0].LateAt) {
+					t.Fatalf("final %+v, late at %v", f, late[0].LateAt)
+				}
+				wantBefore(t, &harness{t: t, store: s}, "run late", "run succeeded")
+			},
+		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -462,6 +493,9 @@ func TestDevServerGraphShapes(t *testing.T) {
 			}
 			if !c.wantOK && err == nil {
 				t.Fatal("want the run to fail")
+			}
+			if c.check != nil {
+				c.check(t, d.store)
 			}
 			d.record(c.name, wr)
 		})

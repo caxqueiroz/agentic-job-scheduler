@@ -1,0 +1,6 @@
+Deployed digest version 3.
+Code:     registry.example/jobs:3
+Digest:   sha256:0000000000000000000000000000000000000000000000000000000000000000
+Schedule: 1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)
+Next:     2026-12-01T10:00:00-03:00, 2027-01-04T10:00:00-03:00, 2027-02-01T10:00:00-03:00
+Warning:  calendar br has holidays only through 2026-12-31; runs after that ignore holidays

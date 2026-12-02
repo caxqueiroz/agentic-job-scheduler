@@ -1,9 +1,17 @@
-import { Link } from "react-router";
+import { timestampMs } from "@bufbuild/protobuf/wkt";
+import { Badge, Box, Flex, Icon, Link, Table, Text } from "@chakra-ui/react";
+import { LuCode } from "react-icons/lu";
+import { Link as RouterLink, useNavigate } from "react-router";
 
-import { Badge } from "../components";
-import { durationBetween, formatTime } from "../format";
+import { formatDuration, none } from "../format";
 import type { Run } from "../gen/ajs/v1/run_pb";
 import { runStatus, runTrigger } from "../status";
+import { linkStyle, statusStyle, tableHead } from "../theme";
+import { EmptyState } from "../ui/States";
+
+import { StatusBadge } from "../ui/StatusBadge";
+import { When } from "../ui/When";
+import { lateShort, triggerIcons } from "./runsFilters";
 
 type Props = {
   runs: readonly Run[];
@@ -11,48 +19,123 @@ type Props = {
   showJob?: boolean;
 };
 
+function lateMs(r: Run, nowMs: number): number | null {
+  if (!r.lateAt) return null;
+  const end = r.finishedAt ? timestampMs(r.finishedAt) : nowMs;
+  return Math.max(end - timestampMs(r.lateAt), 0);
+}
+
+function durationMs(r: Run, nowMs: number): number | null {
+  if (!r.startedAt) return null;
+  return Math.max((r.finishedAt ? timestampMs(r.finishedAt) : nowMs) - timestampMs(r.startedAt), 0);
+}
+
+
+const rowHeight = "52px";
+
+// RunsTable is the list of runs, in the style of Airflow's Dag Runs list: tall
+// rows without lines between the links, and a click anywhere on a row opens
+// the run.
 export function RunsTable({ runs, nowMs, showJob = true }: Props) {
+  const navigate = useNavigate();
   if (runs.length === 0) {
-    return <p className="muted">No runs.</p>;
+    return <EmptyState>No runs.</EmptyState>;
   }
+  const longest = Math.max(1, ...runs.map((r) => durationMs(r, nowMs) ?? 0));
+  const columns = ["State", "Run", ...(showJob ? ["Job"] : []), "Trigger", "Started", "Duration", "Late"];
   return (
-    <table className="table">
-      <thead>
-        <tr>
-          <th>Run</th>
-          {showJob && <th>Job</th>}
-          <th>Status</th>
-          <th>Trigger</th>
-          <th>Created</th>
-          <th>Duration</th>
-        </tr>
-      </thead>
-      <tbody>
-        {runs.map((r) => {
-          const [label, tone] = runStatus(r.status);
-          return (
-            <tr key={r.id}>
-              <td data-label="Run">
-                <Link to={`/runs/${r.id}`} className="mono">
-                  {r.id.slice(0, 8)}
-                </Link>
-              </td>
-              {showJob && (
-                <td data-label="Job">
-                  <Link to={`/jobs/${encodeURIComponent(r.jobName)}`}>{r.jobName}</Link>
-                  <span className="muted"> v{r.jobVersion}</span>
-                </td>
-              )}
-              <td data-label="Status">
-                <Badge label={label} tone={tone} />
-              </td>
-              <td data-label="Trigger">{runTrigger(r.trigger)}</td>
-              <td data-label="Created">{formatTime(r.createdAt)}</td>
-              <td data-label="Duration">{durationBetween(r.startedAt, r.finishedAt, nowMs)}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+    <Table.ScrollArea data-scroll="" borderWidth="1px" borderColor="card.border" rounded="md" bg="card.bg">
+      <Table.Root aria-label="Runs" size="sm" stickyHeader>
+        <Table.Header>
+          <Table.Row bg="transparent">
+            {columns.map((c) => (
+              <Table.ColumnHeader key={c} {...tableHead} whiteSpace="nowrap" textAlign={c === "Duration" ? "right" : undefined}>
+                {c}
+              </Table.ColumnHeader>
+            ))}
+          </Table.Row>
+        </Table.Header>
+        <Table.Body>
+          {runs.map((r) => {
+            const status = runStatus(r.status)[0];
+            const href = `/runs/${r.id}`;
+            const dur = durationMs(r, nowMs);
+            const late = lateMs(r, nowMs);
+            const TriggerIcon = triggerIcons[r.trigger] ?? LuCode;
+            const started = r.startedAt ? timestampMs(r.startedAt) : null;
+            return (
+              <Table.Row
+                key={r.id}
+                bg="transparent"
+                cursor="pointer"
+                h={rowHeight}
+                _hover={{ bg: { base: "blackAlpha.50", _dark: "whiteAlpha.50" } }}
+                onClick={(e) => {
+                  // A click on a link or button inside keeps its own action.
+                  if ((e.target as HTMLElement).closest("a, button")) return;
+                  void navigate(href);
+                }}
+              >
+                <Table.Cell>
+                  <StatusBadge status={status} />
+                </Table.Cell>
+                <Table.Cell>
+                  <Link asChild fontFamily="mono" css={linkStyle}>
+                    <RouterLink to={href}>{r.id.slice(0, 8)}</RouterLink>
+                  </Link>
+                </Table.Cell>
+                {showJob && (
+                  <Table.Cell maxW="64">
+                    <Flex gap="1" align="baseline" minW="0">
+                      <Link asChild truncate title={r.jobName} css={linkStyle}>
+                        <RouterLink to={`/jobs/${encodeURIComponent(r.jobName)}`}>{r.jobName}</RouterLink>
+                      </Link>
+                      <Text as="span" color="fg.muted" flexShrink={0}>
+                        v{r.jobVersion}
+                      </Text>
+                    </Flex>
+                  </Table.Cell>
+                )}
+                <Table.Cell>
+                  <Flex as="span" align="center" gap="1.5" display="inline-flex">
+                    <Icon as={TriggerIcon} aria-hidden color="fg.muted" />
+                    {runTrigger(r.trigger)}
+                  </Flex>
+                </Table.Cell>
+                <Table.Cell whiteSpace="nowrap">
+                  <When ms={started} />
+                </Table.Cell>
+                <Table.Cell>
+                  {dur === null ? (
+                    none
+                  ) : (
+                    <Flex align="center" gap="2" minW="28">
+                      <Text as="span" minW="14" textAlign="right" fontVariantNumeric="tabular-nums">
+                        {formatDuration(dur)}
+                      </Text>
+                      <Box flex="1" h="1.5" rounded="full" bg={{ base: "blackAlpha.100", _dark: "whiteAlpha.100" }} aria-hidden>
+                        <Box
+                          h="full"
+                          rounded="full"
+                          bg={`state.${statusStyle(status).state}.solid`}
+                          style={{ width: `${Math.max((dur / longest) * 100, 3)}%` }}
+                        />
+                      </Box>
+                    </Flex>
+                  )}
+                </Table.Cell>
+                <Table.Cell>
+                  {late !== null && (
+                    <Badge rounded="full" px="2" py="0.5" fontSize="12px" bg="state.retrying.solid" color="white" title={`late by ${lateShort(late)}`}>
+                      late {lateShort(late)}
+                    </Badge>
+                  )}
+                </Table.Cell>
+              </Table.Row>
+            );
+          })}
+        </Table.Body>
+      </Table.Root>
+    </Table.ScrollArea>
   );
 }

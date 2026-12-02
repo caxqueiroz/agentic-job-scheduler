@@ -40,8 +40,23 @@ type JobSchedule struct {
 	// ID of the Temporal Schedule.
 	TemporalScheduleId string                 `protobuf:"bytes,9,opt,name=temporal_schedule_id,json=temporalScheduleId,proto3" json:"temporal_schedule_id,omitempty"`
 	UpdatedAt          *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The calendar the schedule runs on; empty when it names none.
+	Calendar string `protobuf:"bytes,11,opt,name=calendar,proto3" json:"calendar,omitempty"`
+	// Set instead of cron for "the Nth business day of the month" schedules.
+	BusinessDay *BusinessDay `protobuf:"bytes,12,opt,name=business_day,json=businessDay,proto3" json:"business_day,omitempty"`
+	// The rule in words, e.g. "1st business day of the month at 10:00,
+	// America/Sao_Paulo, calendar br".
+	Description string `protobuf:"bytes,13,opt,name=description,proto3" json:"description,omitempty"`
+	// The next (at most 20) times a run starts, computed from the schedule
+	// and its calendar.
+	NextRunTimes            []*timestamppb.Timestamp `protobuf:"bytes,14,rep,name=next_run_times,json=nextRunTimes,proto3" json:"next_run_times,omitempty"`
+	NextRunTimesUnavailable bool                     `protobuf:"varint,15,opt,name=next_run_times_unavailable,json=nextRunTimesUnavailable,proto3" json:"next_run_times_unavailable,omitempty"`
+	// Set from 60 days before the calendar's holiday list runs out, e.g.
+	// "calendar br has holidays only through 2026-12-31; runs after that
+	// ignore holidays".
+	CoverageWarning string `protobuf:"bytes,16,opt,name=coverage_warning,json=coverageWarning,proto3" json:"coverage_warning,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *JobSchedule) Reset() {
@@ -142,6 +157,48 @@ func (x *JobSchedule) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *JobSchedule) GetCalendar() string {
+	if x != nil {
+		return x.Calendar
+	}
+	return ""
+}
+
+func (x *JobSchedule) GetBusinessDay() *BusinessDay {
+	if x != nil {
+		return x.BusinessDay
+	}
+	return nil
+}
+
+func (x *JobSchedule) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *JobSchedule) GetNextRunTimes() []*timestamppb.Timestamp {
+	if x != nil {
+		return x.NextRunTimes
+	}
+	return nil
+}
+
+func (x *JobSchedule) GetNextRunTimesUnavailable() bool {
+	if x != nil {
+		return x.NextRunTimesUnavailable
+	}
+	return false
+}
+
+func (x *JobSchedule) GetCoverageWarning() string {
+	if x != nil {
+		return x.CoverageWarning
+	}
+	return ""
 }
 
 type GetScheduleRequest struct {
@@ -421,7 +478,7 @@ var File_ajs_v1_schedule_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_schedule_proto_rawDesc = "" +
 	"\n" +
-	"\x15ajs/v1/schedule.proto\x12\x06ajs.v1\x1a\x14ajs/v1/jobspec.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xf1\x02\n" +
+	"\x15ajs/v1/schedule.proto\x12\x06ajs.v1\x1a\x14ajs/v1/jobspec.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x91\x05\n" +
 	"\vJobSchedule\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\x12\x1f\n" +
 	"\vjob_version\x18\x02 \x01(\x05R\n" +
@@ -436,7 +493,13 @@ const file_ajs_v1_schedule_proto_rawDesc = "" +
 	"\x14temporal_schedule_id\x18\t \x01(\tR\x12temporalScheduleId\x129\n" +
 	"\n" +
 	"updated_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"/\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
+	"\bcalendar\x18\v \x01(\tR\bcalendar\x126\n" +
+	"\fbusiness_day\x18\f \x01(\v2\x13.ajs.v1.BusinessDayR\vbusinessDay\x12 \n" +
+	"\vdescription\x18\r \x01(\tR\vdescription\x12@\n" +
+	"\x0enext_run_times\x18\x0e \x03(\v2\x1a.google.protobuf.TimestampR\fnextRunTimes\x12;\n" +
+	"\x1anext_run_times_unavailable\x18\x0f \x01(\bR\x17nextRunTimesUnavailable\x12)\n" +
+	"\x10coverage_warning\x18\x10 \x01(\tR\x0fcoverageWarning\"/\n" +
 	"\x12GetScheduleRequest\x12\x19\n" +
 	"\bjob_name\x18\x01 \x01(\tR\ajobName\"F\n" +
 	"\x13GetScheduleResponse\x12/\n" +
@@ -478,24 +541,27 @@ var file_ajs_v1_schedule_proto_goTypes = []any{
 	(*ResumeScheduleResponse)(nil), // 6: ajs.v1.ResumeScheduleResponse
 	(OverlapPolicy)(0),             // 7: ajs.v1.OverlapPolicy
 	(*timestamppb.Timestamp)(nil),  // 8: google.protobuf.Timestamp
+	(*BusinessDay)(nil),            // 9: ajs.v1.BusinessDay
 }
 var file_ajs_v1_schedule_proto_depIdxs = []int32{
-	7, // 0: ajs.v1.JobSchedule.overlap:type_name -> ajs.v1.OverlapPolicy
-	8, // 1: ajs.v1.JobSchedule.updated_at:type_name -> google.protobuf.Timestamp
-	0, // 2: ajs.v1.GetScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
-	0, // 3: ajs.v1.PauseScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
-	0, // 4: ajs.v1.ResumeScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
-	1, // 5: ajs.v1.ScheduleService.GetSchedule:input_type -> ajs.v1.GetScheduleRequest
-	3, // 6: ajs.v1.ScheduleService.PauseSchedule:input_type -> ajs.v1.PauseScheduleRequest
-	5, // 7: ajs.v1.ScheduleService.ResumeSchedule:input_type -> ajs.v1.ResumeScheduleRequest
-	2, // 8: ajs.v1.ScheduleService.GetSchedule:output_type -> ajs.v1.GetScheduleResponse
-	4, // 9: ajs.v1.ScheduleService.PauseSchedule:output_type -> ajs.v1.PauseScheduleResponse
-	6, // 10: ajs.v1.ScheduleService.ResumeSchedule:output_type -> ajs.v1.ResumeScheduleResponse
-	8, // [8:11] is the sub-list for method output_type
-	5, // [5:8] is the sub-list for method input_type
-	5, // [5:5] is the sub-list for extension type_name
-	5, // [5:5] is the sub-list for extension extendee
-	0, // [0:5] is the sub-list for field type_name
+	7,  // 0: ajs.v1.JobSchedule.overlap:type_name -> ajs.v1.OverlapPolicy
+	8,  // 1: ajs.v1.JobSchedule.updated_at:type_name -> google.protobuf.Timestamp
+	9,  // 2: ajs.v1.JobSchedule.business_day:type_name -> ajs.v1.BusinessDay
+	8,  // 3: ajs.v1.JobSchedule.next_run_times:type_name -> google.protobuf.Timestamp
+	0,  // 4: ajs.v1.GetScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
+	0,  // 5: ajs.v1.PauseScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
+	0,  // 6: ajs.v1.ResumeScheduleResponse.schedule:type_name -> ajs.v1.JobSchedule
+	1,  // 7: ajs.v1.ScheduleService.GetSchedule:input_type -> ajs.v1.GetScheduleRequest
+	3,  // 8: ajs.v1.ScheduleService.PauseSchedule:input_type -> ajs.v1.PauseScheduleRequest
+	5,  // 9: ajs.v1.ScheduleService.ResumeSchedule:input_type -> ajs.v1.ResumeScheduleRequest
+	2,  // 10: ajs.v1.ScheduleService.GetSchedule:output_type -> ajs.v1.GetScheduleResponse
+	4,  // 11: ajs.v1.ScheduleService.PauseSchedule:output_type -> ajs.v1.PauseScheduleResponse
+	6,  // 12: ajs.v1.ScheduleService.ResumeSchedule:output_type -> ajs.v1.ResumeScheduleResponse
+	10, // [10:13] is the sub-list for method output_type
+	7,  // [7:10] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_schedule_proto_init() }

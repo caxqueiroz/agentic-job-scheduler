@@ -52,6 +52,14 @@ const (
 	RunServiceExplainFailureProcedure = "/ajs.v1.RunService/ExplainFailure"
 	// RunServiceRetryRunProcedure is the fully-qualified name of the RunService's RetryRun RPC.
 	RunServiceRetryRunProcedure = "/ajs.v1.RunService/RetryRun"
+	// RunServiceSendEventProcedure is the fully-qualified name of the RunService's SendEvent RPC.
+	RunServiceSendEventProcedure = "/ajs.v1.RunService/SendEvent"
+	// RunServiceListJobEventsProcedure is the fully-qualified name of the RunService's ListJobEvents
+	// RPC.
+	RunServiceListJobEventsProcedure = "/ajs.v1.RunService/ListJobEvents"
+	// RunServiceListJobEventWaitsProcedure is the fully-qualified name of the RunService's
+	// ListJobEventWaits RPC.
+	RunServiceListJobEventWaitsProcedure = "/ajs.v1.RunService/ListJobEventWaits"
 )
 
 // RunServiceClient is a client for the ajs.v1.RunService service.
@@ -86,6 +94,17 @@ type RunServiceClient interface {
 	// Temporal history, and runs that task and everything after it again.
 	// Requires scope run.
 	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
+	// SendEvent stores an event for a job and delivers it to the runs of that
+	// job that are waiting for an event of this name. A run that is not yet
+	// waiting still finds the stored event when its wait opens within the
+	// task's accept_since. Requires scope run.
+	SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error)
+	// ListJobEvents lists the events a job received, newest first, with bodies
+	// redacted like task inputs. Requires scope read.
+	ListJobEvents(context.Context, *connect.Request[v1.ListJobEventsRequest]) (*connect.Response[v1.ListJobEventsResponse], error)
+	// ListJobEventWaits lists the event waits of a job's runs, newest started
+	// first. Requires scope read.
+	ListJobEventWaits(context.Context, *connect.Request[v1.ListJobEventWaitsRequest]) (*connect.Response[v1.ListJobEventWaitsResponse], error)
 }
 
 // NewRunServiceClient constructs a client for the ajs.v1.RunService service. By default, it uses
@@ -153,20 +172,41 @@ func NewRunServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...
 			connect.WithSchema(runServiceMethods.ByName("RetryRun")),
 			connect.WithClientOptions(opts...),
 		),
+		sendEvent: connect.NewClient[v1.SendEventRequest, v1.SendEventResponse](
+			httpClient,
+			baseURL+RunServiceSendEventProcedure,
+			connect.WithSchema(runServiceMethods.ByName("SendEvent")),
+			connect.WithClientOptions(opts...),
+		),
+		listJobEvents: connect.NewClient[v1.ListJobEventsRequest, v1.ListJobEventsResponse](
+			httpClient,
+			baseURL+RunServiceListJobEventsProcedure,
+			connect.WithSchema(runServiceMethods.ByName("ListJobEvents")),
+			connect.WithClientOptions(opts...),
+		),
+		listJobEventWaits: connect.NewClient[v1.ListJobEventWaitsRequest, v1.ListJobEventWaitsResponse](
+			httpClient,
+			baseURL+RunServiceListJobEventWaitsProcedure,
+			connect.WithSchema(runServiceMethods.ByName("ListJobEventWaits")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // runServiceClient implements RunServiceClient.
 type runServiceClient struct {
-	startRun       *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
-	listRuns       *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
-	getRun         *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
-	cancelRun      *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
-	listTaskLogs   *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
-	approve        *connect.Client[v1.ApproveRequest, v1.ApproveResponse]
-	reject         *connect.Client[v1.RejectRequest, v1.RejectResponse]
-	explainFailure *connect.Client[v1.ExplainFailureRequest, v1.ExplainFailureResponse]
-	retryRun       *connect.Client[v1.RetryRunRequest, v1.RetryRunResponse]
+	startRun          *connect.Client[v1.StartRunRequest, v1.StartRunResponse]
+	listRuns          *connect.Client[v1.ListRunsRequest, v1.ListRunsResponse]
+	getRun            *connect.Client[v1.GetRunRequest, v1.GetRunResponse]
+	cancelRun         *connect.Client[v1.CancelRunRequest, v1.CancelRunResponse]
+	listTaskLogs      *connect.Client[v1.ListTaskLogsRequest, v1.ListTaskLogsResponse]
+	approve           *connect.Client[v1.ApproveRequest, v1.ApproveResponse]
+	reject            *connect.Client[v1.RejectRequest, v1.RejectResponse]
+	explainFailure    *connect.Client[v1.ExplainFailureRequest, v1.ExplainFailureResponse]
+	retryRun          *connect.Client[v1.RetryRunRequest, v1.RetryRunResponse]
+	sendEvent         *connect.Client[v1.SendEventRequest, v1.SendEventResponse]
+	listJobEvents     *connect.Client[v1.ListJobEventsRequest, v1.ListJobEventsResponse]
+	listJobEventWaits *connect.Client[v1.ListJobEventWaitsRequest, v1.ListJobEventWaitsResponse]
 }
 
 // StartRun calls ajs.v1.RunService.StartRun.
@@ -214,6 +254,21 @@ func (c *runServiceClient) RetryRun(ctx context.Context, req *connect.Request[v1
 	return c.retryRun.CallUnary(ctx, req)
 }
 
+// SendEvent calls ajs.v1.RunService.SendEvent.
+func (c *runServiceClient) SendEvent(ctx context.Context, req *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error) {
+	return c.sendEvent.CallUnary(ctx, req)
+}
+
+// ListJobEvents calls ajs.v1.RunService.ListJobEvents.
+func (c *runServiceClient) ListJobEvents(ctx context.Context, req *connect.Request[v1.ListJobEventsRequest]) (*connect.Response[v1.ListJobEventsResponse], error) {
+	return c.listJobEvents.CallUnary(ctx, req)
+}
+
+// ListJobEventWaits calls ajs.v1.RunService.ListJobEventWaits.
+func (c *runServiceClient) ListJobEventWaits(ctx context.Context, req *connect.Request[v1.ListJobEventWaitsRequest]) (*connect.Response[v1.ListJobEventWaitsResponse], error) {
+	return c.listJobEventWaits.CallUnary(ctx, req)
+}
+
 // RunServiceHandler is an implementation of the ajs.v1.RunService service.
 type RunServiceHandler interface {
 	// StartRun starts a run of a job version with inputs validated against the
@@ -246,6 +301,17 @@ type RunServiceHandler interface {
 	// Temporal history, and runs that task and everything after it again.
 	// Requires scope run.
 	RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error)
+	// SendEvent stores an event for a job and delivers it to the runs of that
+	// job that are waiting for an event of this name. A run that is not yet
+	// waiting still finds the stored event when its wait opens within the
+	// task's accept_since. Requires scope run.
+	SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error)
+	// ListJobEvents lists the events a job received, newest first, with bodies
+	// redacted like task inputs. Requires scope read.
+	ListJobEvents(context.Context, *connect.Request[v1.ListJobEventsRequest]) (*connect.Response[v1.ListJobEventsResponse], error)
+	// ListJobEventWaits lists the event waits of a job's runs, newest started
+	// first. Requires scope read.
+	ListJobEventWaits(context.Context, *connect.Request[v1.ListJobEventWaitsRequest]) (*connect.Response[v1.ListJobEventWaitsResponse], error)
 }
 
 // NewRunServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -309,6 +375,24 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 		connect.WithSchema(runServiceMethods.ByName("RetryRun")),
 		connect.WithHandlerOptions(opts...),
 	)
+	runServiceSendEventHandler := connect.NewUnaryHandler(
+		RunServiceSendEventProcedure,
+		svc.SendEvent,
+		connect.WithSchema(runServiceMethods.ByName("SendEvent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runServiceListJobEventsHandler := connect.NewUnaryHandler(
+		RunServiceListJobEventsProcedure,
+		svc.ListJobEvents,
+		connect.WithSchema(runServiceMethods.ByName("ListJobEvents")),
+		connect.WithHandlerOptions(opts...),
+	)
+	runServiceListJobEventWaitsHandler := connect.NewUnaryHandler(
+		RunServiceListJobEventWaitsProcedure,
+		svc.ListJobEventWaits,
+		connect.WithSchema(runServiceMethods.ByName("ListJobEventWaits")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.RunService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case RunServiceStartRunProcedure:
@@ -329,6 +413,12 @@ func NewRunServiceHandler(svc RunServiceHandler, opts ...connect.HandlerOption) 
 			runServiceExplainFailureHandler.ServeHTTP(w, r)
 		case RunServiceRetryRunProcedure:
 			runServiceRetryRunHandler.ServeHTTP(w, r)
+		case RunServiceSendEventProcedure:
+			runServiceSendEventHandler.ServeHTTP(w, r)
+		case RunServiceListJobEventsProcedure:
+			runServiceListJobEventsHandler.ServeHTTP(w, r)
+		case RunServiceListJobEventWaitsProcedure:
+			runServiceListJobEventWaitsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -372,4 +462,16 @@ func (UnimplementedRunServiceHandler) ExplainFailure(context.Context, *connect.R
 
 func (UnimplementedRunServiceHandler) RetryRun(context.Context, *connect.Request[v1.RetryRunRequest]) (*connect.Response[v1.RetryRunResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.RetryRun is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) SendEvent(context.Context, *connect.Request[v1.SendEventRequest]) (*connect.Response[v1.SendEventResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.SendEvent is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) ListJobEvents(context.Context, *connect.Request[v1.ListJobEventsRequest]) (*connect.Response[v1.ListJobEventsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.ListJobEvents is not implemented"))
+}
+
+func (UnimplementedRunServiceHandler) ListJobEventWaits(context.Context, *connect.Request[v1.ListJobEventWaitsRequest]) (*connect.Response[v1.ListJobEventWaitsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.RunService.ListJobEventWaits is not implemented"))
 }

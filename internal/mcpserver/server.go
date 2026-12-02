@@ -50,6 +50,7 @@ type Server struct {
 	jobs   ajsv1connect.JobServiceClient
 	runs   ajsv1connect.RunServiceClient
 	auth   ajsv1connect.AuthServiceClient
+	sched  ajsv1connect.ScheduleServiceClient
 	token  string
 	logger *slog.Logger
 }
@@ -72,6 +73,7 @@ func New(cfg Config) (*Server, error) {
 		jobs:   ajsv1connect.NewJobServiceClient(hc, cfg.APIURL, opts),
 		runs:   ajsv1connect.NewRunServiceClient(hc, cfg.APIURL, opts),
 		auth:   ajsv1connect.NewAuthServiceClient(hc, cfg.APIURL, opts),
+		sched:  ajsv1connect.NewScheduleServiceClient(hc, cfg.APIURL, opts),
 		token:  cfg.Token,
 		logger: logger,
 	}
@@ -98,8 +100,9 @@ const serverInstructions = `Tools for the Agentic Job Scheduler. Jobs are Python
 Typical flow: list_jobs, then describe_job to read a job's input schema, then start_run with inputs that match it,
 then get_run until the run status is succeeded, failed or cancelled. For a failed run call explain_failure,
 then retry_run to run it again, from the start or from a task.
+A run can wait for an external event (event_waits in get_run); send_event delivers it.
 Everything you see is limited to the namespace of your API token, and each tool needs a scope on that token:
-read for looking, run for start_run, cancel_run and retry_run, approve for approve and reject.
+read for looking, run for start_run, send_event, cancel_run and retry_run, approve for approve and reject.
 Tool errors start with a stable code: invalid_argument, not_found, permission_denied, unauthenticated,
 failed_precondition, unavailable, not_available or internal.`
 

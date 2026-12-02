@@ -84,6 +84,8 @@ func (f *fakeLauncher) Cancel(_ context.Context, id string) error {
 	return nil
 }
 
+func (f *fakeLauncher) SignalEvent(context.Context, string, runs.EventSignal) error { return nil }
+
 func (f *fakeLauncher) Signal(_ context.Context, id string, _ runs.ApprovalSignal) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -513,5 +515,101 @@ func TestReconcileLease(t *testing.T) {
 	// The lease keeps a second replica (real clock) away right after a pass.
 	if n, err := young.ReconcileOnce(ctx); err != nil || n != 0 {
 		t.Fatalf("leased run: checked %d (err %v), want 0", n, err)
+	}
+}
+
+// TestStartFailedQueuesAlert covers MarkRunStartFailed, which the launch and
+// the reconciler use for a start Temporal rejected.
+func TestStartFailedQueuesAlert(t *testing.T) {
+	ctx := context.Background()
+	e := newEnv(t)
+	if _, err := e.q.UpsertNotificationSettings(ctx, db.UpsertNotificationSettingsParams{
+		NamespaceID: e.ns, SlackUrlSealed: []byte("sealed"), SlackHost: "hooks.slack.com",
+		Events: []string{"run_failed"}, Jobs: []string{},
+	}); err != nil {
+		t.Fatalf("settings: %v", err)
+	}
+	alerts := func(id uuid.UUID) int {
+		t.Helper()
+		var n int
+		if err := e.pool.QueryRow(ctx,
+			"SELECT count(*) FROM notifications WHERE namespace_id = $1 AND dedupe_key = $2 AND status = 'pending'",
+			e.ns, "run_failed:"+id.String()).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	f := newFake()
+	f.startErr = runs.ErrRejected
+	s := newService(e, f, time.Now)
+	id := e.newRun(t)
+	_ = s.Launch(ctx, e.ns, id, e.version)
+	if got := e.status(t, id).Status; got != runs.StatusFailed {
+		t.Fatalf("status = %s, want failed", got)
+	}
+	if n := alerts(id); n != 1 {
+		t.Fatalf("alerts = %d, want 1", n)
+	}
+
+	// The query on its own: the first call ends the run and returns 1 row,
+	// a repeat changes nothing and queues nothing more.
+	again := e.newRun(t)
+	for i, want := range []int64{1, 0} {
+		n, err := e.q.MarkRunStartFailed(ctx, db.MarkRunStartFailedParams{NamespaceID: e.ns, ID: again, Error: "rejected"})
+		if err != nil || n != want {
+			t.Fatalf("call %d: %d rows, %v; want %d", i, n, err, want)
+		}
+	}
+	if n := alerts(again); n != 1 {
+		t.Fatalf("alerts = %d, want 1", n)
+	}
+
+	// A run that is no longer pending is not touched.
+	done := e.newRun(t)
+	e.setStatus(t, done, runs.StatusSucceeded)
+	if n, err := e.q.MarkRunStartFailed(ctx, db.MarkRunStartFailedParams{NamespaceID: e.ns, ID: done, Error: "x"}); err != nil || n != 0 {
+		t.Fatalf("terminal run: %d, %v", n, err)
+	}
+	if n := alerts(done); n != 0 {
+		t.Fatalf("alerts = %d, want 0", n)
+	}
+}
+
+func TestRunReconcilerCallsOnPass(t *testing.T) {
+	e := newEnv(t)
+	passes := make(chan time.Duration, 8)
+	hook := func(_ context.Context, d time.Duration) { passes <- d }
+	svc := runs.NewService(e.q, newFake(), slog.New(slog.DiscardHandler), runs.Config{OnPass: hook})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); svc.RunReconciler(ctx, 10*time.Millisecond) }()
+	select {
+	case d := <-passes:
+		if d != 10*time.Millisecond {
+			t.Errorf("OnPass interval = %v, want 10ms", d)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnPass was not called after a successful pass")
+	}
+	cancel()
+	<-done
+}
+
+func TestRunReconcilerSkipsOnPassWhenPassFails(t *testing.T) {
+	e := newEnv(t)
+	e.pool.Close() // every claim now fails
+	called := make(chan struct{}, 1)
+	hook := func(context.Context, time.Duration) { called <- struct{}{} }
+	svc := runs.NewService(e.q, newFake(), slog.New(slog.DiscardHandler), runs.Config{OnPass: hook})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	svc.RunReconciler(ctx, 10*time.Millisecond)
+	select {
+	case <-called:
+		t.Error("OnPass was called after a failed pass")
+	default:
 	}
 }

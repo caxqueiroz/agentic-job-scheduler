@@ -1,0 +1,23 @@
+{
+  "name": "business-day",
+  "schedule": {
+    "businessDay": {
+      "at": "10:00",
+      "n": 1
+    },
+    "calendar": "br",
+    "timezone": "America/Sao_Paulo"
+  },
+  "specFormat": 1,
+  "tasks": [
+    {
+      "function": "business_day:report",
+      "id": "report",
+      "idempotency": {
+        "mode": "IDEMPOTENCY_MODE_IDEMPOTENT"
+      },
+      "kind": "TASK_KIND_PYTHON"
+    }
+  ],
+  "version": "sha256:affd6da88e081d3da8e60613d235176e19b90d4f08d30e64a27bf232318d2b23"
+}

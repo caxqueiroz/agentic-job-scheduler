@@ -199,6 +199,40 @@ decision.when("approved", is_false=True) >> notify(comment=decision.output("comm
 Without a decision before `wait`, `on_timeout` (default `"reject"`) applies.
 See [`approval_pipeline.py`](../examples/approval_pipeline.py).
 
+## Waiting for an event
+
+`ajs.wait_for_event("month_end_close", timeout=timedelta(hours=10),
+accept_since=timedelta(days=5))` makes the run wait until something sends an
+event of that name to the job: `ajs event send JOB NAME [--body JSON]`, the
+MCP tool `send_event`, `RunService.SendEvent` (scope `run`) or the job's
+event webhook (see [api.md](api.md#event-webhooks)). `timeout` is required.
+An event stored up to `accept_since` before the step starts also counts
+(default 0, at most 20 days), so a sender that finished early does not
+leave the run waiting. The name matches `^[a-z][a-z0-9_]{0,62}$`.
+
+Its outputs are `event_id`, `received_at` and `body`, the event's JSON body
+(any JSON value of at most 64 KiB). Call the step to get a node and bind
+what you need:
+
+```python
+month_end_close = ajs.wait_for_event(
+    "month_end_close", timeout=timedelta(hours=10), accept_since=timedelta(days=5)
+)
+
+close = month_end_close()
+close >> build_reports(period=close.output("body"))
+```
+
+Without an event before `timeout`, the task fails with `EventNotReceived`
+(`event month_end_close was not received within 10h (waited since
+2026-12-01T10:00:00Z)`) and the run's failure class is `event_not_received`.
+Fan-out, retries, `optional`, `start_to_close` and `heartbeat` are not
+allowed on an event step. While it waits, `GetRun` returns the wait as
+structured fields (`event_waits`: task, event name, status, window start and
+deadline); `ajs status`, the UI and the MCP tool `get_run` show it as
+`waiting for event month_end_close since 10:00, times out at 20:00`. See [`client_reports.py`](../examples/client_reports.py), which runs
+on the first business day of each month.
+
 ## Schedules
 
 ```python
@@ -219,6 +253,52 @@ To deploy a schedule that must not fire yet, deploy it paused:
 sign-off"`. A new schedule is created paused, an existing one is paused
 before its new cron applies, and nothing runs until someone calls
 `ResumeSchedule`.
+
+### Business days
+
+A schedule can name a business calendar of the job's namespace (weekend
+days plus the holidays your team enters; see
+[Calendars](cli.md#calendars)). With a cron expression, the job runs only
+at cron times whose local date, in `timezone`, is a business day:
+
+```python
+@ajs.job(schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br"))
+def catalogue(): ...
+```
+
+Or run on the Nth business day of each month at a time of day. `n` is 1..23
+from the start of the month or -1..-23 from its end (`-1` is the last
+business day), and a month without that many business days is skipped:
+
+```python
+@ajs.job(schedule=ajs.Schedule.business_day(1, at="10:00",
+                                            timezone="America/Sao_Paulo", calendar="br"))
+def client_reports(): ...
+```
+
+Deploying fails if the calendar doesn't exist. After the holidays a calendar
+lists through (`holidays_through`), runs skip only weekends; the schedule
+warns about this from 60 days before.
+
+## Late runs
+
+```python
+from datetime import timedelta
+
+@ajs.job(late_after=timedelta(hours=2),
+         schedule=ajs.Schedule("0 5 * * *", timezone="America/Sao_Paulo", calendar="br"))
+def catalogue(): ...
+```
+
+A run is late when it is still running `late_after` after its reference
+time: the scheduled time for a scheduled run, the start of the run for every
+other run (a retry included). The run is not cancelled or changed. It is
+flagged once, with `late_at` set to that due time, and shown as `late by 40
+min` by `ajs runs`, `ajs status`, the MCP tool `get_run` and the UI; a run
+that ends after its due time is late too, whatever its status. Deploying
+fails with `late_after must be positive`, or with `late_after (3h) must be
+shorter than run_timeout (2h)` when `run_timeout` is set. See
+[`catalogue.py`](../examples/catalogue.py).
 
 ## Logs and context
 

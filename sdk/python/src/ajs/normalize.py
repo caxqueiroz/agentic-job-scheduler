@@ -41,6 +41,7 @@ ENUMS: Final[Mapping[str, tuple[str, ...]]] = {
         "TASK_KIND_LLM",
         "TASK_KIND_TOOL",
         "TASK_KIND_APPROVAL",
+        "TASK_KIND_EVENT",
     ),
     "IdempotencyMode": (
         "IDEMPOTENCY_MODE_UNSPECIFIED",
@@ -77,6 +78,7 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "edges": (REPEATED, "Edge"),
         "version": (SCALAR, ""),
         "run_timeout": (DURATION, ""),
+        "late_after": (DURATION, ""),
     },
     "Schedule": {
         "cron": (SCALAR, ""),
@@ -122,6 +124,7 @@ MESSAGES: Final[Mapping[str, Mapping[str, tuple[str, str]]]] = {
         "start_to_close": (DURATION, ""),
         "heartbeat": (DURATION, ""),
         "approval_wait": (DURATION, ""),
+        "event_wait": (DURATION, ""),
     },
     "Idempotency": {"mode": (ENUM, "IdempotencyMode"), "key": (SCALAR, "")},
     "TaskOutput": {"name": (SCALAR, ""), "schema": (STRUCT, "")},

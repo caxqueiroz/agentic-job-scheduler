@@ -1,6 +1,7 @@
 package explain
 
 import (
+	"strings"
 	"testing"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
@@ -32,6 +33,8 @@ func TestClassify(t *testing.T) {
 		{"invalid task output", "failed", "InvalidOutput", "outputs must be a dict", ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT},
 		{"output too large", "failed", "OutputTooLarge", "outputs are 300000 bytes", ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT},
 		{"invalid task result", "failed", "InvalidTaskResult", "task result: not an object", ajsv1.FailureClass_FAILURE_CLASS_INVALID_OUTPUT},
+		// event not received
+		{"event not received", "failed", "EventNotReceived", "event month_end_close was not received within 10h (waited since 2026-12-01T10:00:00Z)", ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED},
 		// code exception
 		{"python exception", "failed", "ValueError", "bad ticket id", ajsv1.FailureClass_FAILURE_CLASS_CODE_EXCEPTION},
 		{"provider error not 429", "failed", "ProviderError", "openai: request failed (HTTP 500)", ajsv1.FailureClass_FAILURE_CLASS_CODE_EXCEPTION},
@@ -70,5 +73,27 @@ func TestSuggestedStepsForEveryClass(t *testing.T) {
 func TestClassName(t *testing.T) {
 	if got := ClassName(ajsv1.FailureClass_FAILURE_CLASS_RATE_LIMIT); got != "rate_limit" {
 		t.Fatalf("ClassName = %q", got)
+	}
+}
+
+func TestSuggestedStepsEventNotReceived(t *testing.T) {
+	got := SuggestedStepsFor(ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED,
+		"event month_end_close was not received within 10h (waited since 2026-12-01T10:00:00Z)")
+	want := []string{
+		"Check that the outside system sent event month_end_close (an event webhook call or ajs event send).",
+		"Once the event has been sent, retry the run from the waiting task (RetryRun with from_task_id); an event within accept_since of the retried step's start counts.",
+	}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("suggestions = %q", got)
+	}
+	if n := ClassName(ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED); n != "event_not_received" {
+		t.Fatalf("class name %q", n)
+	}
+}
+
+func TestSuggestedStepsEventNameFallback(t *testing.T) {
+	got := SuggestedStepsFor(ajsv1.FailureClass_FAILURE_CLASS_EVENT_NOT_RECEIVED, "something else")
+	if strings.Contains(got[0], "<name>") || !strings.Contains(got[0], "the event the task waits for") {
+		t.Fatalf("fallback = %q", got[0])
 	}
 }

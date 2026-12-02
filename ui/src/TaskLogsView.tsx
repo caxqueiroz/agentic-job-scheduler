@@ -1,10 +1,31 @@
 import { timestampMs } from "@bufbuild/protobuf/wkt";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Box, Button, Field, HStack, NativeSelect, Text } from "@chakra-ui/react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { LuMaximize2, LuMinimize2 } from "react-icons/lu";
 
-import { Badge, ErrorBox } from "./components";
+import { LogLevel } from "./gen/ajs/v1/run_pb";
 import { redactText } from "./redact";
-import { logLevel } from "./status";
+import { stamp } from "./time";
+import { ErrorState, Loading } from "./ui/States";
 import { useTaskLogs } from "./useTaskLogs";
+
+// Airflow's level words, coloured with theme-aware text tokens (the state
+// solids are fills and too dark as text on a dark card).
+const levels: Record<LogLevel, { word: string; color: string; rank: number }> = {
+  [LogLevel.UNSPECIFIED]: { word: "INFO", color: "status.green.fg", rank: 1 },
+  [LogLevel.DEBUG]: { word: "DEBUG", color: "fg.muted", rank: 0 },
+  [LogLevel.INFO]: { word: "INFO", color: "status.green.fg", rank: 1 },
+  [LogLevel.WARN]: { word: "WARNING", color: "status.orange.fg", rank: 2 },
+  [LogLevel.ERROR]: { word: "ERROR", color: "status.red.fg", rank: 3 },
+};
+
+// The level filter shows lines at a level or above.
+const filters = [
+  { value: "all", label: "All levels", min: 0 },
+  { value: "info", label: "Info", min: 1 },
+  { value: "warning", label: "Warning", min: 2 },
+  { value: "error", label: "Error", min: 3 },
+] as const;
 
 type Props = {
   runId: string;
@@ -15,14 +36,29 @@ type Props = {
   fanOut: boolean;
   // Attempt numbers recorded for the task, for the attempt filter.
   attempts: readonly number[];
+  // The attempt shown (0 for every attempt) and how to pick another.
+  attempt: number;
+  onAttemptChange: (attempt: number) => void;
   // Poll for new lines while true.
   active: boolean;
 };
 
-// TaskLogsView shows a task's log lines and follows new ones while the task
-// runs. It stays at the bottom unless the reader scrolled up.
-export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active }: Props) {
-  const [attempt, setAttempt] = useState(0);
+// TaskLogsView is Airflow's log viewer: numbered monospace lines with the
+// time and a coloured level word, a level and an attempt filter, and a full
+// screen toggle. It follows new lines while active, staying at the bottom
+// unless the reader scrolled up.
+export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, attempt, onAttemptChange, active }: Props) {
+  const [level, setLevel] = useState<(typeof filters)[number]["value"]>("all");
+  const [full, setFull] = useState(false);
+  // Escape leaves full screen.
+  useEffect(() => {
+    if (!full) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFull(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [full]);
   const logs = useTaskLogs(
     {
       runId,
@@ -36,7 +72,7 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
     },
     active,
   );
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLOListElement>(null);
   const atBottom = useRef(true);
   useLayoutEffect(() => {
     const el = box.current;
@@ -48,56 +84,108 @@ export function TaskLogsView({ runId, taskId, instance, fanOut, attempts, active
   // Show which row and attempt a line is from when several are listed.
   const showSource = attempt === 0 || (fanOut && instance === null);
   const options = [...new Set(attempts)].sort((a, b) => a - b);
+  const min = filters.find((f) => f.value === level)?.min ?? 0;
+  const shown = logs.lines
+    .map((l, i) => ({ l, n: i + 1 }))
+    .filter(({ l }) => (levels[l.line?.level ?? LogLevel.UNSPECIFIED] ?? levels[LogLevel.UNSPECIFIED]).rank >= min);
   return (
-    <>
-      <div className="log-controls">
-        <label>
-          Attempt{" "}
-          <select value={attempt} onChange={(e) => setAttempt(Number(e.target.value))}>
-            <option value={0}>all</option>
-            {options.map((a) => (
-              <option key={a} value={a}>
-                #{a}
-              </option>
-            ))}
-          </select>
-        </label>
-        {active && <span className="muted live">Following new lines.</span>}
-      </div>
-      <ErrorBox message={logs.error} />
+    <Box
+      {...(full
+        ? { position: "fixed", inset: "0", zIndex: "modal", bg: "bg", p: "4", display: "flex", flexDirection: "column" }
+        : {})}
+    >
+      <HStack gap="3" mb="2" wrap="wrap" fontSize="13px">
+        <Field.Root width="auto" orientation="horizontal">
+          <Field.Label>Level</Field.Label>
+          <NativeSelect.Root size="sm" width="auto">
+            <NativeSelect.Field value={level} onChange={(e) => setLevel(e.target.value as typeof level)}>
+              {filters.map((f) => (
+                <option key={f.value} value={f.value}>
+                  {f.label}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </Field.Root>
+        <Field.Root width="auto" orientation="horizontal">
+          <Field.Label>Attempt</Field.Label>
+          <NativeSelect.Root size="sm" width="auto">
+            <NativeSelect.Field value={attempt} onChange={(e) => onAttemptChange(Number(e.target.value))}>
+              <option value={0}>all</option>
+              {options.map((a) => (
+                <option key={a} value={a}>
+                  #{a}
+                </option>
+              ))}
+            </NativeSelect.Field>
+            <NativeSelect.Indicator />
+          </NativeSelect.Root>
+        </Field.Root>
+        {active && <Text color="fg.muted">Following new lines.</Text>}
+        <Button size="xs" variant="outline" ms="auto" aria-pressed={full} onClick={() => setFull((v) => !v)} title={full ? "Exit full screen" : "Full screen"}>
+          {full ? <LuMinimize2 aria-hidden="true" /> : <LuMaximize2 aria-hidden="true" />}
+          Full screen
+        </Button>
+      </HStack>
+      {logs.error && <ErrorState message={logs.error} />}
       {logs.loading && logs.lines.length === 0 ? (
-        <p className="muted">Loading…</p>
+        <Loading />
       ) : logs.lines.length === 0 ? (
-        <p className="muted">No log lines yet.</p>
+        <Text color="fg.muted">No log lines yet.</Text>
       ) : (
-        <div
-          className="logs"
+        <Box
+          as="ol"
           role="log"
           aria-label="Task logs"
           ref={box}
+          tabIndex={0}
+          listStyleType="none"
+          m="0"
+          flex={full ? "1" : undefined}
+          maxH={full ? undefined : "60vh"}
+          overflow="auto"
+          borderWidth="1px"
+          borderColor="card.border"
+          rounded="6px"
+          py="2"
+          bg="card.bg"
+          fontFamily="mono"
+          fontSize="12px"
+          lineHeight="1.6"
           onScroll={(e) => {
             const el = e.currentTarget;
             atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
           }}
         >
-          {logs.lines.map((l) => {
-            const [label, tone] = logLevel(l.line?.level ?? 0);
+          {shown.map(({ l, n }) => {
+            const lv = levels[l.line?.level ?? LogLevel.UNSPECIFIED] ?? levels[LogLevel.UNSPECIFIED];
             const t = l.line?.time;
             return (
-              <div className="log-line" key={`${l.taskRowId}#${l.attempt}#${l.line?.seq ?? 0n}`}>
-                <time className="muted">{t ? new Date(timestampMs(t)).toLocaleTimeString() : ""}</time>{" "}
-                <Badge label={label} tone={tone} />{" "}
-                {showSource && (
-                  <span className="mono muted">
-                    {l.taskRowId} #{l.attempt}{" "}
-                  </span>
-                )}
-                <span className="log-msg">{redactText(l.line?.message ?? "")}</span>
-              </div>
+              <Box as="li" key={`${l.taskRowId}#${l.attempt}#${l.line?.seq ?? 0n}`} display="flex" gap="3" px="2" _hover={{ bg: "bg.muted" }}>
+                <Text as="span" color="fg.muted" minW="3ch" textAlign="end" userSelect="none" flexShrink={0}>
+                  {n}
+                </Text>
+                <Box as="span" whiteSpace="pre-wrap" wordBreak="break-word" minW="0">
+                  <Text as="time" color="fg.muted">
+                    {t ? `[${stamp(timestampMs(t))}]` : ""}
+                  </Text>{" "}
+                  <Text as="span" color={lv.color} fontWeight="semibold">
+                    {lv.word}
+                  </Text>{" "}
+                  -{" "}
+                  {showSource && (
+                    <Text as="span" color="fg.muted">
+                      {l.taskRowId} #{l.attempt}{" "}
+                    </Text>
+                  )}
+                  <span>{redactText(l.line?.message ?? "")}</span>
+                </Box>
+              </Box>
             );
           })}
-        </div>
+        </Box>
       )}
-    </>
+    </Box>
   );
 }

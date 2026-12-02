@@ -1,0 +1,12 @@
+{
+  "slack_set": true,
+  "slack_host": "hooks.slack.com",
+  "events": [
+    "run_failed"
+  ],
+  "jobs": [
+    "nightly-digest",
+    "weekly-report"
+  ],
+  "updated_at": "2026-03-04T09:00:00Z"
+}

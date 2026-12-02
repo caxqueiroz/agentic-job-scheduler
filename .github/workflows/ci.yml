@@ -93,8 +93,9 @@ jobs:
         run: npm run lint
       - name: Test
         run: npm test
-      - name: Build
-        run: npm run build
+      - name: Build and check the first-load size budget
+        # npm run size builds, then fails above 500 KB gzip (scripts/check-size.mjs).
+        run: npm run size
 
   security:
     # Fails the PR on a known vulnerability in our dependencies. The tools send

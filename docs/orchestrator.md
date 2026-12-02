@@ -87,7 +87,22 @@ key is the same on every attempt. If a fan-out task's template has no
 when two items have the same value. An unknown placeholder or a missing input fails the
 task without running it.
 
-Approval tasks are not supported yet (AJS-07): they fail the run.
+**Approval and event tasks.** These run in the workflow itself, not on a
+worker. An approval records its wait, then waits for the `ajs.approval`
+signal or its timeout. An event task (`ajs.wait_for_event`) takes three steps,
+always in this order: (1) it writes the `event_waits` index row, with the
+window `since = step start - accept_since` (the step start is `workflow.Now`)
+and the deadline; (2) it looks up the newest event stored for the job and
+name with `received_at >= since`; (3) if there is none, it waits for the
+`ajs.event` signal or its timeout, whichever is first. An event it gets by
+signal is accepted without a second window check. If the index write or the
+lookup still fails after retries, the task fails with `EventWaitUnavailable`,
+so a lost row never turns into a silent timeout. On timeout it fails with
+`EventNotReceived` and the message `event month_end_close was not received
+within 10h (waited since 2026-12-01T10:00:00Z)`. Its outputs are `event_id`,
+`received_at` and `body`. Fan-out, retries, `optional`, `start_to_close` and
+`heartbeat` are refused for event tasks at deploy. At run time the workflow
+checks only fan-out, the event name and `accept_since`, and the timeout.
 
 ## Retries and timeouts
 
@@ -118,6 +133,19 @@ retries is logged and the run goes on. A `cancelling` run stays
 is never overwritten. A started attempt also records its resolved inputs,
 redacted (secret-looking keys and token shapes) before the write; inputs
 over 64 KiB are not recorded.
+
+### Late runs
+
+When the spec has `late_after`, the workflow starts a timer for the run's
+due time: the scheduled time of a scheduled run (the search attribute
+`TemporalScheduledStartTime`), the workflow start time otherwise, plus
+`late_after`. When it fires with the run still going, or when the run is
+about to end after that time, the local activity `ajs.IndexRunLate` sets
+`runs.late_at` to the due time and counts the run once in `ajs_runs_late_total`.
+A failed write is logged and the run goes on. The same write queues a
+Slack alert when the namespace has a webhook, as does the write that ends a
+failed run (see [Slack alerts](deploying.md#slack-alerts)). A run without `late_after`
+has no timer and no activity, so its history is unchanged.
 
 ## Retry from a task
 
@@ -196,6 +224,7 @@ metrics:
 | Metric | Kind | Labels | Counts |
 |--------|------|--------|--------|
 | `ajs_runs_finished_total` | counter | `status`, `trigger` | Runs that ended |
+| `ajs_runs_late_total` | counter | `trigger` | Runs that went past their job's late_after |
 | `ajs_run_duration_seconds` | histogram | `status`, `trigger` | Start to end of each run that ended (1 s to 7 days buckets) |
 | `ajs_task_attempts_total` | counter | `status`, `error_type` | Task attempts that ran and ended |
 | `ajs_llm_tokens_total` | counter | `direction` (`input`, `output`) | Tokens of those attempts |
@@ -223,6 +252,11 @@ nothing. Not counted:
 
 A scheduled run whose creation failed before its row was written ends with
 a duration of 0.
+
+The orchestrator only queues Slack alerts, in the same statements that write
+the index; the API sends them and exports `ajs_notifications_total` (see
+[api.md](api.md#observability)). The orchestrator needs no key for this, but
+upgrade it before the API ([deploying.md](deploying.md#rollout-order)).
 
 ## Configuration
 

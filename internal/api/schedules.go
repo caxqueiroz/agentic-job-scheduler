@@ -3,14 +3,17 @@ package api
 import (
 	"context"
 	"errors"
+	"time"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 )
 
@@ -44,18 +47,54 @@ func (h *handlers) schedule(ctx context.Context, j db.Job) (*ajsv1.JobSchedule, 
 	if err != nil {
 		return nil, h.internalError(ctx, "get scheduled version failed", err)
 	}
-	return &ajsv1.JobSchedule{
-		JobName:            j.Name,
-		JobVersion:         v.Version,
-		Cron:               row.Cron,
-		Timezone:           row.Timezone,
-		Overlap:            schedules.OverlapToProto(row.Overlap),
-		Paused:             row.Paused,
-		PauseNote:          row.PauseNote,
-		SyncPending:        row.SyncedGeneration < row.Generation,
-		TemporalScheduleId: row.TemporalScheduleID,
-		UpdatedAt:          ts(row.UpdatedAt),
-	}, nil
+	var cal *db.Calendar
+	var data *schedules.CalendarData
+	if row.CalendarID != nil {
+		c, err := h.q.GetCalendarByID(ctx, db.GetCalendarByIDParams{NamespaceID: j.NamespaceID, ID: *row.CalendarID})
+		if err != nil {
+			return nil, h.internalError(ctx, "get schedule calendar failed", err)
+		}
+		cal = &c
+		data = h.loadCalendarData(ctx, j.NamespaceID, c.ID)
+	}
+	out, w, err := h.scheduleView(ctx, row, j.Name, v.Version, cal, data)
+	if err != nil {
+		return nil, err
+	}
+	if !row.Paused && !out.NextRunTimesUnavailable {
+		next, err := h.upcomingRuns(w, maxNextRunTimes)
+		if err != nil {
+			h.logger.WarnContext(ctx, "next run times unavailable", "schedule_id", row.TemporalScheduleID, "error", err)
+			out.NextRunTimesUnavailable = true
+		}
+		for _, t := range next {
+			out.NextRunTimes = append(out.NextRunTimes, timestamppb.New(t))
+		}
+	}
+	return out, nil
+}
+
+const (
+	// maxNextRunTimes is how many upcoming run times a schedule shows.
+	maxNextRunTimes = 20
+	// nextRunWindow is how far ahead they are looked for.
+	nextRunWindow = 400 * 24 * time.Hour
+)
+
+// coverageWarning is the schedule's warning about cal's holiday list,
+// with today taken in the schedule's time zone.
+func coverageWarning(cal db.Calendar, tz string) string {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		loc = time.UTC
+	}
+	y, m, d := time.Now().In(loc).Date()
+	var through *calendar.Date
+	if cal.HolidaysThrough.Valid {
+		ty, tm, td := cal.HolidaysThrough.Time.Date()
+		through = &calendar.Date{Year: ty, Month: tm, Day: td}
+	}
+	return schedules.CoverageWarning(cal.Name, through, calendar.Date{Year: y, Month: m, Day: d})
 }
 
 // GetSchedule returns a job's schedule.

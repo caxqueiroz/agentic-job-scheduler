@@ -19,7 +19,9 @@ from typing import Final, TypeGuard
 
 from ajs.definition import (
     APPROVAL_OUTPUTS,
+    EVENT_OUTPUTS,
     KINDS,
+    BusinessDay,
     ConditionDef,
     Definition,
     EdgeDef,
@@ -45,6 +47,8 @@ PLACEHOLDER: Final = re.compile(r"\{([^{}]*)\}")
 MAX_UINT32: Final = 2**32 - 1
 NANOS_PER_SECOND: Final = 10**9
 MAX_DURATION_NANOS: Final = 10 * 366 * 24 * 3600 * NANOS_PER_SECOND
+MAX_ACCEPT_SINCE_NANOS: Final = 480 * 3600 * NANOS_PER_SECOND
+EVENT_NAME: Final = re.compile(r"[a-z][a-z0-9_]{0,62}")
 
 KIND_ENUM: Final = {k: f"TASK_KIND_{k.upper()}" for k in KINDS}
 IDEMPOTENCY_ENUM: Final = {
@@ -167,6 +171,41 @@ def _duration(value: object, where: str, name: str, problems: _Problems) -> int 
         return None
 
 
+def short_duration(nanos: int) -> str:
+    """Format nanoseconds like Go's ``time.Duration.String`` without trailing zero
+    units (``10h``, ``1h30m``, ``45m``, ``30s``, ``1h0m30s``); the twin of
+    ``jobspec.ShortDuration``, so the SDK and the API word a problem alike."""
+    sign = "-" if nanos < 0 else ""
+    n = abs(nanos)
+    if n == 0:
+        return "0s"
+    if n < 1_000:
+        return f"{sign}{n}ns"
+    if n < 1_000_000:
+        return f"{sign}{_trim(n, 1_000)}\u00b5s"
+    if n < 1_000_000_000:
+        return f"{sign}{_trim(n, 1_000_000)}ms"
+    hours, rest = divmod(n, 3_600 * 1_000_000_000)
+    minutes, rest = divmod(rest, 60 * 1_000_000_000)
+    text = f"{_trim(rest, 1_000_000_000)}s"
+    if hours:
+        text = f"{hours}h{minutes}m{text}"
+    elif minutes:
+        text = f"{minutes}m{text}"
+    for tail in ("m0s", "h0m"):
+        if text.endswith(tail):
+            text = text.removesuffix(tail[-2:])
+    return sign + text
+
+
+def _trim(value: int, unit: int) -> str:
+    whole, frac = divmod(value, unit)
+    if not frac:
+        return str(whole)
+    digits = len(str(unit)) - 1
+    return f"{whole}.{frac:0{digits}d}".rstrip("0")
+
+
 # ---- job-level settings ----------------------------------------------------------
 
 
@@ -221,6 +260,33 @@ def _cron_item_problem(item: str, low: int, high: int, names: Mapping[str, int])
     return None
 
 
+#: Calendar names; mirrors calendarName in internal/schedules/schedules.go.
+_CALENDAR_NAME: Final = re.compile(r"[a-z][a-z0-9-]{0,62}")
+#: HH:MM, 00:00 to 23:59; mirrors timeOfDay in internal/schedules/schedules.go.
+_TIME_OF_DAY: Final = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+#: Mirrors calendar.MaxN in internal/calendar/calendar.go.
+_MAX_BUSINESS_DAY: Final = 23
+
+
+def _business_day(rule: object, problems: _Problems) -> JSONObject | None:
+    if not isinstance(rule, BusinessDay):
+        problems.add("schedule", "rule must be an ajs.BusinessDay(n, at)")
+        return None
+    n, at = rule.n, rule.at
+    ok = True
+    if isinstance(n, bool) or not isinstance(n, int) or n == 0 or abs(n) > _MAX_BUSINESS_DAY:
+        problems.add(
+            "schedule",
+            f"businessDay: business day {n} out of range: use 1..{_MAX_BUSINESS_DAY}, "
+            f"or -1..-{_MAX_BUSINESS_DAY} from the end of the month",
+        )
+        ok = False
+    if not isinstance(at, str) or not _TIME_OF_DAY.fullmatch(at):
+        problems.add("schedule", f"businessDay: at must be HH:MM (00:00 to 23:59), not {at!r}")
+        ok = False
+    return {"n": n, "at": at} if ok else None
+
+
 def _schedule(value: object, problems: _Problems) -> JSONObject | None:
     if value is None:
         return None
@@ -232,15 +298,38 @@ def _schedule(value: object, problems: _Problems) -> JSONObject | None:
     if not isinstance(value.cron, str) or not isinstance(value.timezone, str):
         problems.add("schedule", "cron and timezone must be strings")
         return None
-    for problem in cron_problems(value.cron):
-        problems.add("schedule", problem)
+    out: JSONObject = {}
+    business_day: JSONObject | None = None
+    calendar = value.calendar
+    if calendar is not None and (
+        not isinstance(calendar, str) or not _CALENDAR_NAME.fullmatch(calendar)
+    ):
+        problems.add(
+            "schedule",
+            f'invalid calendar name "{calendar}": use lower-case letters, digits and '
+            "hyphens, starting with a letter",
+        )
+    if value.rule is not None and value.cron:
+        problems.add("schedule", "give cron or businessDay, not both")
+    elif value.rule is not None:
+        if not calendar:
+            problems.add("schedule", "businessDay needs a calendar")
+        business_day = _business_day(value.rule, problems)
+    else:
+        for problem in cron_problems(value.cron):
+            problems.add("schedule", problem)
+        out["cron"] = " ".join(value.cron.split())
     try:
         zoneinfo.ZoneInfo(value.timezone)
     except (zoneinfo.ZoneInfoNotFoundError, ValueError):
         problems.add(
             "schedule", f"unknown time zone {value.timezone!r}; use an IANA name like 'UTC'"
         )
-    out: JSONObject = {"cron": " ".join(value.cron.split()), "timezone": value.timezone}
+    out["timezone"] = value.timezone
+    if calendar:
+        out["calendar"] = calendar
+    if business_day is not None:
+        out["businessDay"] = business_day
     overlap = _OVERLAP.get(value.overlap) if isinstance(value.overlap, str) else None
     if overlap is None:
         names = ", ".join(map(repr, _OVERLAP))
@@ -288,6 +377,8 @@ def _outputs(task: Task, where: str, problems: _Problems) -> dict[str, JSONValue
     """Return declared outputs by name (schema or None)."""
     if task.kind == "approval":
         return {name: dict(schema) for name, schema in APPROVAL_OUTPUTS.items()}
+    if task.kind == "event":
+        return {name: dict(schema) for name, schema in EVENT_OUTPUTS.items()}
     raw = task.outputs
     if raw is None:
         return {}
@@ -327,6 +418,9 @@ def _retry(task: Task, mode: str | None, where: str, problems: _Problems) -> JSO
         return {"maximumAttempts": 1} if mode == "not_idempotent" else None
     if task.kind == "approval":
         problems.add(where, "approval tasks are not retried; remove retries")
+        return None
+    if task.kind == "event":
+        problems.add(where, "event tasks are not retried; remove retries")
         return None
     if isinstance(raw, bool) or not isinstance(raw, int | RetryPolicy):
         problems.add(where, "retries must be a whole number of retries or an ajs.RetryPolicy")
@@ -383,11 +477,19 @@ def _timeouts(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     start = _duration(task.start_to_close, where, "start_to_close", problems)
     heartbeat = _duration(task.heartbeat, where, "heartbeat", problems)
     wait = _duration(task.approval_wait, where, "approval wait", problems)
+    event_wait = _duration(task.event_wait, where, "timeout", problems)
     if task.kind == "approval":
         if start is not None or heartbeat is not None:
             problems.add(where, "approval tasks take a wait, not start_to_close or heartbeat")
     elif wait is not None:
         problems.add(where, "only approval tasks have an approval wait")
+    if task.kind == "event":
+        if start is not None or heartbeat is not None:
+            problems.add(where, "event tasks take a timeout, not start_to_close or heartbeat")
+        if task.event_wait is None:
+            problems.add(where, "an event task needs a timeout")
+    elif task.event_wait is not None:
+        problems.add(where, "only event tasks have an event wait")
     if start is not None and heartbeat is not None and heartbeat >= start:
         problems.add(where, "heartbeat must be shorter than start_to_close")
     out: JSONObject = {}
@@ -397,6 +499,8 @@ def _timeouts(task: Task, where: str, problems: _Problems) -> JSONObject | None:
         out["heartbeat"] = format_duration(heartbeat)
     if wait is not None:
         out["approvalWait"] = format_duration(wait)
+    if event_wait is not None:
+        out["eventWait"] = format_duration(event_wait)
     return out or None
 
 
@@ -456,6 +560,32 @@ def _idempotency(
     return out
 
 
+def _event_config(task: Task, config: JSONObject, where: str, problems: _Problems) -> None:
+    """Check the name of an event task and add its accept_since to ``config``."""
+    name = config.get("name")
+    if not isinstance(name, str) or not EVENT_NAME.fullmatch(name):
+        problems.add(where, f"event name {name!r} must match {EVENT_NAME.pattern}")
+    since = task.accept_since
+    if since is None:
+        return
+    if isinstance(since, bool) or not isinstance(since, timedelta | int | float):
+        problems.add(where, "accept_since must be a timedelta or a number of seconds")
+        return
+    seconds = since.total_seconds() if isinstance(since, timedelta) else since
+    if seconds == 0:
+        return
+    if seconds < 0:
+        problems.add(where, "accept_since must not be negative")
+        return
+    nanos = _duration(since, where, "accept_since", problems)
+    if nanos is None:
+        return
+    if nanos > MAX_ACCEPT_SINCE_NANOS:
+        problems.add(where, "accept_since must be at most 20 days")
+        return
+    config["accept_since"] = format_duration(nanos)
+
+
 def _config(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     if task.config is None:
         return None
@@ -465,6 +595,8 @@ def _config(task: Task, where: str, problems: _Problems) -> JSONObject | None:
     if not isinstance(config, dict):
         problems.add(where, "config must be a mapping")
         return None
+    if task.kind == "event":
+        _event_config(task, config, where, problems)
     return config or None
 
 
@@ -578,6 +710,9 @@ class _Compiler:
     def fan_out(self, node: TaskNode, spec: FanOutDef, where: str) -> JSONObject | None:
         if node.task.kind == "approval":
             self.problems.add(where, "approval tasks cannot fan out")
+            return None
+        if node.task.kind == "event":
+            self.problems.add(where, "an event task cannot fan out")
             return None
         if not isinstance(spec.item, str) or not spec.item.isidentifier():
             self.problems.add(where, f"map(item=...) must name a parameter, got {spec.item!r}")
@@ -826,6 +961,20 @@ def compile_definition(definition: Definition) -> JSONObject:
     if run_timeout is not None and run_timeout <= 0:
         problems.add("job", "run_timeout must be positive")
         run_timeout = None
+    late_after: int | None = None
+    if job.late_after is not None:
+        try:
+            late_after = duration_nanos(job.late_after)
+        except ValueError as err:
+            # Say what the API says for a late_after that is not positive.
+            reason = "must be positive" if "greater than zero" in str(err) else str(err)
+            problems.add("job", f"late_after {reason}")
+    if late_after is not None and run_timeout is not None and late_after >= run_timeout:
+        problems.add(
+            "job",
+            f"late_after ({short_duration(late_after)}) must be shorter than "
+            f"run_timeout ({short_duration(run_timeout)})",
+        )
 
     nodes = definition.nodes
     if not nodes:
@@ -859,7 +1008,7 @@ def compile_definition(definition: Definition) -> JSONObject:
         function = _function(task, where, problems)
         if function is not None:
             doc["function"] = function
-        elif task.kind != "approval":
+        elif task.kind not in ("approval", "event"):
             problems.add(where, f"{task.kind} tasks need a function")
         bindings, fan_out = compiler.inputs(node, where)
         if bindings:
@@ -893,6 +1042,8 @@ def compile_definition(definition: Definition) -> JSONObject:
         elif task.optional:
             if task.kind == "approval":
                 problems.add(where, "approval tasks cannot be optional")
+            if task.kind == "event":
+                problems.add(where, "event tasks cannot be optional")
             doc["optional"] = True
         tasks.append(doc)
 
@@ -914,6 +1065,8 @@ def compile_definition(definition: Definition) -> JSONObject:
         document["schedule"] = schedule
     if run_timeout is not None:
         document["runTimeout"] = format_duration(run_timeout)
+    if late_after is not None:
+        document["lateAfter"] = format_duration(late_after)
     tasks.sort(key=lambda t: str(t["id"]))
     document["tasks"] = list(tasks)
     if edges:

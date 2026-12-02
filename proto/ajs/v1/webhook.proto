@@ -17,6 +17,18 @@ service WebhookService {
   rpc GetWebhook(GetWebhookRequest) returns (GetWebhookResponse) {}
   // DeleteWebhook revokes a job's webhook.
   rpc DeleteWebhook(DeleteWebhookRequest) returns (DeleteWebhookResponse) {}
+  // CreateEventWebhook gives a job a webhook for one event name, revoking
+  // that event's previous webhook. Run webhooks and the webhooks of other
+  // event names are not touched. The secret is returned only here.
+  rpc CreateEventWebhook(CreateEventWebhookRequest) returns (CreateEventWebhookResponse) {}
+  // GetEventWebhook returns the webhook of a job's event.
+  rpc GetEventWebhook(GetEventWebhookRequest) returns (GetEventWebhookResponse) {}
+  // DeleteEventWebhook revokes the webhook of a job's event.
+  rpc DeleteEventWebhook(DeleteEventWebhookRequest) returns (DeleteEventWebhookResponse) {}
+  // ListWebhooks lists a job's active webhooks: the run webhook first, then
+  // the event webhooks by event name. With an empty job_name it lists every
+  // job's webhooks. Secrets are never returned.
+  rpc ListWebhooks(ListWebhooksRequest) returns (ListWebhooksResponse) {}
 }
 
 // WebhookIngestService receives webhook calls. It does not take API tokens:
@@ -32,6 +44,13 @@ service WebhookIngestService {
   // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc Deliver(google.protobuf.Struct) returns (DeliverResponse) {}
+  // DeliverEvent stores an event for the webhook's job and event name and
+  // signals the runs waiting for it. The request body, any JSON value of at
+  // most 64 KiB (an empty body is null), is the event's body. Event webhooks
+  // post to /webhooks/v1/{namespace}/events/{webhook_id}.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+  rpc DeliverEvent(google.protobuf.Value) returns (DeliverEventResponse) {}
 }
 
 // Webhook is a job's webhook. The secret is never returned after creation.
@@ -42,6 +61,8 @@ message Webhook {
   string path = 3;
   google.protobuf.Timestamp created_at = 4;
   google.protobuf.Timestamp last_used_at = 5;
+  // Set on an event webhook: the event name it delivers.
+  string event_name = 6;
 }
 
 message CreateWebhookRequest {
@@ -70,4 +91,48 @@ message DeleteWebhookResponse {}
 
 message DeliverResponse {
   string run_id = 1;
+}
+
+message CreateEventWebhookRequest {
+  string job_name = 1;
+  string event_name = 2;
+}
+
+message CreateEventWebhookResponse {
+  Webhook webhook = 1;
+  // Send it in the Ajs-Webhook-Secret header. Shown only once.
+  string secret = 2;
+}
+
+message GetEventWebhookRequest {
+  string job_name = 1;
+  string event_name = 2;
+}
+
+message GetEventWebhookResponse {
+  Webhook webhook = 1;
+}
+
+message DeleteEventWebhookRequest {
+  string job_name = 1;
+  string event_name = 2;
+}
+
+message DeleteEventWebhookResponse {}
+
+message ListWebhooksRequest {
+  // Empty lists every job's webhooks.
+  string job_name = 1;
+}
+
+message ListWebhooksResponse {
+  // Active only. For all jobs: by job name first. Within a job, the run
+  // webhook first, then event webhooks by event_name.
+  repeated Webhook webhooks = 1;
+}
+
+message DeliverEventResponse {
+  string event_id = 1;
+  // IDs of the runs whose signal succeeded.
+  repeated string delivered_to = 2;
 }

@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +34,10 @@ type memScheduler struct {
 	applied []schedules.Wanted
 	// deleted lists every successful Delete, in order.
 	deleted []string
+}
+
+func (m *memScheduler) NextTimes(context.Context, string) ([]time.Time, error) {
+	return nil, nil // the API computes run times itself
 }
 
 func (m *memScheduler) Apply(_ context.Context, w schedules.Wanted) error {
@@ -175,7 +180,7 @@ func TestRejectedDeployKeepsSchedule(t *testing.T) {
 		s.Msg.GetSchedule().GetSyncPending() {
 		t.Fatalf("schedule after refused deploys: %v, %v", s, err)
 	}
-	if mem.schedules[id] != before {
+	if !reflect.DeepEqual(mem.schedules[id], before) {
 		t.Fatalf("temporal changed: %+v, was %+v", mem.schedules[id], before)
 	}
 }
@@ -482,5 +487,36 @@ func TestScheduleLifecycleOnTemporal(t *testing.T) {
 	}
 	if d, err = describe(); err != nil || versionOf(d) != 5 {
 		t.Fatalf("re-created: %v", err)
+	}
+}
+
+// Run times are computed in Go, so a handler with no Temporal syncer
+// still shows them.
+func TestGetScheduleNextTimesFromGo(t *testing.T) {
+	h := newHarnessWith(t, nil)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	mustDeploy(t, a, "frequent", scheduledSpec(t, map[string]any{"cron": "*/5 * * * *"}))
+	s := getSchedule(t, a, "frequent")
+	got := s.GetNextRunTimes()
+	if len(got) != 20 || s.GetNextRunTimesUnavailable() {
+		t.Fatalf("got %d next run times, unavailable %v; want 20", len(got), s.GetNextRunTimesUnavailable())
+	}
+	for i := 1; i < len(got); i++ {
+		if d := got[i].AsTime().Sub(got[i-1].AsTime()); d != 5*time.Minute {
+			t.Fatalf("times %d and %d are %v apart, want 5m", i-1, i, d)
+		}
+	}
+}
+
+func TestGetSchedulePausedHasNoNextTimes(t *testing.T) {
+	h := newHarnessWith(t, nil)
+	a := h.clients(h.token("team-a", auth.ScopeAdmin))
+	mustDeploy(t, a, "frequent", scheduledSpec(t, map[string]any{"cron": "*/5 * * * *"}))
+	if _, err := a.schedules.PauseSchedule(context.Background(), connect.NewRequest(&ajsv1.PauseScheduleRequest{JobName: "frequent"})); err != nil {
+		t.Fatal(err)
+	}
+	s := getSchedule(t, a, "frequent")
+	if !s.GetPaused() || len(s.GetNextRunTimes()) != 0 || s.GetNextRunTimesUnavailable() {
+		t.Fatalf("schedule = %v, want paused with no next run times and not flagged unavailable", s)
 	}
 }

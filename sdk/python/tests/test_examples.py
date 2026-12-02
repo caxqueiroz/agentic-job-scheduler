@@ -25,6 +25,8 @@ JOBS = {
     "examples.approval_pipeline": "approval_pipeline",
     "examples.scheduled": "digest",
     "examples.flaky": "flaky_tool",
+    "examples.client_reports": "client_reports",
+    "examples.catalogue": "catalogue",
 }
 
 
@@ -43,7 +45,7 @@ def test_every_example_builds(module: str, job: str) -> None:
     assert built.name == job
     assert built.version.startswith("sha256:")
     for t in built.document["tasks"]:
-        if t["kind"] != "TASK_KIND_APPROVAL":
+        if t["kind"] not in ("TASK_KIND_APPROVAL", "TASK_KIND_EVENT"):
             assert t["function"].startswith(module + ":")
 
 
@@ -71,6 +73,31 @@ def test_approval_pipeline_branches_on_the_decision() -> None:
     assert edges[("review", "publish")] is not None
     assert edges[("review", "notify")] is not None
     assert edges[("review", "publish")] != edges[("review", "notify")]
+
+
+def test_client_reports_waits_for_the_close_event_then_builds() -> None:
+    doc = spec("examples.client_reports")
+    ts = {t["id"]: t for t in doc["tasks"]}
+    assert ts["month_end_close"]["kind"] == "TASK_KIND_EVENT"
+    assert ts["month_end_close"]["config"]["name"] == "month_end_close"
+    assert ts["build_reports"]["inputs"]["period"] == {
+        "taskOutput": {"task": "month_end_close", "output": "body"}
+    }
+    assert {(e["from"], e["to"]) for e in doc["edges"]} == {("month_end_close", "build_reports")}
+    assert doc["schedule"]["calendar"] == "br"
+
+
+def test_catalogue_is_late_after_two_hours_and_binds_the_delay() -> None:
+    doc = spec("examples.catalogue")
+    assert doc["lateAfter"] == "7200s"
+    assert doc["schedule"]["calendar"] == "br"
+    ts = {t["id"]: t for t in doc["tasks"]}
+    assert ts["resolve_entities"]["inputs"]["delay_seconds"] == {
+        "jobInput": {"field": "delay_seconds"}
+    }
+    assert {(e["from"], e["to"]) for e in doc["edges"]} == {
+        ("resolve_entities", "refresh_catalogue")
+    }
 
 
 def test_digest_runs_every_minute_with_empty_inputs() -> None:
@@ -179,3 +206,11 @@ def test_tool_refuses_bad_requests(
     tool_url: str, path: str, body: dict[str, Any], key: str | None
 ) -> None:
     assert post(f"{tool_url}{path}", body, key)[0] in (400, 404)
+
+
+def test_client_reports_needs_an_event_body_with_a_period() -> None:
+    build = importlib.import_module("examples.client_reports").build_reports
+    for body in (None, "2026-11", {"month": "2026-11"}):
+        msg = 'event month_end_close body must be an object with "period"'
+        with pytest.raises(ValueError, match=msg):
+            build(period=body)

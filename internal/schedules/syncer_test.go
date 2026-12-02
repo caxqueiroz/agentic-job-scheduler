@@ -78,6 +78,10 @@ func (f *fakeScheduler) Exists(_ context.Context, id string) (bool, error) {
 	return ok, nil
 }
 
+func (f *fakeScheduler) NextTimes(_ context.Context, _ string) ([]time.Time, error) {
+	return nil, nil
+}
+
 func (f *fakeScheduler) get(id string) (Wanted, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -524,5 +528,43 @@ func TestFailingSyncsDoNotStarveOthers(t *testing.T) {
 		if ok == (i < 2) {
 			t.Errorf("schedule %d applied = %v", i, ok)
 		}
+	}
+}
+
+func TestSyncerReconcilerCallsOnPass(t *testing.T) {
+	e := newEnv(t)
+	passes := make(chan time.Duration, 8)
+	hook := func(_ context.Context, d time.Duration) { passes <- d }
+	s := NewSyncer(e.pool, newFakeScheduler(), slog.New(slog.DiscardHandler), Config{OnPass: hook})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.RunReconciler(ctx, 10*time.Millisecond) }()
+	select {
+	case d := <-passes:
+		if d != 10*time.Millisecond {
+			t.Errorf("OnPass interval = %v, want 10ms", d)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("OnPass was not called after a successful pass")
+	}
+	cancel()
+	<-done
+}
+
+func TestSyncerReconcilerSkipsOnPassWhenPassFails(t *testing.T) {
+	e := newEnv(t)
+	e.pool.Close() // listing namespaces now fails
+	called := make(chan struct{}, 1)
+	hook := func(context.Context, time.Duration) { called <- struct{}{} }
+	s := NewSyncer(e.pool, newFakeScheduler(), slog.New(slog.DiscardHandler), Config{OnPass: hook})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	s.RunReconciler(ctx, 10*time.Millisecond)
+	select {
+	case <-called:
+		t.Error("OnPass was called after a failed pass")
+	default:
 	}
 }

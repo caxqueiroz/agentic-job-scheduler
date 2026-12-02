@@ -1,6 +1,6 @@
 # Example jobs
 
-Four jobs that show how the scheduler is meant to be used. All data is
+Jobs that show how the scheduler is meant to be used. All data is
 synthetic. With the stub language model provider (the default) nothing
 leaves the machine.
 
@@ -9,6 +9,7 @@ leaves the machine.
 | [`research.py`](research.py) | `research` | A research agent: one `llm` task per source (fan-out, at most two at a time), a summary over every note, and token use and cost per attempt and per run |
 | [`approval_pipeline.py`](approval_pipeline.py) | `approval_pipeline` | A human approval step: the run waits until someone approves (then `publish` runs) or rejects (then `notify` runs) |
 | [`scheduled.py`](scheduled.py) | `digest` | A cron schedule (every minute, so a run comes soon after a deploy) |
+| [`catalogue.py`](catalogue.py) | `catalogue` | `late_after`: a run still going two hours after its scheduled time is flagged late, on a business-day calendar (`ajs calendar create br` first); `delay_seconds` makes a run slow |
 | [`flaky.py`](flaky.py) | `flaky_tool` | A `tool` task with a flaky HTTP tool: retries, a failure classified `tool_error`, and retry from a task that reuses the upstream task's outputs |
 
 Other files:
@@ -59,6 +60,7 @@ own jobs.
 - `make e2e-jobs` (and CI's stack job) runs every example through the API,
   the `ajs` command line and the MCP server on the local stack
   (`deploy/e2e_examples.py`): outputs, exact costs, approve and reject, the
-  failure explanation, retry from a task, a run started by a webhook, and a
+  failure explanation, retry from a task, a run started by a webhook, a
+  late run (the suite sets `late_after` to 2 s and starts a slow run), and a
   scheduled run (the suite triggers the schedule with the Temporal CLI
   rather than wait for its cron).

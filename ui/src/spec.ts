@@ -1,11 +1,14 @@
 import { fromJson, type JsonObject } from "@bufbuild/protobuf";
 
-import { JobSpecSchema, TaskKind, type JobSpec } from "./gen/ajs/v1/jobspec_pb";
+import { IdempotencyMode, JobSpecSchema, TaskKind, type JobSpec, type TaskSpec } from "./gen/ajs/v1/jobspec_pb";
+import type { RetryRule } from "./status";
 
 export type GraphTask = {
   id: string;
   kind: TaskKind;
   fanOut: boolean;
+  // Unset where a graph is built by hand (tests): no retry is then assumed.
+  retry?: RetryRule;
 };
 
 export type GraphEdge = {
@@ -37,7 +40,7 @@ export function parseSpec(spec: JsonObject | undefined): JobSpec | null {
 export function graphOf(spec: JobSpec): JobGraph {
   const tasks = spec.tasks
     .filter((t) => t.id !== "")
-    .map((t) => ({ id: t.id, kind: t.kind, fanOut: t.fanOut !== undefined }));
+    .map((t) => ({ id: t.id, kind: t.kind, fanOut: t.fanOut !== undefined, retry: retryRuleOf(t) }));
   const ids = new Set(tasks.map((t) => t.id));
   const seen = new Set<string>();
   const edges: GraphEdge[] = [];
@@ -52,15 +55,42 @@ export function graphOf(spec: JobSpec): JobGraph {
   return { tasks, edges };
 }
 
-// scheduleOf describes a spec's schedule, or returns null when the job only
-// runs when triggered.
+// retryRuleOf reads a task's retry policy as the orchestrator does
+// (policyFor in internal/orchestrator/retry.go): a task that is not
+// idempotent runs once, and approvals and event waits are never retried.
+function retryRuleOf(t: TaskSpec): RetryRule {
+  const once = t.idempotency?.mode === IdempotencyMode.NOT_IDEMPOTENT || t.kind === TaskKind.APPROVAL || t.kind === TaskKind.EVENT;
+  return { maxAttempts: once ? 1 : (t.retry?.maximumAttempts ?? 0), nonRetryable: t.retry?.nonRetryableErrors ?? [] };
+}
+
+// scheduleOf writes a spec's schedule as the spec states it, cron included,
+// or returns null when the job only runs when triggered. Only the Code tab
+// and the Details tab's Cron row show it; everywhere else the UI shows the
+// server's words (JobSchedule.description, from Describe in
+// internal/schedules/schedules.go), which never show cron.
 export function scheduleOf(spec: JobSpec | null): string | null {
-  const cron = spec?.schedule?.cron;
-  if (!cron) {
+  const s = spec?.schedule;
+  const cron = s?.cron;
+  if (!s || (!cron && !s.businessDay)) {
     return null;
   }
-  const tz = spec?.schedule?.timezone;
-  return tz ? `${cron} (${tz})` : cron;
+  if (!s.calendar) {
+    return s.timezone ? `${cron} (${s.timezone})` : (cron ?? null);
+  }
+  const where = `${s.timezone || "UTC"}, calendar ${s.calendar}`;
+  const b = s.businessDay;
+  if (!b) {
+    return `${cron} on business days, ${where}`;
+  }
+  const nth = b.n === -1 ? "last" : b.n < 0 ? `${ordinal(-b.n)} to last` : ordinal(b.n);
+  return `${nth} business day of the month at ${b.at}, ${where}`;
+}
+
+// ordinal writes n as 1st, 2nd, 3rd, 4th, ..., 11th, 12th, 13th, 21st.
+export function ordinal(n: number): string {
+  const teen = n % 100 >= 11 && n % 100 <= 13;
+  const suffix = teen ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${suffix}`;
 }
 
 export type Position = { x: number; y: number };

@@ -7,16 +7,20 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 	"connectrpc.com/otelconnect"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/tokens"
 )
@@ -37,35 +41,84 @@ type Deps struct {
 	// Summaries turns on language model summaries of failure explanations.
 	// The zero value leaves them off.
 	Summaries SummaryConfig
+	// Now is the clock for late_by on runs still going. Nil means time.Now.
+	Now func() time.Time
+	// SecretKey seals Slack webhook URLs (AJS_SECRET_KEY). Nil turns Slack
+	// alerts off: setting a webhook is failed_precondition.
+	SecretKey *secretbox.Box
+	// UIURL is the UI's base URL for links in alerts (AJS_UI_URL); empty
+	// leaves links out.
+	UIURL string
+	// Slack posts alerts. Tests set Override to a local server.
+	Slack notify.Slack
+	// NotifyMetrics counts alerts. Nil means instruments on the global
+	// meter provider.
+	NotifyMetrics *notify.Metrics
+	// Temporal answers the health page's Temporal and worker checks. Nil
+	// reports them unknown.
+	Temporal TemporalHealth
+	// OrchestratorTaskQueue is the queue the orchestrator polls.
+	OrchestratorTaskQueue string
 }
 
 // Register mounts every API service on mux. Each call passes through, from
 // outside in: OpenTelemetry, the RPC log line, authentication and scope
 // checks, then the handler.
 func Register(mux *http.ServeMux, d Deps) error {
-	otelI, err := otelconnect.NewInterceptor()
+	h, err := newHandlers(d)
 	if err != nil {
-		return fmt.Errorf("create otel interceptor: %w", err)
+		return err
 	}
-	q := db.New(d.Pool)
-	authI := auth.NewInterceptor(tokens.NewStore(q), Scopes, d.Logger)
-	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger), authI)
+	return h.register(mux)
+}
 
+// newHandlers builds what every service needs from d.
+func newHandlers(d Deps) (*handlers, error) {
+	q := db.New(d.Pool)
 	logs := d.Logs
 	if logs == nil {
 		logs = q
 	}
 	if d.Summaries.Enabled && d.Summaries.Summarizer == nil {
-		return errors.New("failure summaries are enabled without a summarizer")
+		return nil, errors.New("failure summaries are enabled without a summarizer")
 	}
-	h := &handlers{
+	now := d.Now
+	if now == nil {
+		now = time.Now
+	}
+	notifyMetrics := d.NotifyMetrics
+	if notifyMetrics == nil {
+		var err error
+		if notifyMetrics, err = notify.NewMetrics(otel.Meter(notify.MeterName)); err != nil {
+			return nil, err
+		}
+	}
+	return &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
-		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries,
+		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
+		secretKey: d.SecretKey, slack: d.Slack, notifyMetrics: notifyMetrics,
+		temporal: d.Temporal, orchestratorQueue: d.OrchestratorTaskQueue,
+	}, nil
+}
+
+// register mounts every API service on mux, served by h.
+func (h *handlers) register(mux *http.ServeMux) error {
+	otelI, err := otelconnect.NewInterceptor()
+	if err != nil {
+		return fmt.Errorf("create otel interceptor: %w", err)
 	}
+	authI := auth.NewInterceptor(tokens.NewStore(h.q), Scopes, h.logger)
+	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(h.logger), authI)
+
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewCalendarServiceHandler(&CalendarServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewInsightsServiceHandler(&InsightsServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
+		func() (string, http.Handler) {
+			return ajsv1connect.NewNotificationServiceHandler(&NotificationServer{h}, opts)
+		},
 		func() (string, http.Handler) { return ajsv1connect.NewRunServiceHandler(&RunServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewTokenServiceHandler(&TokenServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewScheduleServiceHandler(&ScheduleServer{h}, opts) },
@@ -74,20 +127,21 @@ func Register(mux *http.ServeMux, d Deps) error {
 	} {
 		path, handler := svc()
 		mux.Handle(path, handler)
-		d.Logger.Info("registered service", "path", path)
+		h.logger.Info("registered service", "path", path)
 	}
 
 	// Webhook calls carry a webhook secret instead of an API token: they get
 	// their own chain, and the secret is checked before the body is read.
 	ingestOpts := connect.WithHandlerOptions(
-		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(d.Logger)),
+		connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(h.logger)),
 		connect.WithReadMaxBytes(maxInputBytes),
 	)
 	path, ingest := ajsv1connect.NewWebhookIngestServiceHandler(&WebhookIngestServer{h}, ingestOpts)
 	ingest = h.webhookAuth(ingest)
 	mux.Handle(path, ingest)
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
-	d.Logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
+	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/events/{webhook_id}", eventWebhookAlias(ingest))
+	h.logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
 	return nil
 }
 
@@ -104,6 +158,15 @@ type handlers struct {
 	// taskQueueOverride replaces every job's task queue when set.
 	taskQueueOverride string
 	summaries         SummaryConfig
+	// now is the clock for late_by.
+	now func() time.Time
+	// secretKey may be nil (Slack alerts off).
+	secretKey     *secretbox.Box
+	slack         notify.Slack
+	notifyMetrics *notify.Metrics
+	// temporal may be nil.
+	temporal          TemporalHealth
+	orchestratorQueue string
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

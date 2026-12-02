@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -155,6 +156,29 @@ func approvalToProto(a db.Approval) *ajsv1.Approval {
 	return out
 }
 
+var eventWaitStatusToProto = map[string]ajsv1.EventWaitStatus{
+	runs.EventWaiting:   ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING,
+	runs.EventReceived:  ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_RECEIVED,
+	runs.EventTimedOut:  ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_TIMED_OUT,
+	runs.EventCancelled: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_CANCELLED,
+}
+
+func eventWaitToProto(w db.ListRunEventWaitsRow) *ajsv1.EventWait {
+	out := &ajsv1.EventWait{
+		TaskId:     w.TaskID,
+		Name:       w.Name,
+		Status:     eventWaitStatusToProto[w.Status],
+		Since:      ts(w.Since),
+		StartedAt:  ts(w.StartedAt),
+		Deadline:   ts(w.Deadline),
+		ReceivedAt: optTS(w.ReceivedAt),
+	}
+	if w.EventID != nil {
+		out.EventId = w.EventID.String()
+	}
+	return out
+}
+
 // runRow is the shape shared by GetRunRow and ListRunsRow.
 type runRow struct {
 	db.Run
@@ -168,7 +192,7 @@ func fromGetRow(r db.GetRunRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
-		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID,
+		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID, LateAt: r.LateAt,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
@@ -178,11 +202,12 @@ func fromListRow(r db.ListRunsRow) runRow {
 		Inputs: r.Inputs, WorkflowID: r.WorkflowID, TemporalRunID: r.TemporalRunID, StartAttempts: r.StartAttempts,
 		LastStartAttemptAt: r.LastStartAttemptAt, CancelRequestedAt: r.CancelRequestedAt, LastCheckedAt: r.LastCheckedAt,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, Error: r.Error,
-		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID,
+		TriggeredBy: r.TriggeredBy, RetryOfRunID: r.RetryOfRunID, RetryFromTaskID: r.RetryFromTaskID, LateAt: r.LateAt,
 	}, JobName: r.JobName, JobVersion: r.JobVersion}
 }
 
-func runToProto(r runRow) (*ajsv1.Run, error) {
+// runToProto builds a Run; now is the clock for late_by of a run still going.
+func runToProto(r runRow, now time.Time) (*ajsv1.Run, error) {
 	inputs, err := jsonToStruct(r.Inputs)
 	if err != nil {
 		return nil, err
@@ -204,6 +229,10 @@ func runToProto(r runRow) (*ajsv1.Run, error) {
 	}
 	if r.RetryOfRunID != nil {
 		out.RetryOfRunId = r.RetryOfRunID.String()
+	}
+	if by, late := runs.LateDuration(r.LateAt, r.FinishedAt, now); late {
+		out.LateAt = optTS(r.LateAt)
+		out.LateBy = durationpb.New(by)
 	}
 	return out, nil
 }

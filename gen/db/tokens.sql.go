@@ -74,7 +74,7 @@ func (q *Queries) GetToken(ctx context.Context, arg GetTokenParams) (ApiToken, e
 }
 
 const getTokenByHash = `-- name: GetTokenByHash :one
-SELECT t.id, t.namespace_id, n.name AS namespace_name, t.scopes, t.revoked_at, t.last_used_at
+SELECT t.id, t.name, t.namespace_id, n.name AS namespace_name, t.scopes, t.revoked_at, t.last_used_at
 FROM api_tokens t
 JOIN namespaces n ON n.id = t.namespace_id
 WHERE t.token_hash = $1
@@ -82,6 +82,7 @@ WHERE t.token_hash = $1
 
 type GetTokenByHashRow struct {
 	ID            uuid.UUID
+	Name          string
 	NamespaceID   uuid.UUID
 	NamespaceName string
 	Scopes        []string
@@ -96,6 +97,7 @@ func (q *Queries) GetTokenByHash(ctx context.Context, tokenHash []byte) (GetToke
 	var i GetTokenByHashRow
 	err := row.Scan(
 		&i.ID,
+		&i.Name,
 		&i.NamespaceID,
 		&i.NamespaceName,
 		&i.Scopes,

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -11,11 +12,15 @@ import (
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1/ajsv1connect"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/calendar"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/inputschema"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/jobspec"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
 )
 
@@ -37,6 +42,56 @@ func validJobName(name string) error {
 		return invalidArgument("job_name must be 1-128 letters, digits, '_', '.' or '-', starting with a letter or digit")
 	}
 	return nil
+}
+
+// checkEventTasks decodes the tasks of a spec and refuses bad event tasks.
+// Only the tasks are read, and unknown fields are ignored, as the other
+// deploy checks do.
+func checkEventTasks(specJSON []byte) error {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(specJSON, &doc); err != nil {
+		return fmt.Errorf("decode spec: %w", err)
+	}
+	raw, ok := doc["tasks"]
+	if !ok {
+		return nil
+	}
+	tasks, err := json.Marshal(map[string]json.RawMessage{"tasks": raw})
+	if err != nil {
+		return fmt.Errorf("decode tasks: %w", err)
+	}
+	var spec ajsv1.JobSpec
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(tasks, &spec); err != nil {
+		return fmt.Errorf("decode tasks: %w", err)
+	}
+	return jobspec.CheckEventTasks(&spec)
+}
+
+// checkLateAfter decodes late_after and run_timeout of a spec and refuses a
+// bad late_after. Unknown fields are ignored, as in the other deploy checks.
+func checkLateAfter(specJSON []byte) error {
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(specJSON, &doc); err != nil {
+		return fmt.Errorf("decode spec: %w", err)
+	}
+	part := make(map[string]json.RawMessage, 2)
+	for _, key := range []string{"lateAfter", "late_after", "runTimeout", "run_timeout"} {
+		if raw, ok := doc[key]; ok {
+			part[key] = raw
+		}
+	}
+	if len(part) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(part)
+	if err != nil {
+		return fmt.Errorf("decode durations: %w", err)
+	}
+	var spec ajsv1.JobSpec
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &spec); err != nil {
+		return fmt.Errorf("decode durations: %w", err)
+	}
+	return jobspec.CheckLateAfter(&spec)
 }
 
 // DeployJobVersion stores a new immutable version. Versions of one job are
@@ -78,6 +133,12 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 	if err != nil {
 		return nil, invalidArgument("spec: %v", err)
 	}
+	if err := checkEventTasks(specJSON); err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
+	if err := checkLateAfter(specJSON); err != nil {
+		return nil, invalidArgument("spec: %v", err)
+	}
 	if hasSched {
 		// Scheduled runs start with empty inputs.
 		if err := schema.Validate([]byte("{}")); err != nil {
@@ -116,12 +177,16 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		// writes the pause in the same row write, so the first apply to
 		// Temporal already carries it.
 		if hasSched {
-			if _, err := q.PutScheduleWanted(ctx, db.PutScheduleWantedParams{
+			params := db.PutScheduleWantedParams{
 				NamespaceID: p.NamespaceID, JobID: job.ID, JobVersionID: v.ID,
 				TemporalScheduleID: schedules.ScheduleID(p.NamespaceID, job.ID),
 				Cron:               sched.Cron, Timezone: sched.Timezone, Overlap: sched.Overlap,
 				Paused: m.GetPauseSchedule(), PauseNote: m.GetPauseNote(),
-			}); err != nil {
+			}
+			if err := scheduleCalendar(ctx, q, p.NamespaceID, sched, &params); err != nil {
+				return err
+			}
+			if _, err := q.PutScheduleWanted(ctx, params); err != nil {
 				return fmt.Errorf("put schedule: %w", err)
 			}
 		} else if _, err := q.TombstoneSchedule(ctx, db.TombstoneScheduleParams{NamespaceID: p.NamespaceID, JobID: job.ID}); err != nil {
@@ -129,6 +194,10 @@ func (s *JobServer) DeployJobVersion(ctx context.Context, req *connect.Request[a
 		}
 		return nil
 	})
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		return nil, ce
+	}
 	if err != nil {
 		return nil, s.internalError(ctx, "deploy job version failed", err)
 	}
@@ -416,4 +485,37 @@ func (c *schemaCache) get(v db.JobVersion) (*inputschema.Schema, error) {
 	c.items[key] = s
 	c.mu.Unlock()
 	return s, nil
+}
+
+// scheduleCalendar resolves the calendar a schedule names, in the deploy's
+// transaction, and fills in the calendar and business-day columns. A
+// missing calendar, or a business day the calendar's weekend days can
+// never reach, is invalid_argument.
+func scheduleCalendar(ctx context.Context, q *db.Queries, nsID uuid.UUID, sched schedules.Spec, params *db.PutScheduleWantedParams) error {
+	if sched.Calendar == "" {
+		return nil
+	}
+	cal, err := q.ShareCalendarByName(ctx, db.ShareCalendarByNameParams{NamespaceID: nsID, Name: sched.Calendar})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return invalidArgument("spec: schedule: calendar %q does not exist in this namespace", sched.Calendar)
+	}
+	if err != nil {
+		return fmt.Errorf("get calendar: %w", err)
+	}
+	params.CalendarID = &cal.ID
+	b := sched.BusinessDay
+	if b == nil {
+		return nil
+	}
+	c, err := calendar.New(calendar.ISOWeekdays(cal.WeekendDays), nil)
+	if err != nil {
+		return fmt.Errorf("calendar %s: %w", cal.Name, err)
+	}
+	if n := max(b.N, -b.N); n > c.MaxBusinessDaysInMonth() {
+		return invalidArgument("spec: schedule: calendar %s can never have a %s business day in a month: it has at most %d",
+			cal.Name, calendar.Ordinal(n), c.MaxBusinessDaysInMonth())
+	}
+	params.BusinessDayN = pgtype.Int2{Int16: int16(b.N), Valid: true}
+	params.BusinessDayAt = pgtype.Text{String: b.At(), Valid: true}
+	return nil
 }

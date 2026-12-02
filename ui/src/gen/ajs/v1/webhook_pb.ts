@@ -4,7 +4,7 @@
 
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { StructSchema, Timestamp } from "@bufbuild/protobuf/wkt";
+import type { StructSchema, Timestamp, ValueSchema } from "@bufbuild/protobuf/wkt";
 import { file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { Message } from "@bufbuild/protobuf";
 
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/webhook.proto.
  */
 export const file_ajs_v1_webhook: GenFile = /*@__PURE__*/
-  fileDesc("ChRhanMvdjEvd2ViaG9vay5wcm90bxIGYWpzLnYxIpcBCgdXZWJob29rEgoKAmlkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCIoChRDcmVhdGVXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSJJChVDcmVhdGVXZWJob29rUmVzcG9uc2USIAoHd2ViaG9vaxgBIAEoCzIPLmFqcy52MS5XZWJob29rEg4KBnNlY3JldBgCIAEoCSIlChFHZXRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSI2ChJHZXRXZWJob29rUmVzcG9uc2USIAoHd2ViaG9vaxgBIAEoCzIPLmFqcy52MS5XZWJob29rIigKFERlbGV0ZVdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIhcKFURlbGV0ZVdlYmhvb2tSZXNwb25zZSIhCg9EZWxpdmVyUmVzcG9uc2USDgoGcnVuX2lkGAEgASgJMvcBCg5XZWJob29rU2VydmljZRJOCg1DcmVhdGVXZWJob29rEhwuYWpzLnYxLkNyZWF0ZVdlYmhvb2tSZXF1ZXN0Gh0uYWpzLnYxLkNyZWF0ZVdlYmhvb2tSZXNwb25zZSIAEkUKCkdldFdlYmhvb2sSGS5hanMudjEuR2V0V2ViaG9va1JlcXVlc3QaGi5hanMudjEuR2V0V2ViaG9va1Jlc3BvbnNlIgASTgoNRGVsZXRlV2ViaG9vaxIcLmFqcy52MS5EZWxldGVXZWJob29rUmVxdWVzdBodLmFqcy52MS5EZWxldGVXZWJob29rUmVzcG9uc2UiADJVChRXZWJob29rSW5nZXN0U2VydmljZRI9CgdEZWxpdmVyEhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBoXLmFqcy52MS5EZWxpdmVyUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChRhanMvdjEvd2ViaG9vay5wcm90bxIGYWpzLnYxIqsBCgdXZWJob29rEgoKAmlkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEgwKBHBhdGgYAyABKAkSLgoKY3JlYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMbGFzdF91c2VkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpldmVudF9uYW1lGAYgASgJIigKFENyZWF0ZVdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIkkKFUNyZWF0ZVdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2sSDgoGc2VjcmV0GAIgASgJIiUKEUdldFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJIjYKEkdldFdlYmhvb2tSZXNwb25zZRIgCgd3ZWJob29rGAEgASgLMg8uYWpzLnYxLldlYmhvb2siKAoURGVsZXRlV2ViaG9va1JlcXVlc3QSEAoIam9iX25hbWUYASABKAkiFwoVRGVsZXRlV2ViaG9va1Jlc3BvbnNlIiEKD0RlbGl2ZXJSZXNwb25zZRIOCgZydW5faWQYASABKAkiQQoZQ3JlYXRlRXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIk4KGkNyZWF0ZUV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vaxIOCgZzZWNyZXQYAiABKAkiPgoWR2V0RXZlbnRXZWJob29rUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRISCgpldmVudF9uYW1lGAIgASgJIjsKF0dldEV2ZW50V2ViaG9va1Jlc3BvbnNlEiAKB3dlYmhvb2sYASABKAsyDy5hanMudjEuV2ViaG9vayJBChlEZWxldGVFdmVudFdlYmhvb2tSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEhIKCmV2ZW50X25hbWUYAiABKAkiHAoaRGVsZXRlRXZlbnRXZWJob29rUmVzcG9uc2UiJwoTTGlzdFdlYmhvb2tzUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCSI5ChRMaXN0V2ViaG9va3NSZXNwb25zZRIhCgh3ZWJob29rcxgBIAMoCzIPLmFqcy52MS5XZWJob29rIj4KFERlbGl2ZXJFdmVudFJlc3BvbnNlEhAKCGV2ZW50X2lkGAEgASgJEhQKDGRlbGl2ZXJlZF90bxgCIAMoCTLYBAoOV2ViaG9va1NlcnZpY2USTgoNQ3JlYXRlV2ViaG9vaxIcLmFqcy52MS5DcmVhdGVXZWJob29rUmVxdWVzdBodLmFqcy52MS5DcmVhdGVXZWJob29rUmVzcG9uc2UiABJFCgpHZXRXZWJob29rEhkuYWpzLnYxLkdldFdlYmhvb2tSZXF1ZXN0GhouYWpzLnYxLkdldFdlYmhvb2tSZXNwb25zZSIAEk4KDURlbGV0ZVdlYmhvb2sSHC5hanMudjEuRGVsZXRlV2ViaG9va1JlcXVlc3QaHS5hanMudjEuRGVsZXRlV2ViaG9va1Jlc3BvbnNlIgASXQoSQ3JlYXRlRXZlbnRXZWJob29rEiEuYWpzLnYxLkNyZWF0ZUV2ZW50V2ViaG9va1JlcXVlc3QaIi5hanMudjEuQ3JlYXRlRXZlbnRXZWJob29rUmVzcG9uc2UiABJUCg9HZXRFdmVudFdlYmhvb2sSHi5hanMudjEuR2V0RXZlbnRXZWJob29rUmVxdWVzdBofLmFqcy52MS5HZXRFdmVudFdlYmhvb2tSZXNwb25zZSIAEl0KEkRlbGV0ZUV2ZW50V2ViaG9vaxIhLmFqcy52MS5EZWxldGVFdmVudFdlYmhvb2tSZXF1ZXN0GiIuYWpzLnYxLkRlbGV0ZUV2ZW50V2ViaG9va1Jlc3BvbnNlIgASSwoMTGlzdFdlYmhvb2tzEhsuYWpzLnYxLkxpc3RXZWJob29rc1JlcXVlc3QaHC5hanMudjEuTGlzdFdlYmhvb2tzUmVzcG9uc2UiADKdAQoUV2ViaG9va0luZ2VzdFNlcnZpY2USPQoHRGVsaXZlchIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QaFy5hanMudjEuRGVsaXZlclJlc3BvbnNlIgASRgoMRGVsaXZlckV2ZW50EhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlGhwuYWpzLnYxLkRlbGl2ZXJFdmVudFJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
 
 /**
  * Webhook is a job's webhook. The secret is never returned after creation.
@@ -46,6 +46,13 @@ export type Webhook = Message<"ajs.v1.Webhook"> & {
    * @generated from field: google.protobuf.Timestamp last_used_at = 5;
    */
   lastUsedAt?: Timestamp | undefined;
+
+  /**
+   * Set on an event webhook: the event name it delivers.
+   *
+   * @generated from field: string event_name = 6;
+   */
+  eventName: string;
 };
 
 /**
@@ -178,6 +185,189 @@ export const DeliverResponseSchema: GenMessage<DeliverResponse> = /*@__PURE__*/
   messageDesc(file_ajs_v1_webhook, 7);
 
 /**
+ * @generated from message ajs.v1.CreateEventWebhookRequest
+ */
+export type CreateEventWebhookRequest = Message<"ajs.v1.CreateEventWebhookRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * @generated from field: string event_name = 2;
+   */
+  eventName: string;
+};
+
+/**
+ * Describes the message ajs.v1.CreateEventWebhookRequest.
+ * Use `create(CreateEventWebhookRequestSchema)` to create a new message.
+ */
+export const CreateEventWebhookRequestSchema: GenMessage<CreateEventWebhookRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 8);
+
+/**
+ * @generated from message ajs.v1.CreateEventWebhookResponse
+ */
+export type CreateEventWebhookResponse = Message<"ajs.v1.CreateEventWebhookResponse"> & {
+  /**
+   * @generated from field: ajs.v1.Webhook webhook = 1;
+   */
+  webhook?: Webhook | undefined;
+
+  /**
+   * Send it in the Ajs-Webhook-Secret header. Shown only once.
+   *
+   * @generated from field: string secret = 2;
+   */
+  secret: string;
+};
+
+/**
+ * Describes the message ajs.v1.CreateEventWebhookResponse.
+ * Use `create(CreateEventWebhookResponseSchema)` to create a new message.
+ */
+export const CreateEventWebhookResponseSchema: GenMessage<CreateEventWebhookResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 9);
+
+/**
+ * @generated from message ajs.v1.GetEventWebhookRequest
+ */
+export type GetEventWebhookRequest = Message<"ajs.v1.GetEventWebhookRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * @generated from field: string event_name = 2;
+   */
+  eventName: string;
+};
+
+/**
+ * Describes the message ajs.v1.GetEventWebhookRequest.
+ * Use `create(GetEventWebhookRequestSchema)` to create a new message.
+ */
+export const GetEventWebhookRequestSchema: GenMessage<GetEventWebhookRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 10);
+
+/**
+ * @generated from message ajs.v1.GetEventWebhookResponse
+ */
+export type GetEventWebhookResponse = Message<"ajs.v1.GetEventWebhookResponse"> & {
+  /**
+   * @generated from field: ajs.v1.Webhook webhook = 1;
+   */
+  webhook?: Webhook | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.GetEventWebhookResponse.
+ * Use `create(GetEventWebhookResponseSchema)` to create a new message.
+ */
+export const GetEventWebhookResponseSchema: GenMessage<GetEventWebhookResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 11);
+
+/**
+ * @generated from message ajs.v1.DeleteEventWebhookRequest
+ */
+export type DeleteEventWebhookRequest = Message<"ajs.v1.DeleteEventWebhookRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * @generated from field: string event_name = 2;
+   */
+  eventName: string;
+};
+
+/**
+ * Describes the message ajs.v1.DeleteEventWebhookRequest.
+ * Use `create(DeleteEventWebhookRequestSchema)` to create a new message.
+ */
+export const DeleteEventWebhookRequestSchema: GenMessage<DeleteEventWebhookRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 12);
+
+/**
+ * @generated from message ajs.v1.DeleteEventWebhookResponse
+ */
+export type DeleteEventWebhookResponse = Message<"ajs.v1.DeleteEventWebhookResponse"> & {
+};
+
+/**
+ * Describes the message ajs.v1.DeleteEventWebhookResponse.
+ * Use `create(DeleteEventWebhookResponseSchema)` to create a new message.
+ */
+export const DeleteEventWebhookResponseSchema: GenMessage<DeleteEventWebhookResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 13);
+
+/**
+ * @generated from message ajs.v1.ListWebhooksRequest
+ */
+export type ListWebhooksRequest = Message<"ajs.v1.ListWebhooksRequest"> & {
+  /**
+   * Empty lists every job's webhooks.
+   *
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListWebhooksRequest.
+ * Use `create(ListWebhooksRequestSchema)` to create a new message.
+ */
+export const ListWebhooksRequestSchema: GenMessage<ListWebhooksRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 14);
+
+/**
+ * @generated from message ajs.v1.ListWebhooksResponse
+ */
+export type ListWebhooksResponse = Message<"ajs.v1.ListWebhooksResponse"> & {
+  /**
+   * Active only. For all jobs: by job name first. Within a job, the run
+   * webhook first, then event webhooks by event_name.
+   *
+   * @generated from field: repeated ajs.v1.Webhook webhooks = 1;
+   */
+  webhooks: Webhook[];
+};
+
+/**
+ * Describes the message ajs.v1.ListWebhooksResponse.
+ * Use `create(ListWebhooksResponseSchema)` to create a new message.
+ */
+export const ListWebhooksResponseSchema: GenMessage<ListWebhooksResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 15);
+
+/**
+ * @generated from message ajs.v1.DeliverEventResponse
+ */
+export type DeliverEventResponse = Message<"ajs.v1.DeliverEventResponse"> & {
+  /**
+   * @generated from field: string event_id = 1;
+   */
+  eventId: string;
+
+  /**
+   * IDs of the runs whose signal succeeded.
+   *
+   * @generated from field: repeated string delivered_to = 2;
+   */
+  deliveredTo: string[];
+};
+
+/**
+ * Describes the message ajs.v1.DeliverEventResponse.
+ * Use `create(DeliverEventResponseSchema)` to create a new message.
+ */
+export const DeliverEventResponseSchema: GenMessage<DeliverEventResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_webhook, 16);
+
+/**
  * WebhookService manages job webhooks in the caller's namespace. Every
  * method requires scope admin.
  *
@@ -215,6 +405,50 @@ export const WebhookService: GenService<{
     input: typeof DeleteWebhookRequestSchema;
     output: typeof DeleteWebhookResponseSchema;
   },
+  /**
+   * CreateEventWebhook gives a job a webhook for one event name, revoking
+   * that event's previous webhook. Run webhooks and the webhooks of other
+   * event names are not touched. The secret is returned only here.
+   *
+   * @generated from rpc ajs.v1.WebhookService.CreateEventWebhook
+   */
+  createEventWebhook: {
+    methodKind: "unary";
+    input: typeof CreateEventWebhookRequestSchema;
+    output: typeof CreateEventWebhookResponseSchema;
+  },
+  /**
+   * GetEventWebhook returns the webhook of a job's event.
+   *
+   * @generated from rpc ajs.v1.WebhookService.GetEventWebhook
+   */
+  getEventWebhook: {
+    methodKind: "unary";
+    input: typeof GetEventWebhookRequestSchema;
+    output: typeof GetEventWebhookResponseSchema;
+  },
+  /**
+   * DeleteEventWebhook revokes the webhook of a job's event.
+   *
+   * @generated from rpc ajs.v1.WebhookService.DeleteEventWebhook
+   */
+  deleteEventWebhook: {
+    methodKind: "unary";
+    input: typeof DeleteEventWebhookRequestSchema;
+    output: typeof DeleteEventWebhookResponseSchema;
+  },
+  /**
+   * ListWebhooks lists a job's active webhooks: the run webhook first, then
+   * the event webhooks by event name. With an empty job_name it lists every
+   * job's webhooks. Secrets are never returned.
+   *
+   * @generated from rpc ajs.v1.WebhookService.ListWebhooks
+   */
+  listWebhooks: {
+    methodKind: "unary";
+    input: typeof ListWebhooksRequestSchema;
+    output: typeof ListWebhooksResponseSchema;
+  },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_webhook, 0);
 
@@ -242,6 +476,21 @@ export const WebhookIngestService: GenService<{
     methodKind: "unary";
     input: typeof StructSchema;
     output: typeof DeliverResponseSchema;
+  },
+  /**
+   * DeliverEvent stores an event for the webhook's job and event name and
+   * signals the runs waiting for it. The request body, any JSON value of at
+   * most 64 KiB (an empty body is null), is the event's body. Event webhooks
+   * post to /webhooks/v1/{namespace}/events/{webhook_id}.
+   * buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
+   *
+   * @generated from rpc ajs.v1.WebhookIngestService.DeliverEvent
+   */
+  deliverEvent: {
+    methodKind: "unary";
+    input: typeof ValueSchema;
+    output: typeof DeliverEventResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_webhook, 1);

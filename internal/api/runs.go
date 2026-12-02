@@ -49,7 +49,7 @@ func (s *RunServer) StartRun(ctx context.Context, req *connect.Request[ajsv1.Sta
 	if err != nil {
 		return nil, err
 	}
-	out, err := runToProto(run)
+	out, err := runToProto(run, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}
@@ -91,7 +91,7 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 	}
 	params := db.ListRunsParams{
 		NamespaceID: p.NamespaceID, Statuses: []string{}, Triggers: []string{}, RowLimit: size + 1,
-		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID,
+		HasCursor: has, CursorCreatedAt: c.CreatedAt, CursorID: c.ID, LateOnly: m.GetLate(),
 	}
 	if m.GetJobName() != "" {
 		j, err := s.job(ctx, p.NamespaceID, m.GetJobName())
@@ -114,13 +114,34 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 		}
 		params.Triggers = append(params.Triggers, v)
 	}
+	if params.FailureClasses, err = failureClassesFromProto(m.GetFailureClasses()); err != nil {
+		return nil, err
+	}
 	if params.CreatedAfter, err = optTime(m.GetCreatedAfter()); err != nil {
 		return nil, err
 	}
 	if params.CreatedBefore, err = optTime(m.GetCreatedBefore()); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListRuns(ctx, params)
+	var rows []db.ListRunsRow
+	if m.GetWaitingForApproval() || m.GetWaitingForEvent() {
+		// A separate query: it starts from the runs that wait, not from the newest runs.
+		wp := db.ListWaitingRunsParams{
+			NamespaceID: params.NamespaceID, WaitingForApproval: m.GetWaitingForApproval(), WaitingForEvent: m.GetWaitingForEvent(),
+			JobID: params.JobID, Statuses: params.Statuses, Triggers: params.Triggers, LateOnly: params.LateOnly,
+			CreatedAfter: params.CreatedAfter, CreatedBefore: params.CreatedBefore, HasCursor: params.HasCursor,
+			CursorCreatedAt: params.CursorCreatedAt, CursorID: params.CursorID, RowLimit: params.RowLimit,
+			FailureClasses: params.FailureClasses,
+		}
+		var wrows []db.ListWaitingRunsRow
+		if wrows, err = s.q.ListWaitingRuns(ctx, wp); err == nil {
+			for _, r := range wrows {
+				rows = append(rows, db.ListRunsRow(r))
+			}
+		}
+	} else {
+		rows, err = s.q.ListRuns(ctx, params)
+	}
 	if err != nil {
 		return nil, s.internalError(ctx, "list runs failed", err)
 	}
@@ -131,13 +152,26 @@ func (s *RunServer) ListRuns(ctx context.Context, req *connect.Request[ajsv1.Lis
 		resp.NextPageToken = encodeCursor(cursor{CreatedAt: last.CreatedAt, ID: last.ID})
 	}
 	for _, r := range rows {
-		out, err := runToProto(fromListRow(r))
+		out, err := runToProto(fromListRow(r), s.now())
 		if err != nil {
 			return nil, s.internalError(ctx, "encode run failed", err)
 		}
 		resp.Runs = append(resp.Runs, out)
 	}
 	return connect.NewResponse(resp), nil
+}
+
+// failureClassesFromProto is the stored form of a failure-cause filter:
+// the enum numbers. Unknown values are refused.
+func failureClassesFromProto(classes []ajsv1.FailureClass) ([]int16, error) {
+	out := make([]int16, 0, len(classes))
+	for _, c := range classes {
+		if _, ok := ajsv1.FailureClass_name[int32(c)]; !ok {
+			return nil, invalidArgument("unknown failure class %v", c)
+		}
+		out = append(out, int16(c))
+	}
+	return out, nil
 }
 
 // GetRun returns a run and its task attempts.
@@ -158,7 +192,7 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	if err != nil {
 		return nil, s.internalError(ctx, "list task runs failed", err)
 	}
-	out, err := runToProto(r)
+	out, err := runToProto(r, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}
@@ -166,7 +200,11 @@ func (s *RunServer) GetRun(ctx context.Context, req *connect.Request[ajsv1.GetRu
 	if err != nil {
 		return nil, err
 	}
-	resp := &ajsv1.GetRunResponse{Run: out, TaskRuns: []*ajsv1.TaskRun{}, Usage: usage, Approvals: approvals}
+	waits, err := s.runEventWaits(ctx, p.NamespaceID, id, r.Status)
+	if err != nil {
+		return nil, err
+	}
+	resp := &ajsv1.GetRunResponse{Run: out, TaskRuns: []*ajsv1.TaskRun{}, Usage: usage, Approvals: approvals, EventWaits: waits}
 	for _, t := range tasks {
 		tr, err := taskRunToProto(t)
 		if err != nil {
@@ -200,7 +238,7 @@ func (s *RunServer) CancelRun(ctx context.Context, req *connect.Request[ajsv1.Ca
 		return nil, err
 	}
 	s.logger.InfoContext(ctx, "run cancel requested", "namespace_id", p.NamespaceID.String(), "run_id", id.String())
-	out, err := runToProto(r)
+	out, err := runToProto(r, s.now())
 	if err != nil {
 		return nil, s.internalError(ctx, "encode run failed", err)
 	}

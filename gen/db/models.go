@@ -38,6 +38,44 @@ type Approval struct {
 	RequestID        pgtype.Text
 }
 
+type Calendar struct {
+	ID              uuid.UUID
+	NamespaceID     uuid.UUID
+	Name            string
+	WeekendDays     []int16
+	HolidaysThrough pgtype.Date
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+type CalendarHoliday struct {
+	NamespaceID uuid.UUID
+	CalendarID  uuid.UUID
+	Date        pgtype.Date
+	Name        string
+}
+
+type ComponentHeartbeat struct {
+	Component  string
+	ReplicaID  uuid.UUID
+	IntervalMs int64
+	LastOkAt   time.Time
+}
+
+type EventWait struct {
+	NamespaceID uuid.UUID
+	RunID       uuid.UUID
+	TaskID      string
+	JobID       uuid.UUID
+	Name        string
+	Since       time.Time
+	StartedAt   time.Time
+	Deadline    time.Time
+	Status      string
+	EventID     *uuid.UUID
+	EndedAt     pgtype.Timestamptz
+}
+
 type Job struct {
 	ID            uuid.UUID
 	NamespaceID   uuid.UUID
@@ -46,6 +84,17 @@ type Job struct {
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
 	DeletedAt     pgtype.Timestamptz
+}
+
+type JobEvent struct {
+	ID            uuid.UUID
+	NamespaceID   uuid.UUID
+	JobID         uuid.UUID
+	Name          string
+	ReceivedAt    time.Time
+	Body          []byte
+	Source        string
+	SentByTokenID *uuid.UUID
 }
 
 type JobSchedule struct {
@@ -67,6 +116,10 @@ type JobSchedule struct {
 	TombstoneCheckedAt pgtype.Timestamptz
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
+	CalendarID         *uuid.UUID
+	BusinessDayN       pgtype.Int2
+	BusinessDayAt      pgtype.Text
+	HorizonUntil       pgtype.Timestamptz
 }
 
 type JobVersion struct {
@@ -88,12 +141,37 @@ type JobWebhook struct {
 	CreatedAt   time.Time
 	LastUsedAt  pgtype.Timestamptz
 	RevokedAt   pgtype.Timestamptz
+	EventName   pgtype.Text
 }
 
 type Namespace struct {
 	ID        uuid.UUID
 	Name      string
 	CreatedAt time.Time
+}
+
+type Notification struct {
+	ID             uuid.UUID
+	NamespaceID    uuid.UUID
+	Event          string
+	DedupeKey      string
+	RunID          *uuid.UUID
+	CalendarID     *uuid.UUID
+	Status         string
+	Attempts       int32
+	NextAttemptAt  time.Time
+	CreatedAt      time.Time
+	FinishedAt     pgtype.Timestamptz
+	LastStatusCode pgtype.Int4
+}
+
+type NotificationSetting struct {
+	NamespaceID    uuid.UUID
+	SlackUrlSealed []byte
+	SlackHost      string
+	Events         []string
+	Jobs           []string
+	UpdatedAt      time.Time
 }
 
 type Run struct {
@@ -117,6 +195,15 @@ type Run struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
+}
+
+type RunFailureClass struct {
+	NamespaceID  uuid.UUID
+	RunID        uuid.UUID
+	FailureClass int16
+	TaskID       string
+	ClassifiedAt time.Time
 }
 
 type RunFailureSummary struct {

@@ -68,6 +68,9 @@ func (f *fakeLauncher) Signal(ctx context.Context, workflowID string, sig runs.A
 	return h(ctx, workflowID, sig)
 }
 
+// SignalEvent accepts every event.
+func (f *fakeLauncher) SignalEvent(context.Context, string, runs.EventSignal) error { return nil }
+
 // setOnSignal replaces the approval signal handler.
 func (f *fakeLauncher) setOnSignal(h func(context.Context, string, runs.ApprovalSignal) error) {
 	f.mu.Lock()
@@ -84,7 +87,8 @@ type testAPI struct {
 	launcher *fakeLauncher
 }
 
-func newTestAPI(t *testing.T) *testAPI {
+// newTestAPI starts the API; opts adjust its dependencies.
+func newTestAPI(t *testing.T, opts ...func(*api.Deps)) *testAPI {
 	t.Helper()
 	pool, err := pgxpool.New(context.Background(), testdb.New(t))
 	if err != nil {
@@ -95,7 +99,11 @@ func newTestAPI(t *testing.T) *testAPI {
 	launcher := &fakeLauncher{workflows: map[string]bool{}}
 	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
 	mux := http.NewServeMux()
-	if err := api.Register(mux, api.Deps{Pool: pool, Runs: svc, Logger: logger}); err != nil {
+	deps := api.Deps{Pool: pool, Runs: svc, Logger: logger}
+	for _, o := range opts {
+		o(&deps)
+	}
+	if err := api.Register(mux, deps); err != nil {
 		t.Fatalf("Register: %v", err)
 	}
 	srv := httptest.NewServer(mux)
@@ -340,6 +348,26 @@ func TestCommandsAgainstAPI(t *testing.T) {
 	code, _, stderr = runCLI(t, env, "status", uuid.NewString())
 	mustCode(t, "status of an unknown run", code, 1, "", stderr)
 
+	// --late keeps only runs that went past late_after, and shows by how much.
+	code, stdout, stderr = runCLI(t, env, "runs", "--late")
+	mustCode(t, "runs --late before", code, 0, stdout, stderr)
+	if strings.TrimSpace(stdout) != "No runs." {
+		t.Fatalf("runs --late = %q, want no runs", stdout)
+	}
+	if _, err := a.pool.Exec(context.Background(), "UPDATE runs SET late_at = now() - interval '40 minutes' WHERE id = $1", started.RunID); err != nil {
+		t.Fatalf("mark late: %v", err)
+	}
+	code, stdout, stderr = runCLI(t, env, "runs", "--late", "--json")
+	mustCode(t, "runs --late", code, 0, stdout, stderr)
+	if rv := decode[runsView](t, "runs --late", stdout); len(rv.Runs) != 1 || rv.Runs[0].RunID != started.RunID || rv.Runs[0].LateBy != "40 min" {
+		t.Fatalf("runs --late = %+v", rv)
+	}
+	code, stdout, stderr = runCLI(t, env, "status", started.RunID)
+	mustCode(t, "status late", code, 0, stdout, stderr)
+	if !strings.Contains(stdout, "Late by:  40 min") {
+		t.Fatalf("status of a late run = %q", stdout)
+	}
+
 	// Logs, all and per task.
 	a.appendLog("team-a", started.RunID, "fetch", 0, "fetching page")
 	a.appendLog("team-a", started.RunID, "summarize", 0, "summarizing")
@@ -402,14 +430,14 @@ func TestDeployPaused(t *testing.T) {
 		"--paused", "--pause-note", "waiting for sign-off", "--json")
 	mustCode(t, "deploy --paused", code, 0, stdout, stderr)
 	dep := decode[deployView](t, "deploy --paused", stdout)
-	if s := dep.Schedule; s == nil || !s.Paused || s.PauseNote != "waiting for sign-off" || s.Cron != "0 2 * * *" {
+	if s := dep.Schedule; s == nil || !s.Paused || s.PauseNote != "waiting for sign-off" || s.Description == "" {
 		t.Fatalf("deploy = %+v, schedule %+v", dep, dep.Schedule)
 	}
 
 	// A plain deploy keeps the pause and says so.
 	code, stdout, stderr = runCLI(t, env, "deploy", "nightly", "--code-ref", "registry.example/jobs:2")
 	mustCode(t, "deploy", code, 0, stdout, stderr)
-	if !strings.Contains(stdout, "Schedule: 0 2 * * * (UTC), paused") {
+	if !strings.Contains(stdout, "State:    paused") || !strings.Contains(stdout, "Next:     none while paused") {
 		t.Fatalf("deploy human output %q", stdout)
 	}
 }

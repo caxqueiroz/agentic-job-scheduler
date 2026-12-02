@@ -4,15 +4,302 @@
 
 import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
-import type { Timestamp } from "@bufbuild/protobuf/wkt";
-import { file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
+import type { Duration, Timestamp, Value } from "@bufbuild/protobuf/wkt";
+import { file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp } from "@bufbuild/protobuf/wkt";
 import type { JsonObject, Message } from "@bufbuild/protobuf";
 
 /**
  * Describes the file ajs/v1/run.proto.
  */
 export const file_ajs_v1_run: GenFile = /*@__PURE__*/
-  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEi0AIKCEFwcHJvdmFsEg8KB3Rhc2tfaWQYASABKAkSJgoGc3RhdHVzGAIgASgOMhYuYWpzLnYxLkFwcHJvdmFsU3RhdHVzEg8KB21lc3NhZ2UYAyABKAkSMAoMcmVxdWVzdGVkX2F0GAQgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpleHBpcmVzX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBISCgpvbl90aW1lb3V0GAYgASgJEhIKCmRlY2lkZWRfYnkYByABKAkSGwoTZGVjaWRlZF9ieV90b2tlbl9pZBgIIAEoCRIuCgpkZWNpZGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIPCgdjb21tZW50GAogASgJEhIKCnJlcXVlc3RfaWQYCyABKAkiQgoOQXBwcm92ZVJlcXVlc3QSDgoGcnVuX2lkGAEgASgJEg8KB3Rhc2tfaWQYAiABKAkSDwoHY29tbWVudBgDIAEoCSIlCg9BcHByb3ZlUmVzcG9uc2USEgoKcmVxdWVzdF9pZBgBIAEoCSJBCg1SZWplY3RSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg8KB2NvbW1lbnQYAyABKAkiJAoOUmVqZWN0UmVzcG9uc2USEgoKcmVxdWVzdF9pZBgBIAEoCSJwCgVVc2FnZRIUCgxpbnB1dF90b2tlbnMYASABKAMSFQoNb3V0cHV0X3Rva2VucxgCIAEoAxIRCgljb3N0X3B1c2QYAyABKAMSEAoIY29zdF91c2QYBCABKAkSFQoNY29zdF9jb21wbGV0ZRgFIAEoCCLMAwoDUnVuEgoKAmlkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEhMKC2pvYl92ZXJzaW9uGAMgASgFEiEKBnN0YXR1cxgEIAEoDjIRLmFqcy52MS5SdW5TdGF0dXMSJwoGaW5wdXRzGAUgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBITCgt3b3JrZmxvd19pZBgGIAEoCRIuCgpjcmVhdGVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIuCgpzdGFydGVkX2F0GAggASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIvCgtmaW5pc2hlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASNwoTY2FuY2VsX3JlcXVlc3RlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDQoFZXJyb3IYCyABKAkSIwoHdHJpZ2dlchgMIAEoDjISLmFqcy52MS5SdW5UcmlnZ2VyEhcKD3JldHJ5X29mX3J1bl9pZBgNIAEoCRIaChJyZXRyeV9mcm9tX3Rhc2tfaWQYDiABKAkihAMKB1Rhc2tSdW4SDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgFEiUKBnN0YXR1cxgDIAEoDjIVLmFqcy52MS5UYXNrUnVuU3RhdHVzEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVlcnJvchgGIAEoCRIoCgdvdXRwdXRzGAcgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBISCgplcnJvcl90eXBlGAggASgJEhwKBXVzYWdlGAkgASgLMg0uYWpzLnYxLlVzYWdlEg0KBW1vZGVsGAogASgJEhAKCHByb3ZpZGVyGAsgASgJEhoKEnJldXNlZF9mcm9tX3J1bl9pZBgMIAEoCRInCgZpbnB1dHMYDSABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0IoIBCg9TdGFydFJ1blJlcXVlc3QSEAoIam9iX25hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBRInCgZpbnB1dHMYAyABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EiMKB3RyaWdnZXIYBCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i/AEKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJEiQKCHRyaWdnZXJzGAcgAygOMhIuYWpzLnYxLlJ1blRyaWdnZXIiRgoQTGlzdFJ1bnNSZXNwb25zZRIZCgRydW5zGAEgAygLMgsuYWpzLnYxLlJ1bhIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiHwoNR2V0UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkikQEKDkdldFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4SIgoJdGFza19ydW5zGAIgAygLMg8uYWpzLnYxLlRhc2tSdW4SHAoFdXNhZ2UYAyABKAsyDS5hanMudjEuVXNhZ2USIwoJYXBwcm92YWxzGAQgAygLMhAuYWpzLnYxLkFwcHJvdmFsIiIKEENhbmNlbFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIi0KEUNhbmNlbFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4icgoHTG9nTGluZRILCgNzZXEYASABKAMSKAoEdGltZRgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASHwoFbGV2ZWwYAyABKA4yEC5hanMudjEuTG9nTGV2ZWwSDwoHbWVzc2FnZRgEIAEoCSKHAQoHVGFza0xvZxIPCgd0YXNrX2lkGAEgASgJEhcKCml0ZW1faW5kZXgYAiABKAVIAIgBARIPCgdhdHRlbXB0GAMgASgFEhMKC3Rhc2tfcm93X2lkGAQgASgJEh0KBGxpbmUYBSABKAsyDy5hanMudjEuTG9nTGluZUINCgtfaXRlbV9pbmRleCKWAQoTTGlzdFRhc2tMb2dzUmVxdWVzdBIOCgZydW5faWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIXCgppdGVtX2luZGV4GAMgASgFSACIAQESDwoHYXR0ZW1wdBgEIAEoBRIRCglwYWdlX3NpemUYBSABKAUSEgoKcGFnZV90b2tlbhgGIAEoCUINCgtfaXRlbV9pbmRleCJOChRMaXN0VGFza0xvZ3NSZXNwb25zZRIdCgRsb2dzGAEgAygLMg8uYWpzLnYxLlRhc2tMb2cSFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJItACChVGYWlsZWRUYXNrRXhwbGFuYXRpb24SEwoLdGFza19yb3dfaWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIXCgppdGVtX2luZGV4GAMgASgFSACIAQESEAoIYXR0ZW1wdHMYBCABKAUSDQoFZXJyb3IYBSABKAkSEgoKZXJyb3JfdHlwZRgGIAEoCRIsCg5jbGFzc2lmaWNhdGlvbhgHIAEoDjIULmFqcy52MS5GYWlsdXJlQ2xhc3MSFwoPc3VnZ2VzdGVkX3N0ZXBzGAggAygJEiAKB2hpc3RvcnkYCSADKAsyDy5hanMudjEuVGFza1J1bhIiCglsYXN0X2xvZ3MYCiADKAsyDy5hanMudjEuTG9nTGluZRInCgZpbnB1dHMYCyABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0Qg0KC19pdGVtX2luZGV4Is4DChJGYWlsdXJlRXhwbGFuYXRpb24SDgoGcnVuX2lkGAEgASgJEhAKCGpvYl9uYW1lGAIgASgJEhMKC2pvYl92ZXJzaW9uGAMgASgFEiEKBnN0YXR1cxgEIAEoDjIRLmFqcy52MS5SdW5TdGF0dXMSDwoHc3VtbWFyeRgFIAEoCRIsCg5jbGFzc2lmaWNhdGlvbhgGIAEoDjIULmFqcy52MS5GYWlsdXJlQ2xhc3MSFwoPc3VnZ2VzdGVkX3N0ZXBzGAcgAygJEhEKCXJ1bl9lcnJvchgIIAEoCRIyCgtmYWlsZWRfdGFzaxgJIAEoCzIdLmFqcy52MS5GYWlsZWRUYXNrRXhwbGFuYXRpb24SDAoEcGF0aBgKIAMoCRI5ChJvdGhlcl9mYWlsZWRfdGFza3MYCyADKAsyHS5hanMudjEuRmFpbGVkVGFza0V4cGxhbmF0aW9uEisKCnJ1bl9pbnB1dHMYDCABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhMKC2xsbV9zdW1tYXJ5GA0gASgJEjQKEmxsbV9zdW1tYXJ5X3N0YXR1cxgOIAEoDjIYLmFqcy52MS5MbG1TdW1tYXJ5U3RhdHVzIkQKFUV4cGxhaW5GYWlsdXJlUmVxdWVzdBIOCgZydW5faWQYASABKAkSGwoTaW5jbHVkZV9sbG1fc3VtbWFyeRgCIAEoCCJJChZFeHBsYWluRmFpbHVyZVJlc3BvbnNlEi8KC2V4cGxhbmF0aW9uGAEgASgLMhouYWpzLnYxLkZhaWx1cmVFeHBsYW5hdGlvbiJcCg9SZXRyeVJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJEhQKDGZyb21fdGFza19pZBgCIAEoCRIjCgd0cmlnZ2VyGAMgASgOMhIuYWpzLnYxLlJ1blRyaWdnZXIiLAoQUmV0cnlSdW5SZXNwb25zZRIYCgNydW4YASABKAsyCy5hanMudjEuUnVuKsgBCg5BcHByb3ZhbFN0YXR1cxIfChtBUFBST1ZBTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdBUFBST1ZBTF9TVEFUVVNfV0FJVElORxABEhwKGEFQUFJPVkFMX1NUQVRVU19BUFBST1ZFRBACEhwKGEFQUFJPVkFMX1NUQVRVU19SRUpFQ1RFRBADEh0KGUFQUFJPVkFMX1NUQVRVU19USU1FRF9PVVQQBBIdChlBUFBST1ZBTF9TVEFUVVNfQ0FOQ0VMTEVEEAUqvQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19QRU5ESU5HEAESFgoSUlVOX1NUQVRVU19SVU5OSU5HEAISGQoVUlVOX1NUQVRVU19DQU5DRUxMSU5HEAMSGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQBBIVChFSVU5fU1RBVFVTX0ZBSUxFRBAFEhgKFFJVTl9TVEFUVVNfQ0FOQ0VMTEVEEAYqoAEKClJ1blRyaWdnZXISGwoXUlVOX1RSSUdHRVJfVU5TUEVDSUZJRUQQABIWChJSVU5fVFJJR0dFUl9NQU5VQUwQARIYChRSVU5fVFJJR0dFUl9TQ0hFRFVMRRACEhcKE1JVTl9UUklHR0VSX1dFQkhPT0sQAxIVChFSVU5fVFJJR0dFUl9BR0VOVBAEEhMKD1JVTl9UUklHR0VSX0FQSRAFKv4BCg1UYXNrUnVuU3RhdHVzEh8KG1RBU0tfUlVOX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF1RBU0tfUlVOX1NUQVRVU19QRU5ESU5HEAESGwoXVEFTS19SVU5fU1RBVFVTX1JVTk5JTkcQAhIdChlUQVNLX1JVTl9TVEFUVVNfU1VDQ0VFREVEEAMSGgoWVEFTS19SVU5fU1RBVFVTX0ZBSUxFRBAEEh0KGVRBU0tfUlVOX1NUQVRVU19DQU5DRUxMRUQQBRIbChdUQVNLX1JVTl9TVEFUVVNfU0tJUFBFRBAGEhsKF1RBU0tfUlVOX1NUQVRVU19XQUlUSU5HEAcqdwoITG9nTGV2ZWwSGQoVTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASEwoPTE9HX0xFVkVMX0RFQlVHEAESEgoOTE9HX0xFVkVMX0lORk8QAhISCg5MT0dfTEVWRUxfV0FSThADEhMKD0xPR19MRVZFTF9FUlJPUhAEKoYCCgxGYWlsdXJlQ2xhc3MSHQoZRkFJTFVSRV9DTEFTU19VTlNQRUNJRklFRBAAEhkKFUZBSUxVUkVfQ0xBU1NfVElNRU9VVBABEhwKGEZBSUxVUkVfQ0xBU1NfUkFURV9MSU1JVBACEhwKGEZBSUxVUkVfQ0xBU1NfVE9PTF9FUlJPUhADEh8KG0ZBSUxVUkVfQ0xBU1NfTU9ERUxfUkVGVVNBTBAEEiAKHEZBSUxVUkVfQ0xBU1NfSU5WQUxJRF9PVVRQVVQQBRIgChxGQUlMVVJFX0NMQVNTX0NPREVfRVhDRVBUSU9OEAYSGwoXRkFJTFVSRV9DTEFTU19DQU5DRUxMRUQQByqWAQoQTGxtU3VtbWFyeVN0YXR1cxIiCh5MTE1fU1VNTUFSWV9TVEFUVVNfVU5TUEVDSUZJRUQQABIfChtMTE1fU1VNTUFSWV9TVEFUVVNfRElTQUJMRUQQARIZChVMTE1fU1VNTUFSWV9TVEFUVVNfT0sQAhIiCh5MTE1fU1VNTUFSWV9TVEFUVVNfVU5BVkFJTEFCTEUQAzLnBAoKUnVuU2VydmljZRI/CghTdGFydFJ1bhIXLmFqcy52MS5TdGFydFJ1blJlcXVlc3QaGC5hanMudjEuU3RhcnRSdW5SZXNwb25zZSIAEj8KCExpc3RSdW5zEhcuYWpzLnYxLkxpc3RSdW5zUmVxdWVzdBoYLmFqcy52MS5MaXN0UnVuc1Jlc3BvbnNlIgASOQoGR2V0UnVuEhUuYWpzLnYxLkdldFJ1blJlcXVlc3QaFi5hanMudjEuR2V0UnVuUmVzcG9uc2UiABJCCglDYW5jZWxSdW4SGC5hanMudjEuQ2FuY2VsUnVuUmVxdWVzdBoZLmFqcy52MS5DYW5jZWxSdW5SZXNwb25zZSIAEksKDExpc3RUYXNrTG9ncxIbLmFqcy52MS5MaXN0VGFza0xvZ3NSZXF1ZXN0GhwuYWpzLnYxLkxpc3RUYXNrTG9nc1Jlc3BvbnNlIgASPAoHQXBwcm92ZRIWLmFqcy52MS5BcHByb3ZlUmVxdWVzdBoXLmFqcy52MS5BcHByb3ZlUmVzcG9uc2UiABI5CgZSZWplY3QSFS5hanMudjEuUmVqZWN0UmVxdWVzdBoWLmFqcy52MS5SZWplY3RSZXNwb25zZSIAElEKDkV4cGxhaW5GYWlsdXJlEh0uYWpzLnYxLkV4cGxhaW5GYWlsdXJlUmVxdWVzdBoeLmFqcy52MS5FeHBsYWluRmFpbHVyZVJlc3BvbnNlIgASPwoIUmV0cnlSdW4SFy5hanMudjEuUmV0cnlSdW5SZXF1ZXN0GhguYWpzLnYxLlJldHJ5UnVuUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_struct, file_google_protobuf_timestamp]);
+  fileDesc("ChBhanMvdjEvcnVuLnByb3RvEgZhanMudjEirwIKCUV2ZW50V2FpdBIPCgd0YXNrX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSJwoGc3RhdHVzGAMgASgOMhcuYWpzLnYxLkV2ZW50V2FpdFN0YXR1cxIpCgVzaW5jZRgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLAoIZGVhZGxpbmUYBiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC3JlY2VpdmVkX2F0GAcgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIQCghldmVudF9pZBgIIAEoCRIOCgZydW5faWQYCSABKAkiiwEKCEpvYkV2ZW50EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSLwoLcmVjZWl2ZWRfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg4KBnNvdXJjZRgEIAEoCRIkCgRib2R5GAUgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlIl0KFExpc3RKb2JFdmVudHNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEgwKBG5hbWUYAiABKAkSEQoJcGFnZV9zaXplGAMgASgFEhIKCnBhZ2VfdG9rZW4YBCABKAkiUgoVTGlzdEpvYkV2ZW50c1Jlc3BvbnNlEiAKBmV2ZW50cxgBIAMoCzIQLmFqcy52MS5Kb2JFdmVudBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiZgoYTGlzdEpvYkV2ZW50V2FpdHNSZXF1ZXN0EhAKCGpvYl9uYW1lGAEgASgJEhEKCW9wZW5fb25seRgCIAEoCBIRCglwYWdlX3NpemUYAyABKAUSEgoKcGFnZV90b2tlbhgEIAEoCSJWChlMaXN0Sm9iRXZlbnRXYWl0c1Jlc3BvbnNlEiAKBXdhaXRzGAEgAygLMhEuYWpzLnYxLkV2ZW50V2FpdBIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAkiWAoQU2VuZEV2ZW50UmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIMCgRuYW1lGAIgASgJEiQKBGJvZHkYAyABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUiOwoRU2VuZEV2ZW50UmVzcG9uc2USEAoIZXZlbnRfaWQYASABKAkSFAoMZGVsaXZlcmVkX3RvGAIgAygJItACCghBcHByb3ZhbBIPCgd0YXNrX2lkGAEgASgJEiYKBnN0YXR1cxgCIAEoDjIWLmFqcy52MS5BcHByb3ZhbFN0YXR1cxIPCgdtZXNzYWdlGAMgASgJEjAKDHJlcXVlc3RlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKZXhwaXJlc19hdBgFIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEgoKb25fdGltZW91dBgGIAEoCRISCgpkZWNpZGVkX2J5GAcgASgJEhsKE2RlY2lkZWRfYnlfdG9rZW5faWQYCCABKAkSLgoKZGVjaWRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASDwoHY29tbWVudBgKIAEoCRISCgpyZXF1ZXN0X2lkGAsgASgJIkIKDkFwcHJvdmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEg8KB2NvbW1lbnQYAyABKAkiJQoPQXBwcm92ZVJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkiQQoNUmVqZWN0UmVxdWVzdBIOCgZydW5faWQYASABKAkSDwoHdGFza19pZBgCIAEoCRIPCgdjb21tZW50GAMgASgJIiQKDlJlamVjdFJlc3BvbnNlEhIKCnJlcXVlc3RfaWQYASABKAkicAoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgDEhUKDW91dHB1dF90b2tlbnMYAiABKAMSEQoJY29zdF9wdXNkGAMgASgDEhAKCGNvc3RfdXNkGAQgASgJEhUKDWNvc3RfY29tcGxldGUYBSABKAgipQQKA1J1bhIKCgJpZBgBIAEoCRIQCghqb2JfbmFtZRgCIAEoCRITCgtqb2JfdmVyc2lvbhgDIAEoBRIhCgZzdGF0dXMYBCABKA4yES5hanMudjEuUnVuU3RhdHVzEicKBmlucHV0cxgFIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLd29ya2Zsb3dfaWQYBiABKAkSLgoKY3JlYXRlZF9hdBgHIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASLwoLZmluaXNoZWRfYXQYCSABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjcKE2NhbmNlbF9yZXF1ZXN0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEg0KBWVycm9yGAsgASgJEiMKB3RyaWdnZXIYDCABKA4yEi5hanMudjEuUnVuVHJpZ2dlchIXCg9yZXRyeV9vZl9ydW5faWQYDSABKAkSGgoScmV0cnlfZnJvbV90YXNrX2lkGA4gASgJEisKB2xhdGVfYXQYDyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEioKB2xhdGVfYnkYECABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24ihAMKB1Rhc2tSdW4SDwoHdGFza19pZBgBIAEoCRIPCgdhdHRlbXB0GAIgASgFEiUKBnN0YXR1cxgDIAEoDjIVLmFqcy52MS5UYXNrUnVuU3RhdHVzEi4KCnN0YXJ0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEi8KC2ZpbmlzaGVkX2F0GAUgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBINCgVlcnJvchgGIAEoCRIoCgdvdXRwdXRzGAcgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBISCgplcnJvcl90eXBlGAggASgJEhwKBXVzYWdlGAkgASgLMg0uYWpzLnYxLlVzYWdlEg0KBW1vZGVsGAogASgJEhAKCHByb3ZpZGVyGAsgASgJEhoKEnJldXNlZF9mcm9tX3J1bl9pZBgMIAEoCRInCgZpbnB1dHMYDSABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0IoIBCg9TdGFydFJ1blJlcXVlc3QSEAoIam9iX25hbWUYASABKAkSDwoHdmVyc2lvbhgCIAEoBRInCgZpbnB1dHMYAyABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EiMKB3RyaWdnZXIYBCABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBTdGFydFJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4i8gIKD0xpc3RSdW5zUmVxdWVzdBIQCghqb2JfbmFtZRgBIAEoCRIjCghzdGF0dXNlcxgCIAMoDjIRLmFqcy52MS5SdW5TdGF0dXMSMQoNY3JlYXRlZF9hZnRlchgDIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMgoOY3JlYXRlZF9iZWZvcmUYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJEiQKCHRyaWdnZXJzGAcgAygOMhIuYWpzLnYxLlJ1blRyaWdnZXISDAoEbGF0ZRgIIAEoCBIcChR3YWl0aW5nX2Zvcl9hcHByb3ZhbBgJIAEoCBIZChF3YWl0aW5nX2Zvcl9ldmVudBgKIAEoCBItCg9mYWlsdXJlX2NsYXNzZXMYCyADKA4yFC5hanMudjEuRmFpbHVyZUNsYXNzIkYKEExpc3RSdW5zUmVzcG9uc2USGQoEcnVucxgBIAMoCzILLmFqcy52MS5SdW4SFwoPbmV4dF9wYWdlX3Rva2VuGAIgASgJIh8KDUdldFJ1blJlcXVlc3QSDgoGcnVuX2lkGAEgASgJIrkBCg5HZXRSdW5SZXNwb25zZRIYCgNydW4YASABKAsyCy5hanMudjEuUnVuEiIKCXRhc2tfcnVucxgCIAMoCzIPLmFqcy52MS5UYXNrUnVuEhwKBXVzYWdlGAMgASgLMg0uYWpzLnYxLlVzYWdlEiMKCWFwcHJvdmFscxgEIAMoCzIQLmFqcy52MS5BcHByb3ZhbBImCgtldmVudF93YWl0cxgFIAMoCzIRLmFqcy52MS5FdmVudFdhaXQiIgoQQ2FuY2VsUnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkiLQoRQ2FuY2VsUnVuUmVzcG9uc2USGAoDcnVuGAEgASgLMgsuYWpzLnYxLlJ1biJyCgdMb2dMaW5lEgsKA3NlcRgBIAEoAxIoCgR0aW1lGAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIfCgVsZXZlbBgDIAEoDjIQLmFqcy52MS5Mb2dMZXZlbBIPCgdtZXNzYWdlGAQgASgJIocBCgdUYXNrTG9nEg8KB3Rhc2tfaWQYASABKAkSFwoKaXRlbV9pbmRleBgCIAEoBUgAiAEBEg8KB2F0dGVtcHQYAyABKAUSEwoLdGFza19yb3dfaWQYBCABKAkSHQoEbGluZRgFIAEoCzIPLmFqcy52MS5Mb2dMaW5lQg0KC19pdGVtX2luZGV4IpYBChNMaXN0VGFza0xvZ3NSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIPCgdhdHRlbXB0GAQgASgFEhEKCXBhZ2Vfc2l6ZRgFIAEoBRISCgpwYWdlX3Rva2VuGAYgASgJQg0KC19pdGVtX2luZGV4Ik4KFExpc3RUYXNrTG9nc1Jlc3BvbnNlEh0KBGxvZ3MYASADKAsyDy5hanMudjEuVGFza0xvZxIXCg9uZXh0X3BhZ2VfdG9rZW4YAiABKAki0AIKFUZhaWxlZFRhc2tFeHBsYW5hdGlvbhITCgt0YXNrX3Jvd19pZBgBIAEoCRIPCgd0YXNrX2lkGAIgASgJEhcKCml0ZW1faW5kZXgYAyABKAVIAIgBARIQCghhdHRlbXB0cxgEIAEoBRINCgVlcnJvchgFIAEoCRISCgplcnJvcl90eXBlGAYgASgJEiwKDmNsYXNzaWZpY2F0aW9uGAcgASgOMhQuYWpzLnYxLkZhaWx1cmVDbGFzcxIXCg9zdWdnZXN0ZWRfc3RlcHMYCCADKAkSIAoHaGlzdG9yeRgJIAMoCzIPLmFqcy52MS5UYXNrUnVuEiIKCWxhc3RfbG9ncxgKIAMoCzIPLmFqcy52MS5Mb2dMaW5lEicKBmlucHV0cxgLIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RCDQoLX2l0ZW1faW5kZXgizgMKEkZhaWx1cmVFeHBsYW5hdGlvbhIOCgZydW5faWQYASABKAkSEAoIam9iX25hbWUYAiABKAkSEwoLam9iX3ZlcnNpb24YAyABKAUSIQoGc3RhdHVzGAQgASgOMhEuYWpzLnYxLlJ1blN0YXR1cxIPCgdzdW1tYXJ5GAUgASgJEiwKDmNsYXNzaWZpY2F0aW9uGAYgASgOMhQuYWpzLnYxLkZhaWx1cmVDbGFzcxIXCg9zdWdnZXN0ZWRfc3RlcHMYByADKAkSEQoJcnVuX2Vycm9yGAggASgJEjIKC2ZhaWxlZF90YXNrGAkgASgLMh0uYWpzLnYxLkZhaWxlZFRhc2tFeHBsYW5hdGlvbhIMCgRwYXRoGAogAygJEjkKEm90aGVyX2ZhaWxlZF90YXNrcxgLIAMoCzIdLmFqcy52MS5GYWlsZWRUYXNrRXhwbGFuYXRpb24SKwoKcnVuX2lucHV0cxgMIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3QSEwoLbGxtX3N1bW1hcnkYDSABKAkSNAoSbGxtX3N1bW1hcnlfc3RhdHVzGA4gASgOMhguYWpzLnYxLkxsbVN1bW1hcnlTdGF0dXMiRAoVRXhwbGFpbkZhaWx1cmVSZXF1ZXN0Eg4KBnJ1bl9pZBgBIAEoCRIbChNpbmNsdWRlX2xsbV9zdW1tYXJ5GAIgASgIIkkKFkV4cGxhaW5GYWlsdXJlUmVzcG9uc2USLwoLZXhwbGFuYXRpb24YASABKAsyGi5hanMudjEuRmFpbHVyZUV4cGxhbmF0aW9uIlwKD1JldHJ5UnVuUmVxdWVzdBIOCgZydW5faWQYASABKAkSFAoMZnJvbV90YXNrX2lkGAIgASgJEiMKB3RyaWdnZXIYAyABKA4yEi5hanMudjEuUnVuVHJpZ2dlciIsChBSZXRyeVJ1blJlc3BvbnNlEhgKA3J1bhgBIAEoCzILLmFqcy52MS5SdW4qtQEKD0V2ZW50V2FpdFN0YXR1cxIhCh1FVkVOVF9XQUlUX1NUQVRVU19VTlNQRUNJRklFRBAAEh0KGUVWRU5UX1dBSVRfU1RBVFVTX1dBSVRJTkcQARIeChpFVkVOVF9XQUlUX1NUQVRVU19SRUNFSVZFRBACEh8KG0VWRU5UX1dBSVRfU1RBVFVTX1RJTUVEX09VVBADEh8KG0VWRU5UX1dBSVRfU1RBVFVTX0NBTkNFTExFRBAEKsgBCg5BcHByb3ZhbFN0YXR1cxIfChtBUFBST1ZBTF9TVEFUVVNfVU5TUEVDSUZJRUQQABIbChdBUFBST1ZBTF9TVEFUVVNfV0FJVElORxABEhwKGEFQUFJPVkFMX1NUQVRVU19BUFBST1ZFRBACEhwKGEFQUFJPVkFMX1NUQVRVU19SRUpFQ1RFRBADEh0KGUFQUFJPVkFMX1NUQVRVU19USU1FRF9PVVQQBBIdChlBUFBST1ZBTF9TVEFUVVNfQ0FOQ0VMTEVEEAUqvQEKCVJ1blN0YXR1cxIaChZSVU5fU1RBVFVTX1VOU1BFQ0lGSUVEEAASFgoSUlVOX1NUQVRVU19QRU5ESU5HEAESFgoSUlVOX1NUQVRVU19SVU5OSU5HEAISGQoVUlVOX1NUQVRVU19DQU5DRUxMSU5HEAMSGAoUUlVOX1NUQVRVU19TVUNDRUVERUQQBBIVChFSVU5fU1RBVFVTX0ZBSUxFRBAFEhgKFFJVTl9TVEFUVVNfQ0FOQ0VMTEVEEAYqoAEKClJ1blRyaWdnZXISGwoXUlVOX1RSSUdHRVJfVU5TUEVDSUZJRUQQABIWChJSVU5fVFJJR0dFUl9NQU5VQUwQARIYChRSVU5fVFJJR0dFUl9TQ0hFRFVMRRACEhcKE1JVTl9UUklHR0VSX1dFQkhPT0sQAxIVChFSVU5fVFJJR0dFUl9BR0VOVBAEEhMKD1JVTl9UUklHR0VSX0FQSRAFKv4BCg1UYXNrUnVuU3RhdHVzEh8KG1RBU0tfUlVOX1NUQVRVU19VTlNQRUNJRklFRBAAEhsKF1RBU0tfUlVOX1NUQVRVU19QRU5ESU5HEAESGwoXVEFTS19SVU5fU1RBVFVTX1JVTk5JTkcQAhIdChlUQVNLX1JVTl9TVEFUVVNfU1VDQ0VFREVEEAMSGgoWVEFTS19SVU5fU1RBVFVTX0ZBSUxFRBAEEh0KGVRBU0tfUlVOX1NUQVRVU19DQU5DRUxMRUQQBRIbChdUQVNLX1JVTl9TVEFUVVNfU0tJUFBFRBAGEhsKF1RBU0tfUlVOX1NUQVRVU19XQUlUSU5HEAcqdwoITG9nTGV2ZWwSGQoVTE9HX0xFVkVMX1VOU1BFQ0lGSUVEEAASEwoPTE9HX0xFVkVMX0RFQlVHEAESEgoOTE9HX0xFVkVMX0lORk8QAhISCg5MT0dfTEVWRUxfV0FSThADEhMKD0xPR19MRVZFTF9FUlJPUhAEKqwCCgxGYWlsdXJlQ2xhc3MSHQoZRkFJTFVSRV9DTEFTU19VTlNQRUNJRklFRBAAEhkKFUZBSUxVUkVfQ0xBU1NfVElNRU9VVBABEhwKGEZBSUxVUkVfQ0xBU1NfUkFURV9MSU1JVBACEhwKGEZBSUxVUkVfQ0xBU1NfVE9PTF9FUlJPUhADEh8KG0ZBSUxVUkVfQ0xBU1NfTU9ERUxfUkVGVVNBTBAEEiAKHEZBSUxVUkVfQ0xBU1NfSU5WQUxJRF9PVVRQVVQQBRIgChxGQUlMVVJFX0NMQVNTX0NPREVfRVhDRVBUSU9OEAYSGwoXRkFJTFVSRV9DTEFTU19DQU5DRUxMRUQQBxIkCiBGQUlMVVJFX0NMQVNTX0VWRU5UX05PVF9SRUNFSVZFRBAIKpYBChBMbG1TdW1tYXJ5U3RhdHVzEiIKHkxMTV9TVU1NQVJZX1NUQVRVU19VTlNQRUNJRklFRBAAEh8KG0xMTV9TVU1NQVJZX1NUQVRVU19ESVNBQkxFRBABEhkKFUxMTV9TVU1NQVJZX1NUQVRVU19PSxACEiIKHkxMTV9TVU1NQVJZX1NUQVRVU19VTkFWQUlMQUJMRRADMtcGCgpSdW5TZXJ2aWNlEj8KCFN0YXJ0UnVuEhcuYWpzLnYxLlN0YXJ0UnVuUmVxdWVzdBoYLmFqcy52MS5TdGFydFJ1blJlc3BvbnNlIgASPwoITGlzdFJ1bnMSFy5hanMudjEuTGlzdFJ1bnNSZXF1ZXN0GhguYWpzLnYxLkxpc3RSdW5zUmVzcG9uc2UiABI5CgZHZXRSdW4SFS5hanMudjEuR2V0UnVuUmVxdWVzdBoWLmFqcy52MS5HZXRSdW5SZXNwb25zZSIAEkIKCUNhbmNlbFJ1bhIYLmFqcy52MS5DYW5jZWxSdW5SZXF1ZXN0GhkuYWpzLnYxLkNhbmNlbFJ1blJlc3BvbnNlIgASSwoMTGlzdFRhc2tMb2dzEhsuYWpzLnYxLkxpc3RUYXNrTG9nc1JlcXVlc3QaHC5hanMudjEuTGlzdFRhc2tMb2dzUmVzcG9uc2UiABI8CgdBcHByb3ZlEhYuYWpzLnYxLkFwcHJvdmVSZXF1ZXN0GhcuYWpzLnYxLkFwcHJvdmVSZXNwb25zZSIAEjkKBlJlamVjdBIVLmFqcy52MS5SZWplY3RSZXF1ZXN0GhYuYWpzLnYxLlJlamVjdFJlc3BvbnNlIgASUQoORXhwbGFpbkZhaWx1cmUSHS5hanMudjEuRXhwbGFpbkZhaWx1cmVSZXF1ZXN0Gh4uYWpzLnYxLkV4cGxhaW5GYWlsdXJlUmVzcG9uc2UiABI/CghSZXRyeVJ1bhIXLmFqcy52MS5SZXRyeVJ1blJlcXVlc3QaGC5hanMudjEuUmV0cnlSdW5SZXNwb25zZSIAEkIKCVNlbmRFdmVudBIYLmFqcy52MS5TZW5kRXZlbnRSZXF1ZXN0GhkuYWpzLnYxLlNlbmRFdmVudFJlc3BvbnNlIgASTgoNTGlzdEpvYkV2ZW50cxIcLmFqcy52MS5MaXN0Sm9iRXZlbnRzUmVxdWVzdBodLmFqcy52MS5MaXN0Sm9iRXZlbnRzUmVzcG9uc2UiABJaChFMaXN0Sm9iRXZlbnRXYWl0cxIgLmFqcy52MS5MaXN0Sm9iRXZlbnRXYWl0c1JlcXVlc3QaIS5hanMudjEuTGlzdEpvYkV2ZW50V2FpdHNSZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_google_protobuf_duration, file_google_protobuf_struct, file_google_protobuf_timestamp]);
+
+/**
+ * EventWait is the wait step of an event task.
+ *
+ * @generated from message ajs.v1.EventWait
+ */
+export type EventWait = Message<"ajs.v1.EventWait"> & {
+  /**
+   * @generated from field: string task_id = 1;
+   */
+  taskId: string;
+
+  /**
+   * The event name the task waits for.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: ajs.v1.EventWaitStatus status = 3;
+   */
+  status: EventWaitStatus;
+
+  /**
+   * Events received at or after this time count for the wait.
+   *
+   * @generated from field: google.protobuf.Timestamp since = 4;
+   */
+  since?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp started_at = 5;
+   */
+  startedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp deadline = 6;
+   */
+  deadline?: Timestamp | undefined;
+
+  /**
+   * When the event that ended the wait was received. Unset unless received.
+   *
+   * @generated from field: google.protobuf.Timestamp received_at = 7;
+   */
+  receivedAt?: Timestamp | undefined;
+
+  /**
+   * The event that ended the wait. Empty unless received.
+   *
+   * @generated from field: string event_id = 8;
+   */
+  eventId: string;
+
+  /**
+   * The run the wait belongs to. Set by ListJobEventWaits and GetRun.
+   *
+   * @generated from field: string run_id = 9;
+   */
+  runId: string;
+};
+
+/**
+ * Describes the message ajs.v1.EventWait.
+ * Use `create(EventWaitSchema)` to create a new message.
+ */
+export const EventWaitSchema: GenMessage<EventWait> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 0);
+
+/**
+ * JobEvent is an event a job received.
+ *
+ * @generated from message ajs.v1.JobEvent
+ */
+export type JobEvent = Message<"ajs.v1.JobEvent"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: google.protobuf.Timestamp received_at = 3;
+   */
+  receivedAt?: Timestamp | undefined;
+
+  /**
+   * "webhook" or "api".
+   *
+   * @generated from field: string source = 4;
+   */
+  source: string;
+
+  /**
+   * The body with secret-looking values redacted (as task inputs are).
+   *
+   * @generated from field: google.protobuf.Value body = 5;
+   */
+  body?: Value | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.JobEvent.
+ * Use `create(JobEventSchema)` to create a new message.
+ */
+export const JobEventSchema: GenMessage<JobEvent> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 1);
+
+/**
+ * @generated from message ajs.v1.ListJobEventsRequest
+ */
+export type ListJobEventsRequest = Message<"ajs.v1.ListJobEventsRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * Optional: only events of this name.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Default 50, at most 200.
+   *
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 4;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobEventsRequest.
+ * Use `create(ListJobEventsRequestSchema)` to create a new message.
+ */
+export const ListJobEventsRequestSchema: GenMessage<ListJobEventsRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 2);
+
+/**
+ * @generated from message ajs.v1.ListJobEventsResponse
+ */
+export type ListJobEventsResponse = Message<"ajs.v1.ListJobEventsResponse"> & {
+  /**
+   * Newest first.
+   *
+   * @generated from field: repeated ajs.v1.JobEvent events = 1;
+   */
+  events: JobEvent[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobEventsResponse.
+ * Use `create(ListJobEventsResponseSchema)` to create a new message.
+ */
+export const ListJobEventsResponseSchema: GenMessage<ListJobEventsResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 3);
+
+/**
+ * @generated from message ajs.v1.ListJobEventWaitsRequest
+ */
+export type ListJobEventWaitsRequest = Message<"ajs.v1.ListJobEventWaitsRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * Only waits still waiting on runs that are not finished.
+   *
+   * @generated from field: bool open_only = 2;
+   */
+  openOnly: boolean;
+
+  /**
+   * Default 50, at most 200.
+   *
+   * @generated from field: int32 page_size = 3;
+   */
+  pageSize: number;
+
+  /**
+   * @generated from field: string page_token = 4;
+   */
+  pageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobEventWaitsRequest.
+ * Use `create(ListJobEventWaitsRequestSchema)` to create a new message.
+ */
+export const ListJobEventWaitsRequestSchema: GenMessage<ListJobEventWaitsRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 4);
+
+/**
+ * @generated from message ajs.v1.ListJobEventWaitsResponse
+ */
+export type ListJobEventWaitsResponse = Message<"ajs.v1.ListJobEventWaitsResponse"> & {
+  /**
+   * Newest started first.
+   *
+   * @generated from field: repeated ajs.v1.EventWait waits = 1;
+   */
+  waits: EventWait[];
+
+  /**
+   * @generated from field: string next_page_token = 2;
+   */
+  nextPageToken: string;
+};
+
+/**
+ * Describes the message ajs.v1.ListJobEventWaitsResponse.
+ * Use `create(ListJobEventWaitsResponseSchema)` to create a new message.
+ */
+export const ListJobEventWaitsResponseSchema: GenMessage<ListJobEventWaitsResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 5);
+
+/**
+ * @generated from message ajs.v1.SendEventRequest
+ */
+export type SendEventRequest = Message<"ajs.v1.SendEventRequest"> & {
+  /**
+   * @generated from field: string job_name = 1;
+   */
+  jobName: string;
+
+  /**
+   * Matches ^[a-z][a-z0-9_]{0,62}$.
+   *
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Any JSON value of at most 64 KiB as compact JSON. Unset is null.
+   *
+   * @generated from field: google.protobuf.Value body = 3;
+   */
+  body?: Value | undefined;
+};
+
+/**
+ * Describes the message ajs.v1.SendEventRequest.
+ * Use `create(SendEventRequestSchema)` to create a new message.
+ */
+export const SendEventRequestSchema: GenMessage<SendEventRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 6);
+
+/**
+ * @generated from message ajs.v1.SendEventResponse
+ */
+export type SendEventResponse = Message<"ajs.v1.SendEventResponse"> & {
+  /**
+   * @generated from field: string event_id = 1;
+   */
+  eventId: string;
+
+  /**
+   * The runs the event was signalled to.
+   *
+   * @generated from field: repeated string delivered_to = 2;
+   */
+  deliveredTo: string[];
+};
+
+/**
+ * Describes the message ajs.v1.SendEventResponse.
+ * Use `create(SendEventResponseSchema)` to create a new message.
+ */
+export const SendEventResponseSchema: GenMessage<SendEventResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_run, 7);
 
 /**
  * Approval is the approval step of an approval task.
@@ -91,7 +378,7 @@ export type Approval = Message<"ajs.v1.Approval"> & {
  * Use `create(ApprovalSchema)` to create a new message.
  */
 export const ApprovalSchema: GenMessage<Approval> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 0);
+  messageDesc(file_ajs_v1_run, 8);
 
 /**
  * @generated from message ajs.v1.ApproveRequest
@@ -118,7 +405,7 @@ export type ApproveRequest = Message<"ajs.v1.ApproveRequest"> & {
  * Use `create(ApproveRequestSchema)` to create a new message.
  */
 export const ApproveRequestSchema: GenMessage<ApproveRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 1);
+  messageDesc(file_ajs_v1_run, 9);
 
 /**
  * @generated from message ajs.v1.ApproveResponse
@@ -137,7 +424,7 @@ export type ApproveResponse = Message<"ajs.v1.ApproveResponse"> & {
  * Use `create(ApproveResponseSchema)` to create a new message.
  */
 export const ApproveResponseSchema: GenMessage<ApproveResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 2);
+  messageDesc(file_ajs_v1_run, 10);
 
 /**
  * @generated from message ajs.v1.RejectRequest
@@ -164,7 +451,7 @@ export type RejectRequest = Message<"ajs.v1.RejectRequest"> & {
  * Use `create(RejectRequestSchema)` to create a new message.
  */
 export const RejectRequestSchema: GenMessage<RejectRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 3);
+  messageDesc(file_ajs_v1_run, 11);
 
 /**
  * @generated from message ajs.v1.RejectResponse
@@ -181,7 +468,7 @@ export type RejectResponse = Message<"ajs.v1.RejectResponse"> & {
  * Use `create(RejectResponseSchema)` to create a new message.
  */
 export const RejectResponseSchema: GenMessage<RejectResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 4);
+  messageDesc(file_ajs_v1_run, 12);
 
 /**
  * Usage is token use and cost. Costs are in pico-USD (1e-12 USD), exact.
@@ -225,7 +512,7 @@ export type Usage = Message<"ajs.v1.Usage"> & {
  * Use `create(UsageSchema)` to create a new message.
  */
 export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 5);
+  messageDesc(file_ajs_v1_run, 13);
 
 /**
  * Run is one execution of a job version.
@@ -308,6 +595,22 @@ export type Run = Message<"ajs.v1.Run"> & {
    * @generated from field: string retry_from_task_id = 14;
    */
   retryFromTaskId: string;
+
+  /**
+   * Set only on a run that went past its job's late_after: the time it was
+   * due to be done (its reference time plus late_after).
+   *
+   * @generated from field: google.protobuf.Timestamp late_at = 15;
+   */
+  lateAt?: Timestamp | undefined;
+
+  /**
+   * Set with late_at: how late the run is. For a run still going it is the
+   * time since late_at; for a finished run it is finished_at - late_at.
+   *
+   * @generated from field: google.protobuf.Duration late_by = 16;
+   */
+  lateBy?: Duration | undefined;
 };
 
 /**
@@ -315,7 +618,7 @@ export type Run = Message<"ajs.v1.Run"> & {
  * Use `create(RunSchema)` to create a new message.
  */
 export const RunSchema: GenMessage<Run> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 6);
+  messageDesc(file_ajs_v1_run, 14);
 
 /**
  * TaskRun is one attempt of one task of a run.
@@ -408,7 +711,7 @@ export type TaskRun = Message<"ajs.v1.TaskRun"> & {
  * Use `create(TaskRunSchema)` to create a new message.
  */
 export const TaskRunSchema: GenMessage<TaskRun> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 7);
+  messageDesc(file_ajs_v1_run, 15);
 
 /**
  * @generated from message ajs.v1.StartRunRequest
@@ -445,7 +748,7 @@ export type StartRunRequest = Message<"ajs.v1.StartRunRequest"> & {
  * Use `create(StartRunRequestSchema)` to create a new message.
  */
 export const StartRunRequestSchema: GenMessage<StartRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 8);
+  messageDesc(file_ajs_v1_run, 16);
 
 /**
  * @generated from message ajs.v1.StartRunResponse
@@ -462,7 +765,7 @@ export type StartRunResponse = Message<"ajs.v1.StartRunResponse"> & {
  * Use `create(StartRunResponseSchema)` to create a new message.
  */
 export const StartRunResponseSchema: GenMessage<StartRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 9);
+  messageDesc(file_ajs_v1_run, 17);
 
 /**
  * @generated from message ajs.v1.ListRunsRequest
@@ -514,6 +817,35 @@ export type ListRunsRequest = Message<"ajs.v1.ListRunsRequest"> & {
    * @generated from field: repeated ajs.v1.RunTrigger triggers = 7;
    */
   triggers: RunTrigger[];
+
+  /**
+   * Only runs that went past their job's late_after.
+   *
+   * @generated from field: bool late = 8;
+   */
+  late: boolean;
+
+  /**
+   * Only runs with an approval in status waiting.
+   *
+   * @generated from field: bool waiting_for_approval = 9;
+   */
+  waitingForApproval: boolean;
+
+  /**
+   * Only runs with an event wait in status waiting. When both waiting
+   * filters are set, runs waiting for either are returned.
+   *
+   * @generated from field: bool waiting_for_event = 10;
+   */
+  waitingForEvent: boolean;
+
+  /**
+   * Failed runs whose stored cause is one of these; empty: no filter.
+   *
+   * @generated from field: repeated ajs.v1.FailureClass failure_classes = 11;
+   */
+  failureClasses: FailureClass[];
 };
 
 /**
@@ -521,7 +853,7 @@ export type ListRunsRequest = Message<"ajs.v1.ListRunsRequest"> & {
  * Use `create(ListRunsRequestSchema)` to create a new message.
  */
 export const ListRunsRequestSchema: GenMessage<ListRunsRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 10);
+  messageDesc(file_ajs_v1_run, 18);
 
 /**
  * @generated from message ajs.v1.ListRunsResponse
@@ -543,7 +875,7 @@ export type ListRunsResponse = Message<"ajs.v1.ListRunsResponse"> & {
  * Use `create(ListRunsResponseSchema)` to create a new message.
  */
 export const ListRunsResponseSchema: GenMessage<ListRunsResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 11);
+  messageDesc(file_ajs_v1_run, 19);
 
 /**
  * @generated from message ajs.v1.GetRunRequest
@@ -560,7 +892,7 @@ export type GetRunRequest = Message<"ajs.v1.GetRunRequest"> & {
  * Use `create(GetRunRequestSchema)` to create a new message.
  */
 export const GetRunRequestSchema: GenMessage<GetRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 12);
+  messageDesc(file_ajs_v1_run, 20);
 
 /**
  * @generated from message ajs.v1.GetRunResponse
@@ -589,6 +921,13 @@ export type GetRunResponse = Message<"ajs.v1.GetRunResponse"> & {
    * @generated from field: repeated ajs.v1.Approval approvals = 4;
    */
   approvals: Approval[];
+
+  /**
+   * The run's event waits, in the order they started.
+   *
+   * @generated from field: repeated ajs.v1.EventWait event_waits = 5;
+   */
+  eventWaits: EventWait[];
 };
 
 /**
@@ -596,7 +935,7 @@ export type GetRunResponse = Message<"ajs.v1.GetRunResponse"> & {
  * Use `create(GetRunResponseSchema)` to create a new message.
  */
 export const GetRunResponseSchema: GenMessage<GetRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 13);
+  messageDesc(file_ajs_v1_run, 21);
 
 /**
  * @generated from message ajs.v1.CancelRunRequest
@@ -613,7 +952,7 @@ export type CancelRunRequest = Message<"ajs.v1.CancelRunRequest"> & {
  * Use `create(CancelRunRequestSchema)` to create a new message.
  */
 export const CancelRunRequestSchema: GenMessage<CancelRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 14);
+  messageDesc(file_ajs_v1_run, 22);
 
 /**
  * @generated from message ajs.v1.CancelRunResponse
@@ -630,7 +969,7 @@ export type CancelRunResponse = Message<"ajs.v1.CancelRunResponse"> & {
  * Use `create(CancelRunResponseSchema)` to create a new message.
  */
 export const CancelRunResponseSchema: GenMessage<CancelRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 15);
+  messageDesc(file_ajs_v1_run, 23);
 
 /**
  * LogLine is one log line of a task attempt.
@@ -668,7 +1007,7 @@ export type LogLine = Message<"ajs.v1.LogLine"> & {
  * Use `create(LogLineSchema)` to create a new message.
  */
 export const LogLineSchema: GenMessage<LogLine> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 16);
+  messageDesc(file_ajs_v1_run, 24);
 
 /**
  * TaskLog is a stored log line with the task attempt it belongs to.
@@ -712,7 +1051,7 @@ export type TaskLog = Message<"ajs.v1.TaskLog"> & {
  * Use `create(TaskLogSchema)` to create a new message.
  */
 export const TaskLogSchema: GenMessage<TaskLog> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 17);
+  messageDesc(file_ajs_v1_run, 25);
 
 /**
  * @generated from message ajs.v1.ListTaskLogsRequest
@@ -762,7 +1101,7 @@ export type ListTaskLogsRequest = Message<"ajs.v1.ListTaskLogsRequest"> & {
  * Use `create(ListTaskLogsRequestSchema)` to create a new message.
  */
 export const ListTaskLogsRequestSchema: GenMessage<ListTaskLogsRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 18);
+  messageDesc(file_ajs_v1_run, 26);
 
 /**
  * @generated from message ajs.v1.ListTaskLogsResponse
@@ -786,7 +1125,7 @@ export type ListTaskLogsResponse = Message<"ajs.v1.ListTaskLogsResponse"> & {
  * Use `create(ListTaskLogsResponseSchema)` to create a new message.
  */
 export const ListTaskLogsResponseSchema: GenMessage<ListTaskLogsResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 19);
+  messageDesc(file_ajs_v1_run, 27);
 
 /**
  * FailedTaskExplanation explains one failed task (or fan-out item).
@@ -870,7 +1209,7 @@ export type FailedTaskExplanation = Message<"ajs.v1.FailedTaskExplanation"> & {
  * Use `create(FailedTaskExplanationSchema)` to create a new message.
  */
 export const FailedTaskExplanationSchema: GenMessage<FailedTaskExplanation> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 20);
+  messageDesc(file_ajs_v1_run, 28);
 
 /**
  * FailureExplanation says why a run failed.
@@ -970,7 +1309,7 @@ export type FailureExplanation = Message<"ajs.v1.FailureExplanation"> & {
  * Use `create(FailureExplanationSchema)` to create a new message.
  */
 export const FailureExplanationSchema: GenMessage<FailureExplanation> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 21);
+  messageDesc(file_ajs_v1_run, 29);
 
 /**
  * @generated from message ajs.v1.ExplainFailureRequest
@@ -994,7 +1333,7 @@ export type ExplainFailureRequest = Message<"ajs.v1.ExplainFailureRequest"> & {
  * Use `create(ExplainFailureRequestSchema)` to create a new message.
  */
 export const ExplainFailureRequestSchema: GenMessage<ExplainFailureRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 22);
+  messageDesc(file_ajs_v1_run, 30);
 
 /**
  * @generated from message ajs.v1.ExplainFailureResponse
@@ -1011,7 +1350,7 @@ export type ExplainFailureResponse = Message<"ajs.v1.ExplainFailureResponse"> & 
  * Use `create(ExplainFailureResponseSchema)` to create a new message.
  */
 export const ExplainFailureResponseSchema: GenMessage<ExplainFailureResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 23);
+  messageDesc(file_ajs_v1_run, 31);
 
 /**
  * @generated from message ajs.v1.RetryRunRequest
@@ -1043,7 +1382,7 @@ export type RetryRunRequest = Message<"ajs.v1.RetryRunRequest"> & {
  * Use `create(RetryRunRequestSchema)` to create a new message.
  */
 export const RetryRunRequestSchema: GenMessage<RetryRunRequest> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 24);
+  messageDesc(file_ajs_v1_run, 32);
 
 /**
  * @generated from message ajs.v1.RetryRunResponse
@@ -1060,7 +1399,49 @@ export type RetryRunResponse = Message<"ajs.v1.RetryRunResponse"> & {
  * Use `create(RetryRunResponseSchema)` to create a new message.
  */
 export const RetryRunResponseSchema: GenMessage<RetryRunResponse> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_run, 25);
+  messageDesc(file_ajs_v1_run, 33);
+
+/**
+ * EventWaitStatus is the state of an event wait step.
+ *
+ * @generated from enum ajs.v1.EventWaitStatus
+ */
+export enum EventWaitStatus {
+  /**
+   * @generated from enum value: EVENT_WAIT_STATUS_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: EVENT_WAIT_STATUS_WAITING = 1;
+   */
+  WAITING = 1,
+
+  /**
+   * @generated from enum value: EVENT_WAIT_STATUS_RECEIVED = 2;
+   */
+  RECEIVED = 2,
+
+  /**
+   * The event did not arrive before the deadline.
+   *
+   * @generated from enum value: EVENT_WAIT_STATUS_TIMED_OUT = 3;
+   */
+  TIMED_OUT = 3,
+
+  /**
+   * The run was cancelled or timed out while waiting.
+   *
+   * @generated from enum value: EVENT_WAIT_STATUS_CANCELLED = 4;
+   */
+  CANCELLED = 4,
+}
+
+/**
+ * Describes the enum ajs.v1.EventWaitStatus.
+ */
+export const EventWaitStatusSchema: GenEnum<EventWaitStatus> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_run, 0);
 
 /**
  * ApprovalStatus is the state of an approval step.
@@ -1107,7 +1488,7 @@ export enum ApprovalStatus {
  * Describes the enum ajs.v1.ApprovalStatus.
  */
 export const ApprovalStatusSchema: GenEnum<ApprovalStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 0);
+  enumDesc(file_ajs_v1_run, 1);
 
 /**
  * RunStatus is the status of a run in the index.
@@ -1159,7 +1540,7 @@ export enum RunStatus {
  * Describes the enum ajs.v1.RunStatus.
  */
 export const RunStatusSchema: GenEnum<RunStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 1);
+  enumDesc(file_ajs_v1_run, 2);
 
 /**
  * RunTrigger says what started a run.
@@ -1212,7 +1593,7 @@ export enum RunTrigger {
  * Describes the enum ajs.v1.RunTrigger.
  */
 export const RunTriggerSchema: GenEnum<RunTrigger> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 2);
+  enumDesc(file_ajs_v1_run, 3);
 
 /**
  * TaskRunStatus is the status of one task attempt.
@@ -1267,7 +1648,7 @@ export enum TaskRunStatus {
  * Describes the enum ajs.v1.TaskRunStatus.
  */
 export const TaskRunStatusSchema: GenEnum<TaskRunStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 3);
+  enumDesc(file_ajs_v1_run, 4);
 
 /**
  * LogLevel is the severity of a log line.
@@ -1305,7 +1686,7 @@ export enum LogLevel {
  * Describes the enum ajs.v1.LogLevel.
  */
 export const LogLevelSchema: GenEnum<LogLevel> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 4);
+  enumDesc(file_ajs_v1_run, 5);
 
 /**
  * FailureClass is what kind of failure a task error is.
@@ -1369,13 +1750,20 @@ export enum FailureClass {
    * @generated from enum value: FAILURE_CLASS_CANCELLED = 7;
    */
   CANCELLED = 7,
+
+  /**
+   * An event task's timeout passed before its event arrived.
+   *
+   * @generated from enum value: FAILURE_CLASS_EVENT_NOT_RECEIVED = 8;
+   */
+  EVENT_NOT_RECEIVED = 8,
 }
 
 /**
  * Describes the enum ajs.v1.FailureClass.
  */
 export const FailureClassSchema: GenEnum<FailureClass> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 5);
+  enumDesc(file_ajs_v1_run, 6);
 
 /**
  * LlmSummaryStatus says whether an explanation has a language model summary.
@@ -1412,7 +1800,7 @@ export enum LlmSummaryStatus {
  * Describes the enum ajs.v1.LlmSummaryStatus.
  */
 export const LlmSummaryStatusSchema: GenEnum<LlmSummaryStatus> = /*@__PURE__*/
-  enumDesc(file_ajs_v1_run, 6);
+  enumDesc(file_ajs_v1_run, 7);
 
 /**
  * RunService starts, lists, describes and cancels runs. Every call works in
@@ -1522,6 +1910,41 @@ export const RunService: GenService<{
     methodKind: "unary";
     input: typeof RetryRunRequestSchema;
     output: typeof RetryRunResponseSchema;
+  },
+  /**
+   * SendEvent stores an event for a job and delivers it to the runs of that
+   * job that are waiting for an event of this name. A run that is not yet
+   * waiting still finds the stored event when its wait opens within the
+   * task's accept_since. Requires scope run.
+   *
+   * @generated from rpc ajs.v1.RunService.SendEvent
+   */
+  sendEvent: {
+    methodKind: "unary";
+    input: typeof SendEventRequestSchema;
+    output: typeof SendEventResponseSchema;
+  },
+  /**
+   * ListJobEvents lists the events a job received, newest first, with bodies
+   * redacted like task inputs. Requires scope read.
+   *
+   * @generated from rpc ajs.v1.RunService.ListJobEvents
+   */
+  listJobEvents: {
+    methodKind: "unary";
+    input: typeof ListJobEventsRequestSchema;
+    output: typeof ListJobEventsResponseSchema;
+  },
+  /**
+   * ListJobEventWaits lists the event waits of a job's runs, newest started
+   * first. Requires scope read.
+   *
+   * @generated from rpc ajs.v1.RunService.ListJobEventWaits
+   */
+  listJobEventWaits: {
+    methodKind: "unary";
+    input: typeof ListJobEventWaitsRequestSchema;
+    output: typeof ListJobEventWaitsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_run, 0);

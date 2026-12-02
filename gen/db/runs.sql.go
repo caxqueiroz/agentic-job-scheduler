@@ -25,7 +25,7 @@ WHERE id IN (
     FOR UPDATE SKIP LOCKED
 )
 AND namespace_id = $1
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type ClaimRunsToReconcileParams struct {
@@ -66,6 +66,7 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 			&i.RetryOfRunID,
 			&i.RetryFromTaskID,
 			&i.Reuse,
+			&i.LateAt,
 		); err != nil {
 			return nil, err
 		}
@@ -78,22 +79,35 @@ func (q *Queries) ClaimRunsToReconcile(ctx context.Context, arg ClaimRunsToRecon
 }
 
 const finishScheduledRun = `-- name: FinishScheduledRun :one
-INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
-                  status, start_attempts, started_at, finished_at, error, triggered_by)
-SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
-       $4::text, 1, $5::timestamptz, $5::timestamptz, $6::text, 'schedule'
-FROM job_versions v
-WHERE v.namespace_id = $7 AND v.id = $8
-  AND $4::text IN ('failed', 'cancelled')
-ON CONFLICT (id) DO UPDATE SET
-    status = EXCLUDED.status,
-    error = EXCLUDED.error,
-    started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
-    finished_at = EXCLUDED.finished_at
-WHERE runs.namespace_id = EXCLUDED.namespace_id
-  AND runs.workflow_id = EXCLUDED.workflow_id
-  AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by
+WITH upd AS (
+    INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, temporal_run_id,
+                      status, start_attempts, started_at, finished_at, error, triggered_by)
+    SELECT $1, v.namespace_id, v.job_id, v.id, '{}'::jsonb, $2, $3::text,
+           $4::text, 1, $5::timestamptz, $5::timestamptz, $6::text, 'schedule'
+    FROM job_versions v
+    WHERE v.namespace_id = $7 AND v.id = $8
+      AND $4::text IN ('failed', 'cancelled')
+    ON CONFLICT (id) DO UPDATE SET
+        status = EXCLUDED.status,
+        error = EXCLUDED.error,
+        started_at = COALESCE(runs.started_at, EXCLUDED.started_at),
+        finished_at = EXCLUDED.finished_at
+    WHERE runs.namespace_id = EXCLUDED.namespace_id
+      AND runs.workflow_id = EXCLUDED.workflow_id
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING namespace_id, id, job_id, status, started_at, finished_at, triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd
 `
 
 type FinishScheduledRunParams struct {
@@ -118,6 +132,8 @@ type FinishScheduledRunRow struct {
 // still running). Inserts the run already terminal, or ends the row it finds.
 // A later InsertScheduledRun then hits the row and changes nothing. Returns
 // the row only when this write ended the run, so it is counted once.
+// A failed run also queues its run_failed alert, in the same statement, when
+// the namespace's notification settings select it.
 func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRunParams) (FinishScheduledRunRow, error) {
 	row := q.db.QueryRow(ctx, finishScheduledRun,
 		arg.ID,
@@ -193,7 +209,7 @@ func (q *Queries) GetFailureSummary(ctx context.Context, arg GetFailureSummaryPa
 }
 
 const getRun = `-- name: GetRun :one
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -226,6 +242,7 @@ type GetRunRow struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
 	JobName            string
 	JobVersion         int32
 }
@@ -254,6 +271,7 @@ func (q *Queries) GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, erro
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 		&i.JobName,
 		&i.JobVersion,
 	)
@@ -331,7 +349,7 @@ SELECT $1, s.namespace_id, s.job_id, s.job_version_id, s.inputs, $2, $3,
        s.id, $4::text, $5::jsonb
 FROM runs s
 WHERE s.namespace_id = $6 AND s.id = $7
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type InsertRetryRunParams struct {
@@ -378,6 +396,7 @@ func (q *Queries) InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) 
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 	)
 	return i, err
 }
@@ -385,7 +404,7 @@ func (q *Queries) InsertRetryRun(ctx context.Context, arg InsertRetryRunParams) 
 const insertRun = `-- name: InsertRun :one
 INSERT INTO runs (id, namespace_id, job_id, job_version_id, inputs, workflow_id, triggered_by)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
-RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse
+RETURNING id, namespace_id, job_id, job_version_id, status, inputs, workflow_id, temporal_run_id, start_attempts, last_start_attempt_at, cancel_requested_at, last_checked_at, created_at, started_at, finished_at, error, triggered_by, retry_of_run_id, retry_from_task_id, reuse, late_at
 `
 
 type InsertRunParams struct {
@@ -432,6 +451,7 @@ func (q *Queries) InsertRun(ctx context.Context, arg InsertRunParams) (Run, erro
 		&i.RetryOfRunID,
 		&i.RetryFromTaskID,
 		&i.Reuse,
+		&i.LateAt,
 	)
 	return i, err
 }
@@ -519,7 +539,7 @@ func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, j.name AS job_name, v.version AS job_version
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
 FROM runs r
 JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
 JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
@@ -527,11 +547,15 @@ WHERE r.namespace_id = $1
   AND ($2::uuid IS NULL OR r.job_id = $2::uuid)
   AND (cardinality($3::text[]) = 0 OR r.status = ANY($3::text[]))
   AND (cardinality($4::text[]) = 0 OR r.triggered_by = ANY($4::text[]))
-  AND ($5::timestamptz IS NULL OR r.created_at >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR r.created_at < $6::timestamptz)
-  AND (NOT $7::boolean OR (r.created_at, r.id) < ($8::timestamptz, $9::uuid))
+  AND (NOT $5::boolean OR r.late_at IS NOT NULL)
+  AND ($6::timestamptz IS NULL OR r.created_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR r.created_at < $7::timestamptz)
+  AND (COALESCE(cardinality($8::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY($8::smallint[])))
+  AND (NOT $9::boolean OR (r.created_at, r.id) < ($10::timestamptz, $11::uuid))
 ORDER BY r.created_at DESC, r.id DESC
-LIMIT $10
+LIMIT $12
 `
 
 type ListRunsParams struct {
@@ -539,8 +563,10 @@ type ListRunsParams struct {
 	JobID           *uuid.UUID
 	Statuses        []string
 	Triggers        []string
+	LateOnly        bool
 	CreatedAfter    pgtype.Timestamptz
 	CreatedBefore   pgtype.Timestamptz
+	FailureClasses  []int16
 	HasCursor       bool
 	CursorCreatedAt time.Time
 	CursorID        uuid.UUID
@@ -568,6 +594,7 @@ type ListRunsRow struct {
 	RetryOfRunID       *uuid.UUID
 	RetryFromTaskID    pgtype.Text
 	Reuse              []byte
+	LateAt             pgtype.Timestamptz
 	JobName            string
 	JobVersion         int32
 }
@@ -578,8 +605,10 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 		arg.JobID,
 		arg.Statuses,
 		arg.Triggers,
+		arg.LateOnly,
 		arg.CreatedAfter,
 		arg.CreatedBefore,
+		arg.FailureClasses,
 		arg.HasCursor,
 		arg.CursorCreatedAt,
 		arg.CursorID,
@@ -613,6 +642,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.RetryOfRunID,
 			&i.RetryFromTaskID,
 			&i.Reuse,
+			&i.LateAt,
 			&i.JobName,
 			&i.JobVersion,
 		); err != nil {
@@ -679,6 +709,139 @@ func (q *Queries) ListTaskRuns(ctx context.Context, arg ListTaskRunsParams) ([]T
 	return items, nil
 }
 
+const listWaitingRuns = `-- name: ListWaitingRuns :many
+SELECT r.id, r.namespace_id, r.job_id, r.job_version_id, r.status, r.inputs, r.workflow_id, r.temporal_run_id, r.start_attempts, r.last_start_attempt_at, r.cancel_requested_at, r.last_checked_at, r.created_at, r.started_at, r.finished_at, r.error, r.triggered_by, r.retry_of_run_id, r.retry_from_task_id, r.reuse, r.late_at, j.name AS job_name, v.version AS job_version
+FROM runs r
+JOIN jobs j ON j.namespace_id = r.namespace_id AND j.id = r.job_id
+JOIN job_versions v ON v.namespace_id = r.namespace_id AND v.id = r.job_version_id
+WHERE r.namespace_id = $1
+  AND r.status IN ('pending', 'running', 'cancelling')
+  AND r.id IN (
+      SELECT a.run_id FROM approvals a
+      WHERE $2::boolean AND a.namespace_id = $1 AND a.status = 'waiting'
+      UNION
+      SELECT w.run_id FROM event_waits w
+      WHERE $3::boolean AND w.namespace_id = $1 AND w.status = 'waiting')
+  AND ($4::uuid IS NULL OR r.job_id = $4::uuid)
+  AND (cardinality($5::text[]) = 0 OR r.status = ANY($5::text[]))
+  AND (cardinality($6::text[]) = 0 OR r.triggered_by = ANY($6::text[]))
+  AND (NOT $7::boolean OR r.late_at IS NOT NULL)
+  AND ($8::timestamptz IS NULL OR r.created_at >= $8::timestamptz)
+  AND ($9::timestamptz IS NULL OR r.created_at < $9::timestamptz)
+  AND (COALESCE(cardinality($10::smallint[]), 0) = 0 OR EXISTS (
+      SELECT 1 FROM run_failure_classes c
+      WHERE c.namespace_id = r.namespace_id AND c.run_id = r.id AND c.failure_class = ANY($10::smallint[])))
+  AND (NOT $11::boolean OR (r.created_at, r.id) < ($12::timestamptz, $13::uuid))
+ORDER BY r.created_at DESC, r.id DESC
+LIMIT $14
+`
+
+type ListWaitingRunsParams struct {
+	NamespaceID        uuid.UUID
+	WaitingForApproval bool
+	WaitingForEvent    bool
+	JobID              *uuid.UUID
+	Statuses           []string
+	Triggers           []string
+	LateOnly           bool
+	CreatedAfter       pgtype.Timestamptz
+	CreatedBefore      pgtype.Timestamptz
+	FailureClasses     []int16
+	HasCursor          bool
+	CursorCreatedAt    time.Time
+	CursorID           uuid.UUID
+	RowLimit           int32
+}
+
+type ListWaitingRunsRow struct {
+	ID                 uuid.UUID
+	NamespaceID        uuid.UUID
+	JobID              uuid.UUID
+	JobVersionID       uuid.UUID
+	Status             string
+	Inputs             []byte
+	WorkflowID         string
+	TemporalRunID      pgtype.Text
+	StartAttempts      int32
+	LastStartAttemptAt pgtype.Timestamptz
+	CancelRequestedAt  pgtype.Timestamptz
+	LastCheckedAt      pgtype.Timestamptz
+	CreatedAt          time.Time
+	StartedAt          pgtype.Timestamptz
+	FinishedAt         pgtype.Timestamptz
+	Error              pgtype.Text
+	TriggeredBy        string
+	RetryOfRunID       *uuid.UUID
+	RetryFromTaskID    pgtype.Text
+	Reuse              []byte
+	LateAt             pgtype.Timestamptz
+	JobName            string
+	JobVersion         int32
+}
+
+// ListRuns for the waiting filters. It starts from the runs that wait (the
+// small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
+// and not from the newest runs. With both flags set, a run waiting for either
+// matches. Only live runs can wait.
+func (q *Queries) ListWaitingRuns(ctx context.Context, arg ListWaitingRunsParams) ([]ListWaitingRunsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingRuns,
+		arg.NamespaceID,
+		arg.WaitingForApproval,
+		arg.WaitingForEvent,
+		arg.JobID,
+		arg.Statuses,
+		arg.Triggers,
+		arg.LateOnly,
+		arg.CreatedAfter,
+		arg.CreatedBefore,
+		arg.FailureClasses,
+		arg.HasCursor,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWaitingRunsRow{}
+	for rows.Next() {
+		var i ListWaitingRunsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.JobVersionID,
+			&i.Status,
+			&i.Inputs,
+			&i.WorkflowID,
+			&i.TemporalRunID,
+			&i.StartAttempts,
+			&i.LastStartAttemptAt,
+			&i.CancelRequestedAt,
+			&i.LastCheckedAt,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Error,
+			&i.TriggeredBy,
+			&i.RetryOfRunID,
+			&i.RetryFromTaskID,
+			&i.Reuse,
+			&i.LateAt,
+			&i.JobName,
+			&i.JobVersion,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markRunCancelled = `-- name: MarkRunCancelled :execrows
 UPDATE runs SET status = 'cancelled', finished_at = now()
 WHERE namespace_id = $1 AND id = $2
@@ -701,8 +864,21 @@ func (q *Queries) MarkRunCancelled(ctx context.Context, arg MarkRunCancelledPara
 }
 
 const markRunStartFailed = `-- name: MarkRunStartFailed :execrows
-UPDATE runs SET status = 'failed', error = $1::text, finished_at = now()
-WHERE namespace_id = $2 AND id = $3 AND status = 'pending'
+WITH upd AS (
+    UPDATE runs SET status = 'failed', error = $1::text, finished_at = now()
+    WHERE runs.namespace_id = $2 AND runs.id = $3 AND runs.status = 'pending'
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT id FROM upd
 `
 
 type MarkRunStartFailedParams struct {
@@ -712,6 +888,8 @@ type MarkRunStartFailedParams struct {
 }
 
 // Only for a start that Temporal definitively rejected.
+// Also queues the run_failed alert when the namespace's notification
+// settings select it.
 func (q *Queries) MarkRunStartFailed(ctx context.Context, arg MarkRunStartFailedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markRunStartFailed, arg.Error, arg.NamespaceID, arg.ID)
 	if err != nil {
@@ -745,15 +923,28 @@ func (q *Queries) MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) 
 }
 
 const orchestratorFinishRun = `-- name: OrchestratorFinishRun :one
-UPDATE runs SET
-    status = $1::text,
-    error = $2::text,
-    started_at = COALESCE(started_at, $3::timestamptz),
-    finished_at = $3::timestamptz
-WHERE namespace_id = $4 AND id = $5
-  AND status NOT IN ('succeeded', 'failed', 'cancelled')
-  AND $1::text IN ('succeeded', 'failed', 'cancelled')
-RETURNING started_at, finished_at, triggered_by
+WITH upd AS (
+    UPDATE runs SET
+        status = $1::text,
+        error = $2::text,
+        started_at = COALESCE(runs.started_at, $3::timestamptz),
+        finished_at = $3::timestamptz
+    WHERE runs.namespace_id = $4 AND runs.id = $5
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+      AND $1::text IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.started_at, runs.finished_at, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_failed', 'run_failed:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_failed' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+          AND upd.status = 'failed'
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT started_at, finished_at, triggered_by FROM upd
 `
 
 type OrchestratorFinishRunParams struct {
@@ -773,6 +964,8 @@ type OrchestratorFinishRunRow struct {
 // Writes the run's terminal status. A run that is already terminal keeps
 // its status, so a repeated write never changes the outcome. Returns the
 // row only for the write that ended the run, so it is counted once.
+// A failed run also queues its run_failed alert, in the same statement, when
+// the namespace's notification settings select it.
 func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFinishRunParams) (OrchestratorFinishRunRow, error) {
 	row := q.db.QueryRow(ctx, orchestratorFinishRun,
 		arg.Status,
@@ -784,6 +977,43 @@ func (q *Queries) OrchestratorFinishRun(ctx context.Context, arg OrchestratorFin
 	var i OrchestratorFinishRunRow
 	err := row.Scan(&i.StartedAt, &i.FinishedAt, &i.TriggeredBy)
 	return i, err
+}
+
+const orchestratorMarkRunLate = `-- name: OrchestratorMarkRunLate :one
+WITH upd AS (
+    UPDATE runs SET late_at = $1::timestamptz
+    WHERE runs.namespace_id = $2 AND runs.id = $3
+      AND runs.late_at IS NULL
+      AND runs.status NOT IN ('succeeded', 'failed', 'cancelled')
+    RETURNING runs.namespace_id, runs.id, runs.job_id, runs.status, runs.triggered_by
+),
+    ins AS (
+        INSERT INTO notifications (namespace_id, event, dedupe_key, run_id)
+        SELECT upd.namespace_id, 'run_late', 'run_late:' || upd.id, upd.id
+        FROM upd
+        JOIN notification_settings s ON s.namespace_id = upd.namespace_id
+        JOIN jobs j ON j.namespace_id = upd.namespace_id AND j.id = upd.job_id
+        WHERE 'run_late' = ANY(s.events) AND (cardinality(s.jobs) = 0 OR j.name = ANY(s.jobs))
+        ON CONFLICT (namespace_id, dedupe_key) DO NOTHING
+    )
+SELECT triggered_by FROM upd
+`
+
+type OrchestratorMarkRunLateParams struct {
+	LateAt      time.Time
+	NamespaceID uuid.UUID
+	ID          uuid.UUID
+}
+
+// Flags a run that went past its late_after. late_at is the due time. No row
+// means the run was already late or already over, so it is not counted.
+// The run_late alert is queued in the same statement, when the namespace's
+// notification settings select it.
+func (q *Queries) OrchestratorMarkRunLate(ctx context.Context, arg OrchestratorMarkRunLateParams) (string, error) {
+	row := q.db.QueryRow(ctx, orchestratorMarkRunLate, arg.LateAt, arg.NamespaceID, arg.ID)
+	var triggered_by string
+	err := row.Scan(&triggered_by)
+	return triggered_by, err
 }
 
 const orchestratorMarkRunRunning = `-- name: OrchestratorMarkRunRunning :execrows

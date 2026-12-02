@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -49,11 +50,55 @@ var (
 		Id: "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f", JobName: "weekly report", JobVersion: 1,
 		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(time.Minute), StartedAt: at(61 * time.Second),
 	}
+	// A run still going 40 minutes past its due time, and one that finished
+	// 2 h 5 min past it.
+	goldenLateRunning = &ajsv1.Run{
+		Id: "7e1d4a90-2c3b-4f5a-9b6c-8d7e6f5a4b3c", JobName: "weekly report", JobVersion: 1,
+		Status: ajsv1.RunStatus_RUN_STATUS_RUNNING, CreatedAt: at(0), StartedAt: at(time.Second),
+		LateAt: at(time.Hour), LateBy: durationpb.New(40*time.Minute + 30*time.Second),
+	}
+	goldenLateDone = &ajsv1.Run{
+		Id: "3a9c5e72-1b4d-4e8f-a0b2-c4d6e8f0a1b3", JobName: "digest", JobVersion: 3,
+		Status: ajsv1.RunStatus_RUN_STATUS_SUCCEEDED, CreatedAt: at(0), StartedAt: at(time.Second), FinishedAt: at(3*time.Hour + 5*time.Minute),
+		LateAt: at(time.Hour), LateBy: durationpb.New(2*time.Hour + 5*time.Minute),
+	}
 	goldenLogs = []*ajsv1.TaskLog{
 		{TaskId: "fetch", Attempt: 1, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(5 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_INFO, Message: "fetching https://example.test/feed"}},
 		{TaskId: "fetch", Attempt: 1, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 1, Time: at(34 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_WARN, Message: "provider said 429"}},
 		{TaskId: "items", ItemIndex: ptrInt32(2), Attempt: 1, TaskRowId: "items[2]", Line: &ajsv1.LogLine{Seq: 0, Time: at(36 * time.Second), Message: "item two"}},
 		{TaskId: "fetch", Attempt: 2, TaskRowId: "fetch", Line: &ajsv1.LogLine{Seq: 0, Time: at(70 * time.Second), Level: ajsv1.LogLevel_LOG_LEVEL_ERROR, Message: "timeout after 30s"}},
+	}
+	goldenCalendar = &ajsv1.Calendar{
+		Name: "br", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_SATURDAY, ajsv1.Weekday_WEEKDAY_SUNDAY},
+		HolidaysThrough: "2026-12-31", CreatedAt: at(0), UpdatedAt: at(time.Hour),
+		Holidays: []*ajsv1.Holiday{
+			{Date: "2026-01-01", Name: "Synthetic New Year"},
+			{Date: "2026-12-25", Name: "Synthetic Winter Day, observed"},
+		},
+	}
+	goldenCalendarNew = &ajsv1.Calendar{
+		Name: "gulf", WeekendDays: []ajsv1.Weekday{ajsv1.Weekday_WEEKDAY_FRIDAY, ajsv1.Weekday_WEEKDAY_SATURDAY},
+		CreatedAt: at(0), UpdatedAt: at(0),
+	}
+	goldenNotifications = &ajsv1.NotificationSettings{
+		SlackSet: true, SlackHost: "hooks.slack.com",
+		Events: []string{"run_late", "run_failed", "calendar_coverage_ending"}, UpdatedAt: at(0),
+	}
+	goldenNotificationsFiltered = &ajsv1.NotificationSettings{
+		SlackSet: true, SlackHost: "hooks.slack.com",
+		Events: []string{"run_failed"}, Jobs: []string{"nightly-digest", "weekly-report"}, UpdatedAt: at(0),
+	}
+	goldenSchedule = &ajsv1.JobSchedule{
+		JobName: "digest", JobVersion: 3, Timezone: "America/Sao_Paulo", Calendar: "br",
+		BusinessDay: &ajsv1.BusinessDay{N: 1, At: "10:00"},
+		Description: "1st business day of the month at 10:00 (America/Sao_Paulo, calendar br)",
+		NextRunTimes: []*timestamppb.Timestamp{
+			timestamppb.New(time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 1, 4, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 2, 1, 13, 0, 0, 0, time.UTC)),
+			timestamppb.New(time.Date(2027, 3, 1, 13, 0, 0, 0, time.UTC)),
+		},
+		CoverageWarning: "calendar br has holidays only through 2026-12-31; runs after that ignore holidays",
 	}
 	goldenVersion = &ajsv1.JobVersion{
 		JobName: "digest", Version: 3, CodeRef: "registry.example/jobs:3",
@@ -77,12 +122,17 @@ func mustStruct(m map[string]any) *structpb.Struct {
 // it with testdata/golden. Run with -update to rewrite the files.
 func TestGoldenOutput(t *testing.T) {
 	runs := runsView{Runs: []runView{runFromProto(goldenRunning), runFromProto(goldenRun)}, NextPageToken: "page-2"}
+	lateRuns := runsView{Runs: []runView{runFromProto(goldenLateRunning), runFromProto(goldenLateDone)}}
+	lateStatus := statusFromProto(goldenLateRunning, nil, nil)
+	lateDoneStatus := statusFromProto(goldenLateDone, nil, nil)
 	status := statusFromProto(goldenRun, goldenTaskRuns, goldenUsage)
 	expl := explain.FromProto(goldenRun, goldenTaskRuns)
 	deploy := deployFromProto(goldenVersion, nil)
+	deploySched := deployFromProto(goldenVersion, goldenSchedule)
+	unavailable := deployFromProto(goldenVersion, &ajsv1.JobSchedule{Timezone: "UTC", Description: "Every day at 05:00 (UTC)", NextRunTimesUnavailable: true})
 	deployPaused := deployFromProto(goldenVersion, &ajsv1.JobSchedule{
-		JobName: "digest", JobVersion: 3, Cron: "0 6 * * MON-FRI", Timezone: "Europe/Lisbon",
-		Paused: true, PauseNote: "waiting for sign-off",
+		Timezone: goldenSchedule.GetTimezone(), Description: goldenSchedule.GetDescription(),
+		NextRunTimes: goldenSchedule.GetNextRunTimes(), Paused: true, PauseNote: "waiting for sign-off",
 	})
 	var logs []logView
 	for _, l := range goldenLogs {
@@ -109,25 +159,65 @@ func TestGoldenOutput(t *testing.T) {
 	submitted := decisionFromProto(decRun, "review", "approve", ours, nil)
 	submitted.Note = "reading the outcome needs scope read"
 
+	sent := eventSendFromProto(&ajsv1.SendEventResponse{
+		EventId:     "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+		DeliveredTo: []string{decRun, "5c2d8e1a-3b4f-4a6d-8e9f-0a1b2c3d4e5f"},
+	})
+	sentNone := eventSendFromProto(&ajsv1.SendEventResponse{EventId: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c"})
+	// 13:00 UTC is 10:00 in this zone.
+	brt := time.FixedZone("BRT", -3*3600)
+	eventStart := time.Date(2026, 12, 1, 13, 0, 0, 0, time.UTC)
+	waitStatus := statusFromProto(goldenRunning, []*ajsv1.TaskRun{
+		{TaskId: "close", Attempt: 1, Status: ajsv1.TaskRunStatus_TASK_RUN_STATUS_RUNNING, StartedAt: timestamppb.New(eventStart)},
+	}, nil)
+	waitStatus.setEventWaits([]*ajsv1.EventWait{{
+		TaskId: "close", Name: "month_end_close", Status: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING,
+		Since: timestamppb.New(eventStart), StartedAt: timestamppb.New(eventStart), Deadline: timestamppb.New(eventStart.Add(10 * time.Hour)),
+	}, {
+		TaskId: "earlier", Name: "month_end_close", Status: ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_RECEIVED,
+		Since: timestamppb.New(eventStart), StartedAt: timestamppb.New(eventStart), Deadline: timestamppb.New(eventStart.Add(10 * time.Hour)),
+		ReceivedAt: timestamppb.New(eventStart.Add(time.Hour)), EventId: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+	}}, brt)
+
 	tests := []struct {
 		name  string
 		human func(*bytes.Buffer)
 		json  any
 	}{
 		{"runs", func(b *bytes.Buffer) { writeRuns(b, runs) }, runs},
+		{"runs_late", func(b *bytes.Buffer) { writeRuns(b, lateRuns) }, lateRuns},
 		{"runs_empty", func(b *bytes.Buffer) { writeRuns(b, runsView{Runs: []runView{}}) }, runsView{Runs: []runView{}}},
 		{"status", func(b *bytes.Buffer) { writeStatus(b, status) }, status},
 		{"status_no_tasks", func(b *bytes.Buffer) { writeStatus(b, statusFromProto(goldenRunning, nil, nil)) }, statusFromProto(goldenRunning, nil, nil)},
+		{"status_late", func(b *bytes.Buffer) { writeStatus(b, lateStatus) }, lateStatus},
+		{"status_late_finished", func(b *bytes.Buffer) { writeStatus(b, lateDoneStatus) }, lateDoneStatus},
 		{"explain", func(b *bytes.Buffer) { writeExplanation(b, expl) }, expl},
 		{"explain_running", func(b *bytes.Buffer) {
 			writeExplanation(b, explain.FromProto(goldenRunning, nil))
 		}, explain.FromProto(goldenRunning, nil)},
 		{"deploy", func(b *bytes.Buffer) { writeDeploy(b, deploy) }, deploy},
 		{"deploy_paused", func(b *bytes.Buffer) { writeDeploy(b, deployPaused) }, deployPaused},
+		{"deploy_schedule", func(b *bytes.Buffer) { writeDeploy(b, deploySched) }, deploySched},
+		{"deploy_schedule_unavailable", func(b *bytes.Buffer) { writeDeploy(b, unavailable) }, nil},
+		{"calendar_show", func(b *bytes.Buffer) { writeCalendar(b, calendarFromProto(goldenCalendar), true) }, calendarFromProto(goldenCalendar)},
+		{"calendar_list", func(b *bytes.Buffer) {
+			writeCalendars(b, calendarsView{Calendars: []calendarView{calendarFromProto(goldenCalendar), calendarFromProto(goldenCalendarNew)}})
+		}, nil},
+		{"notifications_show", func(b *bytes.Buffer) { writeNotifications(b, notificationsFromProto(goldenNotifications)) }, notificationsFromProto(goldenNotifications)},
+		{"notifications_show_filtered", func(b *bytes.Buffer) {
+			writeNotifications(b, notificationsFromProto(goldenNotificationsFiltered))
+		}, notificationsFromProto(goldenNotificationsFiltered)},
+		{"notifications_show_not_set", func(b *bytes.Buffer) {
+			writeNotifications(b, notificationsFromProto(&ajsv1.NotificationSettings{}))
+		}, notificationsFromProto(&ajsv1.NotificationSettings{})},
+		{"notifications_test", func(b *bytes.Buffer) { writeTestNotification(b, testNotificationView{SlackStatus: 200}) }, testNotificationView{SlackStatus: 200}},
 		{"approve", func(b *bytes.Buffer) { writeDecision(b, approved) }, approved},
 		{"reject", func(b *bytes.Buffer) { writeDecision(b, rejected) }, rejected},
 		{"approve_lost", func(b *bytes.Buffer) { writeDecision(b, lost) }, lost},
 		{"approve_submitted", func(b *bytes.Buffer) { writeDecision(b, submitted) }, submitted},
+		{"event_send", func(b *bytes.Buffer) { writeEventSend(b, sent) }, sent},
+		{"event_send_none", func(b *bytes.Buffer) { writeEventSend(b, sentNone) }, sentNone},
+		{"status_event_wait", func(b *bytes.Buffer) { writeStatus(b, waitStatus) }, waitStatus},
 		{"logs", func(b *bytes.Buffer) {
 			for _, l := range logs {
 				writeLog(b, l)

@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -17,9 +19,12 @@ import (
 	temporallog "go.temporal.io/sdk/log"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/heartbeat"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/migrate"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/notify"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/schedules"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/telemetry"
 )
 
@@ -32,27 +37,38 @@ type Config struct {
 	TaskQueue         string        // TEMPORAL_TASK_QUEUE, default ajs-orchestrator
 	MetricsPort       string        // METRICS_PORT, default 9090
 	ReconcileInterval time.Duration // AJS_RECONCILE_INTERVAL, default 30s
-	TaskQueueOverride string        // AJS_TASK_QUEUE_OVERRIDE (local development only)
+	// FailureClassifierInterval is how often failed runs get their cause
+	// stored (AJS_FAILURE_CLASSIFIER_INTERVAL, default 30s).
+	FailureClassifierInterval time.Duration
+	TaskQueueOverride         string // AJS_TASK_QUEUE_OVERRIDE (local development only)
 	// Language model summaries of failure explanations, off by default:
 	// AJS_EXPLAIN_LLM_SUMMARY=true, AJS_EXPLAIN_TASK_QUEUE (default
 	// ajs-explain), AJS_EXPLAIN_TIMEOUT (default 30s).
 	ExplainSummary      bool
 	ExplainTaskQueue    string
 	ExplainSummaryLimit time.Duration
+	// Slack alerts: AJS_SECRET_KEY (base64 of 32 bytes; nil when unset),
+	// AJS_UI_URL (links in messages, trailing slash trimmed) and
+	// AJS_SLACK_URL_OVERRIDE (local stacks only: the sender posts to this
+	// base with the stored URL's path).
+	SecretKey        *secretbox.Box
+	UIURL            string
+	SlackURLOverride string
 }
 
 // ConfigFromEnv reads Config from environment variables.
 func ConfigFromEnv() (Config, error) {
 	c := Config{
-		DatabaseURL:       os.Getenv("DATABASE_URL"),
-		Migrate:           os.Getenv("AJS_MIGRATE") == "up",
-		TemporalAddress:   envOr("TEMPORAL_ADDRESS", "localhost:7233"),
-		TemporalNamespace: envOr("TEMPORAL_NAMESPACE", "default"),
-		TaskQueue:         envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
-		MetricsPort:       envOr("METRICS_PORT", "9090"),
-		ReconcileInterval: 30 * time.Second,
-		TaskQueueOverride: os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
-		ExplainTaskQueue:  envOr("AJS_EXPLAIN_TASK_QUEUE", runs.DefaultExplainTaskQueue),
+		DatabaseURL:               os.Getenv("DATABASE_URL"),
+		Migrate:                   os.Getenv("AJS_MIGRATE") == "up",
+		TemporalAddress:           envOr("TEMPORAL_ADDRESS", "localhost:7233"),
+		TemporalNamespace:         envOr("TEMPORAL_NAMESPACE", "default"),
+		TaskQueue:                 envOr("TEMPORAL_TASK_QUEUE", runs.DefaultTaskQueue),
+		MetricsPort:               envOr("METRICS_PORT", "9090"),
+		ReconcileInterval:         30 * time.Second,
+		FailureClassifierInterval: 30 * time.Second,
+		TaskQueueOverride:         os.Getenv("AJS_TASK_QUEUE_OVERRIDE"),
+		ExplainTaskQueue:          envOr("AJS_EXPLAIN_TASK_QUEUE", runs.DefaultExplainTaskQueue),
 	}
 	if c.DatabaseURL == "" {
 		return Config{}, errors.New("DATABASE_URL is not set")
@@ -78,7 +94,43 @@ func ConfigFromEnv() (Config, error) {
 		}
 		c.ReconcileInterval = d
 	}
+	if v := os.Getenv("AJS_FAILURE_CLASSIFIER_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return Config{}, fmt.Errorf("invalid AJS_FAILURE_CLASSIFIER_INTERVAL %q", v)
+		}
+		c.FailureClassifierInterval = d
+	}
+	if v := os.Getenv("AJS_SECRET_KEY"); v != "" {
+		box, err := secretbox.ParseKey(v)
+		if err != nil {
+			// The value is never included in the error.
+			return Config{}, fmt.Errorf("invalid AJS_SECRET_KEY: %w", err)
+		}
+		c.SecretKey = box
+	}
+	if v := os.Getenv("AJS_UI_URL"); v != "" {
+		if !absoluteHTTPURL(v) {
+			return Config{}, fmt.Errorf("invalid AJS_UI_URL %q", v)
+		}
+		c.UIURL = strings.TrimRight(v, "/")
+	}
+	if v := os.Getenv("AJS_SLACK_URL_OVERRIDE"); v != "" {
+		if !absoluteHTTPURL(v) {
+			return Config{}, fmt.Errorf("invalid AJS_SLACK_URL_OVERRIDE %q", v)
+		}
+		c.SlackURLOverride = v
+	}
 	return c, nil
+}
+
+// absoluteHTTPURL reports whether s is an absolute http or https URL.
+func absoluteHTTPURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func envOr(key, def string) string {
@@ -106,7 +158,8 @@ func temporalClientOptions(cfg Config, logger *slog.Logger, tp trace.TracerProvi
 
 // Setup builds the API from the environment for app.Service: telemetry,
 // migrations (opt-in), the database pool, the Temporal client, the
-// services, the run reconciler and the metrics listener.
+// services, the run and schedule reconcilers, the Slack alert sender (only
+// with AJS_SECRET_KEY), the failure classifier and the metrics listener.
 func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func(), error) {
 	cfg, err := ConfigFromEnv()
 	if err != nil {
@@ -137,16 +190,30 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		pool.Close()
 		return nil, fmt.Errorf("create temporal client: %w", err)
 	}
+	notifyMetrics, err := notify.NewMetrics(otel.Meter(notify.MeterName))
+	if err != nil {
+		tc.Close()
+		pool.Close()
+		return nil, err
+	}
+	slack := notify.Slack{Override: cfg.SlackURLOverride}
 	launcher := runs.NewTemporalLauncher(tc, cfg.TaskQueue)
-	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{})
-	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{})
-	if err := Register(mux, Deps{
+	beater := heartbeat.New(pool, logger)
+	svc := runs.NewService(db.New(pool), launcher, logger, runs.Config{OnPass: beater.OnPass(heartbeat.RunReconciler)})
+	syncer := schedules.NewSyncer(pool, schedules.NewTemporalScheduler(tc, cfg.TaskQueue), logger, schedules.Config{OnPass: beater.OnPass(heartbeat.ScheduleReconciler)})
+	h, err := newHandlers(Deps{
 		Pool: pool, Runs: svc, Logger: logger, TaskQueueOverride: cfg.TaskQueueOverride, Schedules: syncer,
+		Temporal: NewTemporalHealth(tc, time.Now), OrchestratorTaskQueue: cfg.TaskQueue,
+		SecretKey: cfg.SecretKey, UIURL: cfg.UIURL, Slack: slack, NotifyMetrics: notifyMetrics,
 		Summaries: SummaryConfig{
 			Enabled: cfg.ExplainSummary, TaskQueue: cfg.ExplainTaskQueue, Timeout: cfg.ExplainSummaryLimit,
 			Summarizer: launcher,
 		},
-	}); err != nil {
+	})
+	if err == nil {
+		err = h.register(mux)
+	}
+	if err != nil {
 		tc.Close()
 		pool.Close()
 		return nil, err
@@ -169,12 +236,34 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		defer close(scheduleReconcilerDone)
 		syncer.RunReconciler(ctx, cfg.ReconcileInterval)
 	}()
+	senderDone := make(chan struct{})
+	if cfg.SecretKey == nil {
+		close(senderDone)
+		logger.Info("slack alerts off: AJS_SECRET_KEY is not set")
+	} else {
+		sender := notify.NewSender(pool, cfg.SecretKey, slack, logger, notify.SenderConfig{
+			UIURL: cfg.UIURL, Metrics: notifyMetrics, OnPass: beater.OnPass(heartbeat.SlackSender),
+		})
+		go func() {
+			defer close(senderDone)
+			sender.Run(ctx)
+		}()
+	}
+	classifier := NewFailureClassifier(pool, h, logger.With("component", "failure_classifier"),
+		FailureClassifierConfig{Interval: cfg.FailureClassifierInterval})
+	classifierDone := make(chan struct{})
+	go func() {
+		defer close(classifierDone)
+		classifier.Run(ctx)
+	}()
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 		"metrics_addr", metricsAddr, "traces_exported", tel.TracesExported)
 
 	return func() {
 		<-reconcilerDone
 		<-scheduleReconcilerDone
+		<-senderDone
+		<-classifierDone
 		stopMetrics()
 		tc.Close()
 		pool.Close()

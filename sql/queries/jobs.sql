@@ -55,3 +55,14 @@ SELECT * FROM job_versions
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND version < @before_version::integer
 ORDER BY version DESC
 LIMIT @row_limit;
+
+-- name: ListJobsWithLiveRuns :many
+-- Names of the jobs that have a pending, running or cancelling run.
+SELECT j.id, j.name
+FROM jobs j
+WHERE j.namespace_id = @namespace_id
+  AND j.id IN (
+    SELECT r.job_id FROM runs r
+    WHERE r.namespace_id = @namespace_id AND r.status IN ('pending', 'running', 'cancelling')
+  )
+ORDER BY j.name;

@@ -12,7 +12,7 @@ import type { JsonObject, Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/jobspec.proto.
  */
 export const file_ajs_v1_jobspec: GenFile = /*@__PURE__*/
-  fileDesc("ChRhanMvdjEvam9ic3BlYy5wcm90bxIGYWpzLnYxIpMCCgdKb2JTcGVjEhMKC3NwZWNfZm9ybWF0GAEgASgNEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSLQoMaW5wdXRfc2NoZW1hGAQgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIiCghzY2hlZHVsZRgFIAEoCzIQLmFqcy52MS5TY2hlZHVsZRIfCgV0YXNrcxgGIAMoCzIQLmFqcy52MS5UYXNrU3BlYxIbCgVlZGdlcxgHIAMoCzIMLmFqcy52MS5FZGdlEg8KB3ZlcnNpb24YCCABKAkSLgoLcnVuX3RpbWVvdXQYCSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iUgoIU2NoZWR1bGUSDAoEY3JvbhgBIAEoCRIQCgh0aW1lem9uZRgCIAEoCRImCgdvdmVybGFwGAMgASgOMhUuYWpzLnYxLk92ZXJsYXBQb2xpY3kirgMKCFRhc2tTcGVjEgoKAmlkGAEgASgJEh4KBGtpbmQYAiABKA4yEC5hanMudjEuVGFza0tpbmQSEAoIZnVuY3Rpb24YAyABKAkSLAoGaW5wdXRzGAQgAygLMhwuYWpzLnYxLlRhc2tTcGVjLklucHV0c0VudHJ5Eh8KB2Zhbl9vdXQYBSABKAsyDi5hanMudjEuRmFuT3V0EiIKBXJldHJ5GAYgASgLMhMuYWpzLnYxLlJldHJ5UG9saWN5EiIKCHRpbWVvdXRzGAcgASgLMhAuYWpzLnYxLlRpbWVvdXRzEigKC2lkZW1wb3RlbmN5GAggASgLMhMuYWpzLnYxLklkZW1wb3RlbmN5EiMKB291dHB1dHMYCSADKAsyEi5hanMudjEuVGFza091dHB1dBInCgZjb25maWcYCiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCG9wdGlvbmFsGAsgASgIGkMKC0lucHV0c0VudHJ5EgsKA2tleRgBIAEoCRIjCgV2YWx1ZRgCIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmc6AjgBIr8BCgxJbnB1dEJpbmRpbmcSKAoJam9iX2lucHV0GAEgASgLMhMuYWpzLnYxLkpvYklucHV0UmVmSAASKQoHbGl0ZXJhbBgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZUgAEiwKC3Rhc2tfb3V0cHV0GAMgASgLMhUuYWpzLnYxLlRhc2tPdXRwdXRSZWZIABIiCgRpdGVtGAQgASgLMhIuYWpzLnYxLkZhbk91dEl0ZW1IAEIICgZzb3VyY2UiHAoLSm9iSW5wdXRSZWYSDQoFZmllbGQYASABKAkiLQoNVGFza091dHB1dFJlZhIMCgR0YXNrGAEgASgJEg4KBm91dHB1dBgCIAEoCSIMCgpGYW5PdXRJdGVtIlcKBkZhbk91dBIjCgVpdGVtcxgBIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmcSEgoKaXRlbV9pbnB1dBgCIAEoCRIUCgxtYXhfcGFyYWxsZWwYAyABKA0izAEKC1JldHJ5UG9saWN5EhgKEG1heGltdW1fYXR0ZW1wdHMYASABKA0SMwoQaW5pdGlhbF9pbnRlcnZhbBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIbChNiYWNrb2ZmX2NvZWZmaWNpZW50GAMgASgBEjMKEG1heGltdW1faW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SHAoUbm9uX3JldHJ5YWJsZV9lcnJvcnMYBSADKAkinQEKCFRpbWVvdXRzEjEKDnN0YXJ0X3RvX2Nsb3NlGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEiwKCWhlYXJ0YmVhdBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIwCg1hcHByb3ZhbF93YWl0GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uIkEKC0lkZW1wb3RlbmN5EiUKBG1vZGUYASABKA4yFy5hanMudjEuSWRlbXBvdGVuY3lNb2RlEgsKA2tleRgCIAEoCSJDCgpUYXNrT3V0cHV0EgwKBG5hbWUYASABKAkSJwoGc2NoZW1hGAIgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdCJGCgRFZGdlEgwKBGZyb20YASABKAkSCgoCdG8YAiABKAkSJAoJY29uZGl0aW9uGAMgASgLMhEuYWpzLnYxLkNvbmRpdGlvbiJjCglDb25kaXRpb24SDgoGb3V0cHV0GAEgASgJEh8KAm9wGAIgASgOMhMuYWpzLnYxLkNvbmRpdGlvbk9wEiUKBXZhbHVlGAMgASgLMhYuZ29vZ2xlLnByb3RvYnVmLlZhbHVlKoUBCg1PdmVybGFwUG9saWN5Eh4KGk9WRVJMQVBfUE9MSUNZX1VOU1BFQ0lGSUVEEAASFwoTT1ZFUkxBUF9QT0xJQ1lfU0tJUBABEh0KGU9WRVJMQVBfUE9MSUNZX0JVRkZFUl9PTkUQAhIcChhPVkVSTEFQX1BPTElDWV9BTExPV19BTEwQAyp6CghUYXNrS2luZBIZChVUQVNLX0tJTkRfVU5TUEVDSUZJRUQQABIUChBUQVNLX0tJTkRfUFlUSE9OEAESEQoNVEFTS19LSU5EX0xMTRACEhIKDlRBU0tfS0lORF9UT09MEAMSFgoSVEFTS19LSU5EX0FQUFJPVkFMEAQqlQEKD0lkZW1wb3RlbmN5TW9kZRIgChxJREVNUE9URU5DWV9NT0RFX1VOU1BFQ0lGSUVEEAASHwobSURFTVBPVEVOQ1lfTU9ERV9JREVNUE9URU5UEAESIwofSURFTVBPVEVOQ1lfTU9ERV9OT1RfSURFTVBPVEVOVBACEhoKFklERU1QT1RFTkNZX01PREVfS0VZRUQQAyqrAQoLQ29uZGl0aW9uT3ASHAoYQ09ORElUSU9OX09QX1VOU1BFQ0lGSUVEEAASFwoTQ09ORElUSU9OX09QX0VRVUFMUxABEhsKF0NPTkRJVElPTl9PUF9OT1RfRVFVQUxTEAISEwoPQ09ORElUSU9OX09QX0lOEAMSGAoUQ09ORElUSU9OX09QX0lTX1RSVUUQBBIZChVDT05ESVRJT05fT1BfSVNfRkFMU0UQBUI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_struct]);
+  fileDesc("ChRhanMvdjEvam9ic3BlYy5wcm90bxIGYWpzLnYxIsICCgdKb2JTcGVjEhMKC3NwZWNfZm9ybWF0GAEgASgNEgwKBG5hbWUYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSLQoMaW5wdXRfc2NoZW1hGAQgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBIiCghzY2hlZHVsZRgFIAEoCzIQLmFqcy52MS5TY2hlZHVsZRIfCgV0YXNrcxgGIAMoCzIQLmFqcy52MS5UYXNrU3BlYxIbCgVlZGdlcxgHIAMoCzIMLmFqcy52MS5FZGdlEg8KB3ZlcnNpb24YCCABKAkSLgoLcnVuX3RpbWVvdXQYCSABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SLQoKbGF0ZV9hZnRlchgKIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbiKPAQoIU2NoZWR1bGUSDAoEY3JvbhgBIAEoCRIQCgh0aW1lem9uZRgCIAEoCRImCgdvdmVybGFwGAMgASgOMhUuYWpzLnYxLk92ZXJsYXBQb2xpY3kSEAoIY2FsZW5kYXIYBCABKAkSKQoMYnVzaW5lc3NfZGF5GAUgASgLMhMuYWpzLnYxLkJ1c2luZXNzRGF5IiQKC0J1c2luZXNzRGF5EgkKAW4YASABKAUSCgoCYXQYAiABKAkirgMKCFRhc2tTcGVjEgoKAmlkGAEgASgJEh4KBGtpbmQYAiABKA4yEC5hanMudjEuVGFza0tpbmQSEAoIZnVuY3Rpb24YAyABKAkSLAoGaW5wdXRzGAQgAygLMhwuYWpzLnYxLlRhc2tTcGVjLklucHV0c0VudHJ5Eh8KB2Zhbl9vdXQYBSABKAsyDi5hanMudjEuRmFuT3V0EiIKBXJldHJ5GAYgASgLMhMuYWpzLnYxLlJldHJ5UG9saWN5EiIKCHRpbWVvdXRzGAcgASgLMhAuYWpzLnYxLlRpbWVvdXRzEigKC2lkZW1wb3RlbmN5GAggASgLMhMuYWpzLnYxLklkZW1wb3RlbmN5EiMKB291dHB1dHMYCSADKAsyEi5hanMudjEuVGFza091dHB1dBInCgZjb25maWcYCiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0EhAKCG9wdGlvbmFsGAsgASgIGkMKC0lucHV0c0VudHJ5EgsKA2tleRgBIAEoCRIjCgV2YWx1ZRgCIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmc6AjgBIr8BCgxJbnB1dEJpbmRpbmcSKAoJam9iX2lucHV0GAEgASgLMhMuYWpzLnYxLkpvYklucHV0UmVmSAASKQoHbGl0ZXJhbBgCIAEoCzIWLmdvb2dsZS5wcm90b2J1Zi5WYWx1ZUgAEiwKC3Rhc2tfb3V0cHV0GAMgASgLMhUuYWpzLnYxLlRhc2tPdXRwdXRSZWZIABIiCgRpdGVtGAQgASgLMhIuYWpzLnYxLkZhbk91dEl0ZW1IAEIICgZzb3VyY2UiHAoLSm9iSW5wdXRSZWYSDQoFZmllbGQYASABKAkiLQoNVGFza091dHB1dFJlZhIMCgR0YXNrGAEgASgJEg4KBm91dHB1dBgCIAEoCSIMCgpGYW5PdXRJdGVtIlcKBkZhbk91dBIjCgVpdGVtcxgBIAEoCzIULmFqcy52MS5JbnB1dEJpbmRpbmcSEgoKaXRlbV9pbnB1dBgCIAEoCRIUCgxtYXhfcGFyYWxsZWwYAyABKA0izAEKC1JldHJ5UG9saWN5EhgKEG1heGltdW1fYXR0ZW1wdHMYASABKA0SMwoQaW5pdGlhbF9pbnRlcnZhbBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIbChNiYWNrb2ZmX2NvZWZmaWNpZW50GAMgASgBEjMKEG1heGltdW1faW50ZXJ2YWwYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24SHAoUbm9uX3JldHJ5YWJsZV9lcnJvcnMYBSADKAkizAEKCFRpbWVvdXRzEjEKDnN0YXJ0X3RvX2Nsb3NlGAEgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEiwKCWhlYXJ0YmVhdBgCIAEoCzIZLmdvb2dsZS5wcm90b2J1Zi5EdXJhdGlvbhIwCg1hcHByb3ZhbF93YWl0GAMgASgLMhkuZ29vZ2xlLnByb3RvYnVmLkR1cmF0aW9uEi0KCmV2ZW50X3dhaXQYBCABKAsyGS5nb29nbGUucHJvdG9idWYuRHVyYXRpb24iQQoLSWRlbXBvdGVuY3kSJQoEbW9kZRgBIAEoDjIXLmFqcy52MS5JZGVtcG90ZW5jeU1vZGUSCwoDa2V5GAIgASgJIkMKClRhc2tPdXRwdXQSDAoEbmFtZRgBIAEoCRInCgZzY2hlbWEYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0IkYKBEVkZ2USDAoEZnJvbRgBIAEoCRIKCgJ0bxgCIAEoCRIkCgljb25kaXRpb24YAyABKAsyES5hanMudjEuQ29uZGl0aW9uImMKCUNvbmRpdGlvbhIOCgZvdXRwdXQYASABKAkSHwoCb3AYAiABKA4yEy5hanMudjEuQ29uZGl0aW9uT3ASJQoFdmFsdWUYAyABKAsyFi5nb29nbGUucHJvdG9idWYuVmFsdWUqhQEKDU92ZXJsYXBQb2xpY3kSHgoaT1ZFUkxBUF9QT0xJQ1lfVU5TUEVDSUZJRUQQABIXChNPVkVSTEFQX1BPTElDWV9TS0lQEAESHQoZT1ZFUkxBUF9QT0xJQ1lfQlVGRkVSX09ORRACEhwKGE9WRVJMQVBfUE9MSUNZX0FMTE9XX0FMTBADKo8BCghUYXNrS2luZBIZChVUQVNLX0tJTkRfVU5TUEVDSUZJRUQQABIUChBUQVNLX0tJTkRfUFlUSE9OEAESEQoNVEFTS19LSU5EX0xMTRACEhIKDlRBU0tfS0lORF9UT09MEAMSFgoSVEFTS19LSU5EX0FQUFJPVkFMEAQSEwoPVEFTS19LSU5EX0VWRU5UEAUqlQEKD0lkZW1wb3RlbmN5TW9kZRIgChxJREVNUE9URU5DWV9NT0RFX1VOU1BFQ0lGSUVEEAASHwobSURFTVBPVEVOQ1lfTU9ERV9JREVNUE9URU5UEAESIwofSURFTVBPVEVOQ1lfTU9ERV9OT1RfSURFTVBPVEVOVBACEhoKFklERU1QT1RFTkNZX01PREVfS0VZRUQQAyqrAQoLQ29uZGl0aW9uT3ASHAoYQ09ORElUSU9OX09QX1VOU1BFQ0lGSUVEEAASFwoTQ09ORElUSU9OX09QX0VRVUFMUxABEhsKF0NPTkRJVElPTl9PUF9OT1RfRVFVQUxTEAISEwoPQ09ORElUSU9OX09QX0lOEAMSGAoUQ09ORElUSU9OX09QX0lTX1RSVUUQBBIZChVDT05ESVRJT05fT1BfSVNfRkFMU0UQBUI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_google_protobuf_duration, file_google_protobuf_struct]);
 
 /**
  * JobSpec is what a job compiles to. The Python SDK writes it as proto3 JSON
@@ -101,6 +101,17 @@ export type JobSpec = Message<"ajs.v1.JobSpec"> & {
    * @generated from field: google.protobuf.Duration run_timeout = 9;
    */
   runTimeout?: Duration | undefined;
+
+  /**
+   * A run is late when it is still running this long after its reference
+   * time: the scheduled time for a scheduled run, the start of the workflow
+   * for every other run. Late runs are flagged but keep running. It must be
+   * positive, and shorter than run_timeout when that is set. Unset means runs
+   * are never flagged late.
+   *
+   * @generated from field: google.protobuf.Duration late_after = 10;
+   */
+  lateAfter?: Duration | undefined;
 };
 
 /**
@@ -137,6 +148,23 @@ export type Schedule = Message<"ajs.v1.Schedule"> & {
    * @generated from field: ajs.v1.OverlapPolicy overlap = 3;
    */
   overlap: OverlapPolicy;
+
+  /**
+   * Name of a calendar in the job's namespace. With cron, a run happens at
+   * every cron time whose local date is a business day. Empty means every
+   * cron time.
+   *
+   * @generated from field: string calendar = 4;
+   */
+  calendar: string;
+
+  /**
+   * Run on the Nth business day of each month instead of on cron times.
+   * Exclusive with cron; requires calendar.
+   *
+   * @generated from field: ajs.v1.BusinessDay business_day = 5;
+   */
+  businessDay?: BusinessDay | undefined;
 };
 
 /**
@@ -145,6 +173,35 @@ export type Schedule = Message<"ajs.v1.Schedule"> & {
  */
 export const ScheduleSchema: GenMessage<Schedule> = /*@__PURE__*/
   messageDesc(file_ajs_v1_jobspec, 1);
+
+/**
+ * BusinessDay is the rule "the Nth business day of the month at a time".
+ *
+ * @generated from message ajs.v1.BusinessDay
+ */
+export type BusinessDay = Message<"ajs.v1.BusinessDay"> & {
+  /**
+   * 1..23 from the start of the month, -1..-23 from its end (-1 is the
+   * last business day). Months without that many business days are skipped.
+   *
+   * @generated from field: int32 n = 1;
+   */
+  n: number;
+
+  /**
+   * Time of day, HH:MM, in the schedule's time zone.
+   *
+   * @generated from field: string at = 2;
+   */
+  at: string;
+};
+
+/**
+ * Describes the message ajs.v1.BusinessDay.
+ * Use `create(BusinessDaySchema)` to create a new message.
+ */
+export const BusinessDaySchema: GenMessage<BusinessDay> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_jobspec, 2);
 
 /**
  * TaskSpec is one node of the job graph.
@@ -228,7 +285,7 @@ export type TaskSpec = Message<"ajs.v1.TaskSpec"> & {
  * Use `create(TaskSpecSchema)` to create a new message.
  */
 export const TaskSpecSchema: GenMessage<TaskSpec> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 2);
+  messageDesc(file_ajs_v1_jobspec, 3);
 
 /**
  * InputBinding is the source of one task argument.
@@ -279,7 +336,7 @@ export type InputBinding = Message<"ajs.v1.InputBinding"> & {
  * Use `create(InputBindingSchema)` to create a new message.
  */
 export const InputBindingSchema: GenMessage<InputBinding> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 3);
+  messageDesc(file_ajs_v1_jobspec, 4);
 
 /**
  * JobInputRef names a top-level property of the job's input schema.
@@ -298,7 +355,7 @@ export type JobInputRef = Message<"ajs.v1.JobInputRef"> & {
  * Use `create(JobInputRefSchema)` to create a new message.
  */
 export const JobInputRefSchema: GenMessage<JobInputRef> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 4);
+  messageDesc(file_ajs_v1_jobspec, 5);
 
 /**
  * TaskOutputRef names one output of a task.
@@ -322,7 +379,7 @@ export type TaskOutputRef = Message<"ajs.v1.TaskOutputRef"> & {
  * Use `create(TaskOutputRefSchema)` to create a new message.
  */
 export const TaskOutputRefSchema: GenMessage<TaskOutputRef> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 5);
+  messageDesc(file_ajs_v1_jobspec, 6);
 
 /**
  * FanOutItem stands for the current item of a fan-out.
@@ -337,7 +394,7 @@ export type FanOutItem = Message<"ajs.v1.FanOutItem"> & {
  * Use `create(FanOutItemSchema)` to create a new message.
  */
 export const FanOutItemSchema: GenMessage<FanOutItem> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 6);
+  messageDesc(file_ajs_v1_jobspec, 7);
 
 /**
  * FanOut runs a task once per item of a list.
@@ -372,7 +429,7 @@ export type FanOut = Message<"ajs.v1.FanOut"> & {
  * Use `create(FanOutSchema)` to create a new message.
  */
 export const FanOutSchema: GenMessage<FanOut> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 7);
+  messageDesc(file_ajs_v1_jobspec, 8);
 
 /**
  * RetryPolicy mirrors Temporal's activity retry policy.
@@ -415,7 +472,7 @@ export type RetryPolicy = Message<"ajs.v1.RetryPolicy"> & {
  * Use `create(RetryPolicySchema)` to create a new message.
  */
 export const RetryPolicySchema: GenMessage<RetryPolicy> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 8);
+  messageDesc(file_ajs_v1_jobspec, 9);
 
 /**
  * Timeouts of one task attempt.
@@ -439,6 +496,13 @@ export type Timeouts = Message<"ajs.v1.Timeouts"> & {
    * @generated from field: google.protobuf.Duration approval_wait = 3;
    */
   approvalWait?: Duration | undefined;
+
+  /**
+   * How long an event task waits for its event.
+   *
+   * @generated from field: google.protobuf.Duration event_wait = 4;
+   */
+  eventWait?: Duration | undefined;
 };
 
 /**
@@ -446,7 +510,7 @@ export type Timeouts = Message<"ajs.v1.Timeouts"> & {
  * Use `create(TimeoutsSchema)` to create a new message.
  */
 export const TimeoutsSchema: GenMessage<Timeouts> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 9);
+  messageDesc(file_ajs_v1_jobspec, 10);
 
 /**
  * Idempotency of a task. Tasks are at-least-once; this makes it explicit.
@@ -473,7 +537,7 @@ export type Idempotency = Message<"ajs.v1.Idempotency"> & {
  * Use `create(IdempotencySchema)` to create a new message.
  */
 export const IdempotencySchema: GenMessage<Idempotency> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 10);
+  messageDesc(file_ajs_v1_jobspec, 11);
 
 /**
  * TaskOutput is a named output of a task.
@@ -499,7 +563,7 @@ export type TaskOutput = Message<"ajs.v1.TaskOutput"> & {
  * Use `create(TaskOutputSchema)` to create a new message.
  */
 export const TaskOutputSchema: GenMessage<TaskOutput> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 11);
+  messageDesc(file_ajs_v1_jobspec, 12);
 
 /**
  * Edge makes `to` depend on `from`.
@@ -530,7 +594,7 @@ export type Edge = Message<"ajs.v1.Edge"> & {
  * Use `create(EdgeSchema)` to create a new message.
  */
 export const EdgeSchema: GenMessage<Edge> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 12);
+  messageDesc(file_ajs_v1_jobspec, 13);
 
 /**
  * Condition on an output of an edge's source task.
@@ -561,7 +625,7 @@ export type Condition = Message<"ajs.v1.Condition"> & {
  * Use `create(ConditionSchema)` to create a new message.
  */
 export const ConditionSchema: GenMessage<Condition> = /*@__PURE__*/
-  messageDesc(file_ajs_v1_jobspec, 13);
+  messageDesc(file_ajs_v1_jobspec, 14);
 
 /**
  * OverlapPolicy says what a schedule does when a run is due while an earlier
@@ -643,6 +707,13 @@ export enum TaskKind {
    * @generated from enum value: TASK_KIND_APPROVAL = 4;
    */
   APPROVAL = 4,
+
+  /**
+   * An event wait: the run waits for a named event sent to the API.
+   *
+   * @generated from enum value: TASK_KIND_EVENT = 5;
+   */
+  EVENT = 5,
 }
 
 /**

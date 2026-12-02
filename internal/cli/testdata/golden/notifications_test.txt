@@ -1,0 +1,1 @@
+Sent a test alert (Slack answered 200).

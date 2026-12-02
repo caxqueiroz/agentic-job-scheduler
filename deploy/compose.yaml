@@ -71,6 +71,8 @@ services:
       # Apply the embedded migrations at start (local stack only).
       AJS_MIGRATE: up
       TEMPORAL_TASK_QUEUE: ajs-orchestrator
+      # Run alerts link to the UI's local address.
+      AJS_UI_URL: http://localhost:3000
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"
@@ -141,6 +143,8 @@ services:
       - examples.approval_pipeline
       - examples.scheduled
       - examples.flaky
+      - examples.client_reports
+      - examples.catalogue
     environment:
       LOG_LEVEL: info
       TEMPORAL_ADDRESS: temporal:7233
@@ -172,6 +176,21 @@ services:
       PORT: "8099"
     ports:
       - "127.0.0.1:8099:8099"
+
+  # A fake Slack incoming webhook for the end-to-end suite: stores what it
+  # receives; GET /messages lists it. Only compose.test.yaml points the API
+  # at it (AJS_SLACK_URL_OVERRIDE).
+  fake-slack:
+    build:
+      context: ..
+      dockerfile: deploy/python-worker.Dockerfile
+    restart: unless-stopped
+    entrypoint: ["python", "-I", "/app/deploy/fake_slack.py"]
+    command: []
+    environment:
+      PORT: "8098"
+    ports:
+      - "127.0.0.1:8098:8098"
 
   # Language model summaries of failure explanations, through the AJS-07
   # provider. The API only asks for them with AJS_EXPLAIN_LLM_SUMMARY=true;

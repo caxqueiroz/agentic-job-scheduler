@@ -9,6 +9,7 @@ import (
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/explain"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
 // The views are the --json output: stable snake_case fields, times in RFC
@@ -29,6 +30,8 @@ type runView struct {
 	Error             string         `json:"error,omitempty"`
 	RetryOfRunID      string         `json:"retry_of_run_id,omitempty"`
 	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty"`
+	// LateBy is set for a late run: how late, as runs.LateBy writes it.
+	LateBy string `json:"late_by,omitempty"`
 }
 
 type taskRunView struct {
@@ -59,7 +62,63 @@ type statusView struct {
 	Run      runView       `json:"run"`
 	TaskRuns []taskRunView `json:"task_runs"`
 	// Totals over every task attempt. Unset when no attempt used a model.
-	Usage *usageView `json:"usage,omitempty"`
+	Usage      *usageView      `json:"usage,omitempty"`
+	EventWaits []eventWaitView `json:"event_waits,omitempty"`
+	// loc is the zone of the waiting text; local time when nil.
+	loc *time.Location
+}
+
+// eventWaitView is the wait step of an event task.
+type eventWaitView struct {
+	TaskID     string `json:"task_id"`
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Since      string `json:"since,omitempty"`
+	StartedAt  string `json:"started_at,omitempty"`
+	Deadline   string `json:"deadline,omitempty"`
+	ReceivedAt string `json:"received_at,omitempty"`
+	EventID    string `json:"event_id,omitempty"`
+}
+
+// setEventWaits adds the run's event waits; loc is the zone for the waiting
+// text (local time when nil).
+func (v *statusView) setEventWaits(in []*ajsv1.EventWait, loc *time.Location) {
+	v.loc = loc
+	for _, w := range in {
+		v.EventWaits = append(v.EventWaits, eventWaitView{
+			TaskID: w.GetTaskId(), Name: w.GetName(), Status: explain.EnumName(w.GetStatus().String(), "EVENT_WAIT_STATUS_"),
+			Since: explain.Timestamp(w.GetSince()), StartedAt: explain.Timestamp(w.GetStartedAt()),
+			Deadline: explain.Timestamp(w.GetDeadline()), ReceivedAt: explain.Timestamp(w.GetReceivedAt()),
+			EventID: w.GetEventId(),
+		})
+	}
+}
+
+// writeEventWaits prints one line for each event task still waiting:
+// "close  waiting for event month_end_close since 10:00, times out at 20:00".
+func writeEventWaits(w io.Writer, v statusView) {
+	loc := v.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	n := 0
+	for _, e := range v.EventWaits {
+		if e.Status != "waiting" {
+			continue
+		}
+		started, err1 := time.Parse(time.RFC3339Nano, e.StartedAt)
+		deadline, err2 := time.Parse(time.RFC3339Nano, e.Deadline)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		if n == 0 {
+			_, _ = fmt.Fprintln(tw)
+		}
+		n++
+		_, _ = fmt.Fprintf(tw, "%s\t%s\n", e.TaskID, runs.WaitingText(e.Name, started, deadline, loc))
+	}
+	_ = tw.Flush()
 }
 
 type runsView struct {
@@ -84,15 +143,18 @@ type deployView struct {
 	CodeRef    string `json:"code_ref"`
 	SpecDigest string `json:"spec_digest"`
 	CreatedAt  string `json:"created_at,omitempty"`
-	// Schedule is the job's schedule after the deploy; nil without one.
+	// Schedule is set when the version deployed has one.
 	Schedule *deployScheduleView `json:"schedule,omitempty"`
 }
 
 type deployScheduleView struct {
-	Cron      string `json:"cron"`
-	Timezone  string `json:"timezone"`
-	Paused    bool   `json:"paused"`
-	PauseNote string `json:"pause_note,omitempty"`
+	Description             string   `json:"description"`
+	NextRunTimes            []string `json:"next_run_times"`
+	NextRunTimesUnavailable bool     `json:"next_run_times_unavailable,omitempty"`
+	CoverageWarning         string   `json:"coverage_warning,omitempty"`
+	Paused                  bool     `json:"paused"`
+	PauseNote               string   `json:"pause_note,omitempty"`
+	timezone                string
 }
 
 func runFromProto(r *ajsv1.Run) runView {
@@ -109,6 +171,9 @@ func runFromProto(r *ajsv1.Run) runView {
 	}
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
+	}
+	if r.GetLateAt() != nil {
+		out.LateBy = runs.LateBy(r.GetLateBy().AsDuration())
 	}
 	return out
 }
@@ -164,9 +229,16 @@ func deployFromProto(v *ajsv1.JobVersion, s *ajsv1.JobSchedule) deployView {
 		SpecDigest: v.GetSpecDigest(), CreatedAt: explain.Timestamp(v.GetCreatedAt()),
 	}
 	if s != nil {
-		out.Schedule = &deployScheduleView{
-			Cron: s.GetCron(), Timezone: s.GetTimezone(), Paused: s.GetPaused(), PauseNote: s.GetPauseNote(),
+		sv := &deployScheduleView{
+			Description: s.GetDescription(), NextRunTimes: []string{},
+			NextRunTimesUnavailable: s.GetNextRunTimesUnavailable(), CoverageWarning: s.GetCoverageWarning(),
+			Paused: s.GetPaused(), PauseNote: s.GetPauseNote(),
+			timezone: s.GetTimezone(),
 		}
+		for _, t := range s.GetNextRunTimes() {
+			sv.NextRunTimes = append(sv.NextRunTimes, explain.Timestamp(t))
+		}
+		out.Schedule = sv
 	}
 	return out
 }
@@ -205,8 +277,12 @@ func writeRuns(w io.Writer, v runsView) {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	_, _ = fmt.Fprintln(tw, "RUN ID\tJOB\tVERSION\tSTATUS\tCREATED\tFINISHED")
 	for _, r := range v.Runs {
+		status := r.Status
+		if r.LateBy != "" {
+			status += " (late by " + r.LateBy + ")"
+		}
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\n",
-			r.RunID, r.JobName, r.JobVersion, r.Status, humanTime(r.CreatedAt), humanTime(r.FinishedAt))
+			r.RunID, r.JobName, r.JobVersion, status, humanTime(r.CreatedAt), humanTime(r.FinishedAt))
 	}
 	_ = tw.Flush()
 	if v.NextPageToken != "" {
@@ -228,6 +304,9 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintf(tw, "Run:\t%s\n", r.RunID)
 	_, _ = fmt.Fprintf(tw, "Job:\t%s (version %d)\n", r.JobName, r.JobVersion)
 	_, _ = fmt.Fprintf(tw, "Status:\t%s\n", r.Status)
+	if r.LateBy != "" {
+		_, _ = fmt.Fprintf(tw, "Late by:\t%s\n", r.LateBy)
+	}
 	if r.Trigger != "" {
 		_, _ = fmt.Fprintf(tw, "Trigger:\t%s\n", r.Trigger)
 	}
@@ -250,6 +329,7 @@ func writeStatus(w io.Writer, v statusView) {
 	_, _ = fmt.Fprintln(w)
 	if len(v.TaskRuns) == 0 {
 		_, _ = fmt.Fprintln(w, "No task attempts yet.")
+		writeEventWaits(w, v)
 		return
 	}
 	tw = tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
@@ -263,6 +343,7 @@ func writeStatus(w io.Writer, v statusView) {
 			t.TaskID, t.Attempt, status, humanTime(t.StartedAt), humanTime(t.FinishedAt), oneLine(t.Error))
 	}
 	_ = tw.Flush()
+	writeEventWaits(w, v)
 }
 
 // usageLine renders token use and cost, e.g. "120 input + 40 output tokens, $0.00096".
@@ -306,15 +387,49 @@ func writeExplanation(w io.Writer, e explain.Explanation) {
 	}
 }
 
+// deployNextShown is how many upcoming run times deploy prints.
+const deployNextShown = 3
+
 func writeDeploy(w io.Writer, d deployView) {
 	_, _ = fmt.Fprintf(w, "Deployed %s version %d.\n", d.JobName, d.Version)
-	_, _ = fmt.Fprintf(w, "Code:   %s\n", d.CodeRef)
-	_, _ = fmt.Fprintf(w, "Digest: %s\n", d.SpecDigest)
-	if s := d.Schedule; s != nil {
-		state := "active"
-		if s.Paused {
-			state = "paused"
-		}
-		_, _ = fmt.Fprintf(w, "Schedule: %s (%s), %s\n", s.Cron, s.Timezone, state)
+	_, _ = fmt.Fprintf(w, "Code:     %s\n", d.CodeRef)
+	_, _ = fmt.Fprintf(w, "Digest:   %s\n", d.SpecDigest)
+	s := d.Schedule
+	if s == nil {
+		return
 	}
+	_, _ = fmt.Fprintf(w, "Schedule: %s\n", s.Description)
+	if s.Paused {
+		_, _ = fmt.Fprintf(w, "State:    paused; it starts no run until it is resumed\n")
+	}
+	_, _ = fmt.Fprintf(w, "Next:     %s\n", nextRuns(s))
+	if s.CoverageWarning != "" {
+		_, _ = fmt.Fprintf(w, "Warning:  %s\n", s.CoverageWarning)
+	}
+}
+
+// nextRuns lists the first upcoming run times in the schedule's zone.
+func nextRuns(s *deployScheduleView) string {
+	switch {
+	case s.Paused:
+		return "none while paused"
+	case s.NextRunTimesUnavailable:
+		return "unavailable (the scheduler could not be asked)"
+	case len(s.NextRunTimes) == 0:
+		return "none in the next 13 months"
+	}
+	loc, err := time.LoadLocation(s.timezone)
+	if err != nil {
+		loc = time.UTC
+	}
+	var out []string
+	for _, v := range s.NextRunTimes[:min(len(s.NextRunTimes), deployNextShown)] {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			out = append(out, v)
+			continue
+		}
+		out = append(out, t.In(loc).Format(time.RFC3339))
+	}
+	return strings.Join(out, ", ")
 }

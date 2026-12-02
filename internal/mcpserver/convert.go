@@ -7,6 +7,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/runs"
 )
 
 // Job is a deployed job.
@@ -32,6 +33,8 @@ type Run struct {
 	Error             string         `json:"error,omitempty" jsonschema:"run-level error, if the run failed"`
 	RetryOfRunID      string         `json:"retry_of_run_id,omitempty" jsonschema:"set on a run started by retry_run: the run it retries"`
 	RetryFromTaskID   string         `json:"retry_from_task_id,omitempty" jsonschema:"set when the retry started from a task: that task's ID"`
+	Late              bool           `json:"late,omitempty" jsonschema:"true when the run went past its job's late_after"`
+	LateBy            string         `json:"late_by,omitempty" jsonschema:"how late, e.g. \"40 min\"; absent when not late"`
 }
 
 // TaskRun is one attempt of one task.
@@ -69,6 +72,19 @@ type Approval struct {
 	DecidedByTokenID string `json:"decided_by_token_id,omitempty" jsonschema:"ID of the API token that decided"`
 	DecidedAt        string `json:"decided_at,omitempty" jsonschema:"RFC 3339 time"`
 	Comment          string `json:"comment,omitempty" jsonschema:"comment or reason recorded with the decision"`
+}
+
+// EventWait is the wait step of an event task.
+type EventWait struct {
+	TaskID     string `json:"task_id" jsonschema:"the event task"`
+	Name       string `json:"name" jsonschema:"name of the event it waits for"`
+	Status     string `json:"status" jsonschema:"waiting, received, timed_out or cancelled"`
+	Since      string `json:"since,omitempty" jsonschema:"events received at or after this time count (RFC 3339)"`
+	StartedAt  string `json:"started_at,omitempty" jsonschema:"when the task started waiting (RFC 3339)"`
+	Deadline   string `json:"deadline,omitempty" jsonschema:"when the wait times out (RFC 3339)"`
+	ReceivedAt string `json:"received_at,omitempty" jsonschema:"when the event it took was received (RFC 3339); absent unless received"`
+	EventID    string `json:"event_id,omitempty" jsonschema:"ID of the event it took; absent unless received"`
+	Waiting    string `json:"waiting,omitempty" jsonschema:"for a waiting step, what it waits for in words, with times in UTC"`
 }
 
 // runStatuses maps tool status names to the API enum, in display order.
@@ -134,6 +150,10 @@ func runFromProto(r *ajsv1.Run) Run {
 	if in := r.GetInputs(); in != nil && len(in.GetFields()) > 0 {
 		out.Inputs = in.AsMap()
 	}
+	if r.GetLateAt() != nil {
+		out.Late = true
+		out.LateBy = runs.LateBy(r.GetLateBy().AsDuration())
+	}
 	return out
 }
 
@@ -178,6 +198,22 @@ func taskRunsFromProto(in []*ajsv1.TaskRun) []TaskRun {
 	out := make([]TaskRun, 0, len(in))
 	for _, t := range in {
 		out = append(out, taskRunFromProto(t))
+	}
+	return out
+}
+
+func eventWaitsFromProto(in []*ajsv1.EventWait) []EventWait {
+	out := make([]EventWait, 0, len(in))
+	for _, w := range in {
+		v := EventWait{
+			TaskID: w.GetTaskId(), Name: w.GetName(), Status: enumName(w.GetStatus().String(), "EVENT_WAIT_STATUS_"),
+			Since: ts(w.GetSince()), StartedAt: ts(w.GetStartedAt()), Deadline: ts(w.GetDeadline()),
+			ReceivedAt: ts(w.GetReceivedAt()), EventID: w.GetEventId(),
+		}
+		if w.GetStatus() == ajsv1.EventWaitStatus_EVENT_WAIT_STATUS_WAITING {
+			v.Waiting = runs.WaitingText(v.Name, w.GetStartedAt().AsTime(), w.GetDeadline().AsTime(), time.UTC)
+		}
+		out = append(out, v)
 	}
 	return out
 }

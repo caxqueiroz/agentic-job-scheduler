@@ -183,6 +183,9 @@ type clients struct {
 	jobs ajsv1connect.JobServiceClient
 	runs ajsv1connect.RunServiceClient
 	auth ajsv1connect.AuthServiceClient
+
+	calendars     ajsv1connect.CalendarServiceClient
+	notifications ajsv1connect.NotificationServiceClient
 }
 
 // apiURL resolves the API URL: --api, $AJS_API_URL, the stored login, then
@@ -225,6 +228,9 @@ func newClients(env Env, url, token string) *clients {
 		jobs: ajsv1connect.NewJobServiceClient(env.HTTP, url, opt),
 		runs: ajsv1connect.NewRunServiceClient(env.HTTP, url, opt),
 		auth: ajsv1connect.NewAuthServiceClient(env.HTTP, url, opt),
+
+		calendars:     ajsv1connect.NewCalendarServiceClient(env.HTTP, url, opt),
+		notifications: ajsv1connect.NewNotificationServiceClient(env.HTTP, url, opt),
 	}
 }
 

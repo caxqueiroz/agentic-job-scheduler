@@ -110,23 +110,24 @@ func Build(run Run, attempts []Attempt) Explanation {
 		}
 		out.FailedTasks = append(out.FailedTasks, ft)
 	}
-	if c, ok := runClass(run, out.FailedTasks); ok {
+	if c, errText, ok := runClass(run, out.FailedTasks); ok {
 		out.Classification = ClassName(c)
-		out.SuggestedSteps = SuggestedSteps(c)
+		out.SuggestedSteps = SuggestedStepsFor(c, errText)
 	}
 	out.Summary = summarize(out)
 	return out
 }
 
 // runClass is the class of the failure that ended run: its primary failed
-// task's, else the run's own. ok is false for a run that did not fail.
-func runClass(run Run, failed []FailedTask) (ajsv1.FailureClass, bool) {
+// task's, else the run's own, with the error text it was classified from.
+// ok is false for a run that did not fail.
+func runClass(run Run, failed []FailedTask) (c ajsv1.FailureClass, errText string, ok bool) {
 	switch run.Status {
 	case "cancelled":
-		return ajsv1.FailureClass_FAILURE_CLASS_CANCELLED, true
+		return ajsv1.FailureClass_FAILURE_CLASS_CANCELLED, "", true
 	case "failed":
 	default:
-		return ajsv1.FailureClass_FAILURE_CLASS_UNSPECIFIED, false
+		return ajsv1.FailureClass_FAILURE_CLASS_UNSPECIFIED, "", false
 	}
 	ids := make([]string, 0, len(failed))
 	for _, f := range failed {
@@ -134,9 +135,10 @@ func runClass(run Run, failed []FailedTask) (ajsv1.FailureClass, bool) {
 	}
 	if i := primaryIndex(run.Error, ids, nil); i >= 0 {
 		f := failed[i]
-		return Classify("failed", f.ErrorType, f.History[len(f.History)-1].Error), true
+		text := f.History[len(f.History)-1].Error
+		return Classify("failed", f.ErrorType, text), text, true
 	}
-	return Classify("failed", "", run.Error), true
+	return Classify("failed", "", run.Error), run.Error, true
 }
 
 type attemptGroup struct {

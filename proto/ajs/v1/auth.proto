@@ -22,4 +22,6 @@ message WhoAmIResponse {
   repeated Scope scopes = 2;
   // ID of the token (never the secret).
   string token_id = 3;
+  // Name of the token (never the secret).
+  string token_name = 4;
 }

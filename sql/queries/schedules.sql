@@ -3,14 +3,18 @@
 -- comes back to life. With @paused the schedule is paused with @pause_note,
 -- also when it is created; without, the pause state is kept.
 INSERT INTO job_schedules (namespace_id, job_id, job_version_id, temporal_schedule_id, cron, timezone, overlap,
-                           paused, pause_note)
+    calendar_id, business_day_n, business_day_at, paused, pause_note)
 VALUES (@namespace_id, @job_id, @job_version_id, @temporal_schedule_id, @cron, @timezone, @overlap,
-        @paused::boolean, @pause_note::text)
+    sqlc.narg(calendar_id)::uuid, sqlc.narg(business_day_n)::smallint, sqlc.narg(business_day_at)::text,
+    @paused::boolean, @pause_note::text)
 ON CONFLICT (namespace_id, job_id) DO UPDATE SET
     job_version_id = EXCLUDED.job_version_id,
     cron = EXCLUDED.cron,
     timezone = EXCLUDED.timezone,
     overlap = EXCLUDED.overlap,
+    calendar_id = EXCLUDED.calendar_id,
+    business_day_n = EXCLUDED.business_day_n,
+    business_day_at = EXCLUDED.business_day_at,
     paused = job_schedules.paused OR EXCLUDED.paused,
     pause_note = CASE WHEN EXCLUDED.paused THEN EXCLUDED.pause_note ELSE job_schedules.pause_note END,
     deleted = false,
@@ -19,9 +23,10 @@ ON CONFLICT (namespace_id, job_id) DO UPDATE SET
 RETURNING *;
 
 -- name: TombstoneSchedule :execrows
--- Deploy of a version without a schedule.
+-- Deploy of a version without a schedule. The tombstone names no calendar,
+-- so it never keeps one from being deleted.
 UPDATE job_schedules SET deleted = true, generation = generation + 1, updated_at = now(),
-    tombstone_checked_at = NULL
+    tombstone_checked_at = NULL, calendar_id = NULL
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND NOT deleted;
 
 -- name: SetSchedulePaused :one
@@ -45,7 +50,10 @@ FOR UPDATE SKIP LOCKED;
 
 -- name: AckScheduleSync :execrows
 -- Marks a generation applied, only if the row still has that generation.
-UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, sync_failed_at = NULL, synced_at = now()
+-- horizon_until is the end of the computed run times applied (NULL without
+-- a calendar).
+UPDATE job_schedules SET synced_generation = @generation, sync_error = NULL, sync_failed_at = NULL, synced_at = now(),
+    horizon_until = sqlc.narg(horizon_until)::timestamptz
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND generation = @generation;
 
 -- name: RecordScheduleSyncError :exec
@@ -75,3 +83,50 @@ LIMIT @row_limit;
 -- Leaves updated_at alone: the check window counts from the delete.
 UPDATE job_schedules SET tombstone_checked_at = now()
 WHERE namespace_id = @namespace_id AND job_id = @job_id AND deleted;
+
+-- name: BumpCalendarSchedules :many
+-- A calendar's weekend days or holidays changed: every current schedule
+-- naming it must be applied again.
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id AND NOT deleted
+RETURNING job_id;
+
+-- name: ListJobNamesUsingCalendar :many
+-- Jobs whose current schedule names the calendar, by name; one more than
+-- the 10 an error message lists, to tell whether there are more.
+SELECT j.name FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = @namespace_id AND s.calendar_id = @calendar_id AND NOT s.deleted
+ORDER BY j.name
+LIMIT 11;
+
+-- name: CountJobsUsingCalendar :one
+SELECT count(*) FROM job_schedules
+WHERE namespace_id = @namespace_id AND calendar_id = @calendar_id AND NOT deleted;
+
+-- name: BumpExpiringHorizons :many
+-- Synced calendar schedules whose computed run times end before @before
+-- are applied again, so the horizon rolls forward without a deploy.
+UPDATE job_schedules SET generation = generation + 1, updated_at = now()
+WHERE namespace_id = @namespace_id AND calendar_id IS NOT NULL AND NOT deleted
+  AND generation = synced_generation AND horizon_until < @before::timestamptz
+RETURNING job_id;
+
+-- name: ListBusinessDaySchedulesOnCalendar :many
+-- Current business-day schedules naming the calendar, for checking that a
+-- weekend change leaves their Nth business day reachable.
+SELECT j.name, s.business_day_n FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+WHERE s.namespace_id = @namespace_id AND s.calendar_id = @calendar_id AND NOT s.deleted
+  AND s.business_day_n IS NOT NULL
+ORDER BY abs(s.business_day_n) DESC, j.name;
+
+-- name: ListNamespaceSchedules :many
+-- Every live (not deleted) schedule of the namespace, paused ones included,
+-- with its job's name and the scheduled version number.
+SELECT sqlc.embed(s), j.name AS job_name, v.version AS job_version
+FROM job_schedules s
+JOIN jobs j ON j.namespace_id = s.namespace_id AND j.id = s.job_id
+JOIN job_versions v ON v.namespace_id = s.namespace_id AND v.id = s.job_version_id
+WHERE s.namespace_id = @namespace_id AND NOT s.deleted
+ORDER BY j.name;

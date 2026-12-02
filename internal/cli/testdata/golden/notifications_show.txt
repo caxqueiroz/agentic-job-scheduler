@@ -1,0 +1,3 @@
+Slack: set (hooks.slack.com)
+Events: all
+Jobs: all

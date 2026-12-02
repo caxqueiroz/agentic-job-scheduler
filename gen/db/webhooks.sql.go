@@ -7,22 +7,26 @@ package db
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const getActiveJobWebhook = `-- name: GetActiveJobWebhook :one
-SELECT id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at FROM job_webhooks
+SELECT id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at, event_name FROM job_webhooks
 WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+  AND event_name IS NOT DISTINCT FROM $3::text
 `
 
 type GetActiveJobWebhookParams struct {
 	NamespaceID uuid.UUID
 	JobID       uuid.UUID
+	EventName   pgtype.Text
 }
 
 func (q *Queries) GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebhookParams) (JobWebhook, error) {
-	row := q.db.QueryRow(ctx, getActiveJobWebhook, arg.NamespaceID, arg.JobID)
+	row := q.db.QueryRow(ctx, getActiveJobWebhook, arg.NamespaceID, arg.JobID, arg.EventName)
 	var i JobWebhook
 	err := row.Scan(
 		&i.ID,
@@ -32,12 +36,13 @@ func (q *Queries) GetActiveJobWebhook(ctx context.Context, arg GetActiveJobWebho
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
+		&i.EventName,
 	)
 	return i, err
 }
 
 const getWebhookForDelivery = `-- name: GetWebhookForDelivery :one
-SELECT w.id, w.namespace_id, w.job_id, w.secret_hash, j.name AS job_name
+SELECT w.id, w.namespace_id, w.job_id, w.secret_hash, w.event_name, j.name AS job_name
 FROM job_webhooks w
 JOIN namespaces n ON n.id = w.namespace_id
 JOIN jobs j ON j.namespace_id = w.namespace_id AND j.id = w.job_id
@@ -54,6 +59,7 @@ type GetWebhookForDeliveryRow struct {
 	NamespaceID uuid.UUID
 	JobID       uuid.UUID
 	SecretHash  []byte
+	EventName   pgtype.Text
 	JobName     string
 }
 
@@ -67,25 +73,32 @@ func (q *Queries) GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDe
 		&i.NamespaceID,
 		&i.JobID,
 		&i.SecretHash,
+		&i.EventName,
 		&i.JobName,
 	)
 	return i, err
 }
 
 const insertJobWebhook = `-- name: InsertJobWebhook :one
-INSERT INTO job_webhooks (namespace_id, job_id, secret_hash)
-VALUES ($1, $2, $3)
-RETURNING id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at
+INSERT INTO job_webhooks (namespace_id, job_id, secret_hash, event_name)
+VALUES ($1, $2, $3, $4::text)
+RETURNING id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at, event_name
 `
 
 type InsertJobWebhookParams struct {
 	NamespaceID uuid.UUID
 	JobID       uuid.UUID
 	SecretHash  []byte
+	EventName   pgtype.Text
 }
 
 func (q *Queries) InsertJobWebhook(ctx context.Context, arg InsertJobWebhookParams) (JobWebhook, error) {
-	row := q.db.QueryRow(ctx, insertJobWebhook, arg.NamespaceID, arg.JobID, arg.SecretHash)
+	row := q.db.QueryRow(ctx, insertJobWebhook,
+		arg.NamespaceID,
+		arg.JobID,
+		arg.SecretHash,
+		arg.EventName,
+	)
 	var i JobWebhook
 	err := row.Scan(
 		&i.ID,
@@ -95,22 +108,118 @@ func (q *Queries) InsertJobWebhook(ctx context.Context, arg InsertJobWebhookPara
 		&i.CreatedAt,
 		&i.LastUsedAt,
 		&i.RevokedAt,
+		&i.EventName,
 	)
 	return i, err
+}
+
+const listActiveJobWebhooks = `-- name: ListActiveJobWebhooks :many
+SELECT id, namespace_id, job_id, secret_hash, created_at, last_used_at, revoked_at, event_name FROM job_webhooks
+WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+ORDER BY (event_name IS NOT NULL), event_name, id
+`
+
+type ListActiveJobWebhooksParams struct {
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+}
+
+// A job's active webhooks: the run webhook first, then event webhooks by event name.
+func (q *Queries) ListActiveJobWebhooks(ctx context.Context, arg ListActiveJobWebhooksParams) ([]JobWebhook, error) {
+	rows, err := q.db.Query(ctx, listActiveJobWebhooks, arg.NamespaceID, arg.JobID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []JobWebhook{}
+	for rows.Next() {
+		var i JobWebhook
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.SecretHash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.EventName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listActiveNamespaceWebhooks = `-- name: ListActiveNamespaceWebhooks :many
+SELECT w.id, w.namespace_id, w.job_id, w.secret_hash, w.created_at, w.last_used_at, w.revoked_at, w.event_name, j.name AS job_name
+FROM job_webhooks w
+JOIN jobs j ON j.namespace_id = w.namespace_id AND j.id = w.job_id
+WHERE w.namespace_id = $1 AND w.revoked_at IS NULL
+ORDER BY j.name, (w.event_name IS NOT NULL), w.event_name, w.id
+`
+
+type ListActiveNamespaceWebhooksRow struct {
+	ID          uuid.UUID
+	NamespaceID uuid.UUID
+	JobID       uuid.UUID
+	SecretHash  []byte
+	CreatedAt   time.Time
+	LastUsedAt  pgtype.Timestamptz
+	RevokedAt   pgtype.Timestamptz
+	EventName   pgtype.Text
+	JobName     string
+}
+
+// Every job's active webhooks in a namespace: by job name, then the run
+// webhook first, then event webhooks by event name.
+func (q *Queries) ListActiveNamespaceWebhooks(ctx context.Context, namespaceID uuid.UUID) ([]ListActiveNamespaceWebhooksRow, error) {
+	rows, err := q.db.Query(ctx, listActiveNamespaceWebhooks, namespaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveNamespaceWebhooksRow{}
+	for rows.Next() {
+		var i ListActiveNamespaceWebhooksRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.NamespaceID,
+			&i.JobID,
+			&i.SecretHash,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.RevokedAt,
+			&i.EventName,
+			&i.JobName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeJobWebhooks = `-- name: RevokeJobWebhooks :execrows
 UPDATE job_webhooks SET revoked_at = now()
 WHERE namespace_id = $1 AND job_id = $2 AND revoked_at IS NULL
+  AND event_name IS NOT DISTINCT FROM $3::text
 `
 
 type RevokeJobWebhooksParams struct {
 	NamespaceID uuid.UUID
 	JobID       uuid.UUID
+	EventName   pgtype.Text
 }
 
 func (q *Queries) RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error) {
-	result, err := q.db.Exec(ctx, revokeJobWebhooks, arg.NamespaceID, arg.JobID)
+	result, err := q.db.Exec(ctx, revokeJobWebhooks, arg.NamespaceID, arg.JobID, arg.EventName)
 	if err != nil {
 		return 0, err
 	}

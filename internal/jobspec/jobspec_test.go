@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 )
@@ -183,6 +184,28 @@ func TestDecodePythonFixtures(t *testing.T) {
 			},
 		},
 		{
+			file: "event_wait.json", name: "event-wait", tasks: 2, edges: 1,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				closeTask := taskByID(t, spec, "close")
+				if closeTask.GetKind() != ajsv1.TaskKind_TASK_KIND_EVENT {
+					t.Errorf("close kind = %v", closeTask.GetKind())
+				}
+				if got := closeTask.GetTimeouts().GetEventWait().AsDuration(); got != 10*time.Hour {
+					t.Errorf("close event wait = %v, want 10h", got)
+				}
+				fields := closeTask.GetConfig().GetFields()
+				if got := fields["name"].GetStringValue(); got != "month_end_close" {
+					t.Errorf("event name = %q", got)
+				}
+				if got := fields["accept_since"].GetStringValue(); got != "432000s" {
+					t.Errorf("accept_since = %q", got)
+				}
+				if err := CheckEventTasks(spec); err != nil {
+					t.Errorf("CheckEventTasks: %v", err)
+				}
+			},
+		},
+		{
 			file: "edge_numbers.json", name: "edge-numbers", tasks: 3, edges: 2,
 			check: func(t *testing.T, spec *ajsv1.JobSpec) {
 				score := taskByID(t, spec, "score")
@@ -198,6 +221,26 @@ func TestDecodePythonFixtures(t *testing.T) {
 				}
 				if got := score.GetTimeouts().GetStartToClose().AsDuration().Microseconds(); got != 1000 {
 					t.Errorf("start to close = %dus", got)
+				}
+			},
+		},
+		{
+			file: "late_run.json", name: "late-run", tasks: 1, edges: 0,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				if got := spec.GetLateAfter().AsDuration(); got != 30*time.Minute {
+					t.Errorf("late_after = %v, want 30m", got)
+				}
+				if err := CheckLateAfter(spec); err != nil {
+					t.Errorf("CheckLateAfter: %v", err)
+				}
+			},
+		},
+		{
+			file: "business_day.json", name: "business-day", tasks: 1, edges: 0,
+			check: func(t *testing.T, spec *ajsv1.JobSpec) {
+				s := spec.GetSchedule()
+				if s.GetCalendar() != "br" || s.GetBusinessDay().GetN() != 1 || s.GetBusinessDay().GetAt() != "10:00" || s.GetCron() != "" {
+					t.Errorf("schedule = %v", s)
 				}
 			},
 		},

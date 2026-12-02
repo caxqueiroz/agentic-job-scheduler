@@ -55,6 +55,7 @@ posonly = ajs.task(id="posonly")(_posonly)
 star = ajs.task(id="star")(_star)
 star_and_kwargs = ajs.task(id="star_and_kwargs")(_star_and_kwargs)
 review = ajs.approval("review", message="Go?")
+close = ajs.wait_for_event("close", timeout=timedelta(hours=10))
 
 SCHEMA = {"type": "object", "properties": {"topic": {"type": "string"}}}
 
@@ -214,6 +215,12 @@ FAN_OUT_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = 
         lambda: review.map(over=[1], item="x"),
         {},
         "approval tasks cannot fan out",
+    ),
+    (
+        "event fan-out",
+        lambda: close.map(over=[1], item="x"),
+        {},
+        "task 'close': an event task cannot fan out",
     ),
     (
         "item is not a parameter",
@@ -449,6 +456,78 @@ SETTINGS_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] =
         "approval wait must be greater than zero",
     ),
     (
+        "event name not in form",
+        lambda: ajs.wait_for_event("Month", timeout=60)(),
+        {},
+        "task 'Month': event name 'Month' must match [a-z][a-z0-9_]{0,62}",
+    ),
+    (
+        "event without timeout",
+        lambda: ajs.Task(None, task_id="close", kind="event", config={"name": "m"})(),
+        {},
+        "task 'close': an event task needs a timeout",
+    ),
+    (
+        "event timeout of zero",
+        lambda: ajs.wait_for_event("m", timeout=0, task_id="close")(),
+        {},
+        "task 'close': timeout must be greater than zero",
+    ),
+    (
+        "event accept_since too long",
+        lambda: ajs.wait_for_event(
+            "m", timeout=60, accept_since=timedelta(hours=481), task_id="close"
+        )(),
+        {},
+        "task 'close': accept_since must be at most 20 days",
+    ),
+    (
+        "event accept_since negative",
+        lambda: ajs.wait_for_event("m", timeout=60, accept_since=-1, task_id="close")(),
+        {},
+        "task 'close': accept_since must not be negative",
+    ),
+    (
+        "event with retries",
+        lambda: ajs.Task(
+            None, task_id="close", kind="event", event_wait=60, config={"name": "m"}, retries=2
+        )(),
+        {},
+        "task 'close': event tasks are not retried; remove retries",
+    ),
+    (
+        "event with start_to_close",
+        lambda: ajs.Task(
+            None,
+            task_id="close",
+            kind="event",
+            event_wait=60,
+            config={"name": "m"},
+            start_to_close=5,
+        )(),
+        {},
+        "task 'close': event tasks take a timeout, not start_to_close or heartbeat",
+    ),
+    (
+        "event that is optional",
+        lambda: ajs.Task(
+            None,
+            task_id="close",
+            kind="event",
+            event_wait=60,
+            config={"name": "m"},
+            optional=True,
+        )(),
+        {},
+        "task 'close': event tasks cannot be optional",
+    ),
+    (
+        "event wait on another kind",
+        lambda: ajs.Task(_noop, task_id="t", event_wait=10)(),
+        {},
+        "task 't': only event tasks have an event wait",
+    ),
+    (
         "python task without function",
         lambda: ajs.Task(None, task_id="t")(),
         {},
@@ -552,6 +631,43 @@ JOB_CASES: list[tuple[str, Callable[[], object], dict[str, object], str]] = [
         {"schedule": ajs.Schedule("0 0 * * *", overlap="queue")},  # type: ignore[arg-type]
         "overlap must be one of 'skip', 'buffer_one', 'allow_all', not 'queue'",
     ),
+    *(
+        (
+            f"business day n {n}",
+            noop,
+            {"schedule": ajs.Schedule.business_day(n, at="10:00", calendar="br")},
+            f"business day {n} out of range",
+        )
+        for n in (0, 24, -24)
+    ),
+    *(
+        (
+            f"business day at {at!r}",
+            noop,
+            {"schedule": ajs.Schedule.business_day(1, at=at, calendar="br")},
+            "at must be HH:MM",
+        )
+        for at in ("24:00", "9:00")
+    ),
+    (
+        "calendar name",
+        noop,
+        {"schedule": ajs.Schedule("0 5 * * *", calendar="BR")},
+        'invalid calendar name "BR"',
+    ),
+    (
+        "cron and business day",
+        noop,
+        {"schedule": ajs.Schedule("0 5 * * *", calendar="br", rule=ajs.BusinessDay(1, "10:00"))},
+        "cron or businessDay, not both",
+    ),
+    (
+        "business day without calendar",
+        noop,
+        {"schedule": ajs.Schedule(rule=ajs.BusinessDay(1, "10:00"))},
+        "businessDay needs a calendar",
+    ),
+    ("neither cron nor business day", noop, {"schedule": ajs.Schedule()}, "must have 5 fields"),
     ("input schema of type string", noop, {"input_schema": {"type": "string"}}, '"type": "object"'),
     ("input schema not a mapping", noop, {"input_schema": ["x"]}, "must be a JSON Schema object"),
     (
@@ -643,3 +759,41 @@ def test_kwargs_receive_a_name_that_matches_star_args() -> None:
 def test_valid_job_builds() -> None:
     spec = build(lambda: sink(text=source().output("text")))
     assert spec.task_ids == ["sink", "source"]
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_late_after_must_be_positive(value: int) -> None:
+    assert "late_after must be positive" in problems_of(noop, late_after=value)
+
+
+@pytest.mark.parametrize(
+    ("late", "run", "message"),
+    [
+        (10800, 7200, "late_after (3h) must be shorter than run_timeout (2h)"),
+        (7200, 7200, "late_after (2h) must be shorter than run_timeout (2h)"),
+        (45, 90, None),
+    ],
+)
+def test_late_after_shorter_than_run_timeout(late: int, run: int, message: str | None) -> None:
+    if message is None:
+        build(noop, late_after=late, run_timeout=run)
+        return
+    assert message in problems_of(noop, late_after=late, run_timeout=run)
+
+
+@pytest.mark.parametrize(
+    ("nanos", "text"),
+    [
+        (10 * 3600, "10h"),
+        (5400, "1h30m"),
+        (2700, "45m"),
+        (30, "30s"),
+        (3630, "1h0m30s"),
+        (600, "10m"),
+    ],
+)
+def test_short_duration(nanos: int, text: str) -> None:
+    from ajs.compiler import short_duration
+
+    assert short_duration(nanos * 1_000_000_000) == text
+    assert short_duration(1_500_000_000) == "1.5s"

@@ -1,0 +1,23 @@
+{
+  "runs": [
+    {
+      "run_id": "7e1d4a90-2c3b-4f5a-9b6c-8d7e6f5a4b3c",
+      "job_name": "weekly report",
+      "job_version": 1,
+      "status": "running",
+      "created_at": "2026-03-04T09:00:00Z",
+      "started_at": "2026-03-04T09:00:01Z",
+      "late_by": "40 min"
+    },
+    {
+      "run_id": "3a9c5e72-1b4d-4e8f-a0b2-c4d6e8f0a1b3",
+      "job_name": "digest",
+      "job_version": 3,
+      "status": "succeeded",
+      "created_at": "2026-03-04T09:00:00Z",
+      "started_at": "2026-03-04T09:00:01Z",
+      "finished_at": "2026-03-04T12:05:00Z",
+      "late_by": "2 h 5 min"
+    }
+  ]
+}

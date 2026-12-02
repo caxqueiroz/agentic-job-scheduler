@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/auth.proto.
  */
 export const file_ajs_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChFhanMvdjEvYXV0aC5wcm90bxIGYWpzLnYxIg8KDVdob0FtSVJlcXVlc3QiVAoOV2hvQW1JUmVzcG9uc2USEQoJbmFtZXNwYWNlGAEgASgJEh0KBnNjb3BlcxgCIAMoDjINLmFqcy52MS5TY29wZRIQCgh0b2tlbl9pZBgDIAEoCTJICgtBdXRoU2VydmljZRI5CgZXaG9BbUkSFS5hanMudjEuV2hvQW1JUmVxdWVzdBoWLmFqcy52MS5XaG9BbUlSZXNwb25zZSIAQj5aPGdpdGh1Yi5jb20vY2F4cXVlaXJvei9hZ2VudGljLWpvYi1zY2hlZHVsZXIvZ2VuL2Fqcy92MTthanN2MWIGcHJvdG8z", [file_ajs_v1_token]);
+  fileDesc("ChFhanMvdjEvYXV0aC5wcm90bxIGYWpzLnYxIg8KDVdob0FtSVJlcXVlc3QiaAoOV2hvQW1JUmVzcG9uc2USEQoJbmFtZXNwYWNlGAEgASgJEh0KBnNjb3BlcxgCIAMoDjINLmFqcy52MS5TY29wZRIQCgh0b2tlbl9pZBgDIAEoCRISCgp0b2tlbl9uYW1lGAQgASgJMkgKC0F1dGhTZXJ2aWNlEjkKBldob0FtSRIVLmFqcy52MS5XaG9BbUlSZXF1ZXN0GhYuYWpzLnYxLldob0FtSVJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_ajs_v1_token]);
 
 /**
  * @generated from message ajs.v1.WhoAmIRequest
@@ -51,6 +51,13 @@ export type WhoAmIResponse = Message<"ajs.v1.WhoAmIResponse"> & {
    * @generated from field: string token_id = 3;
    */
   tokenId: string;
+
+  /**
+   * Name of the token (never the secret).
+   *
+   * @generated from field: string token_name = 4;
+   */
+  tokenName: string;
 };
 
 /**

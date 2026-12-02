@@ -11,6 +11,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/testsuite"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	ajsv1 "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1"
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
@@ -120,4 +121,75 @@ func TestDevServerScheduledRun(t *testing.T) {
 		t.Fatalf("task rows %v", rows)
 	}
 	(&devRun{t: t, c: c}).record("scheduled", wr)
+}
+
+// TestDevServerScheduledLateRun checks the reference time against real
+// Temporal: a scheduled run is late from the schedule's due time, which
+// Temporal records in TemporalScheduledStartTime.
+func TestDevServerScheduledLateRun(t *testing.T) {
+	c := temporalClient(t)
+	s := spec("sched-late-"+uuid.NewString()[:8], []*ajsv1.TaskSpec{pyTask("a")})
+	s.LateAfter = durationpb.New(time.Second)
+	p := newPG(t, s)
+	queue := startWorkers(t, c, s, &Activities{Load: p.q, Index: p.q, Scheduled: p.q}, p.ns.String(),
+		map[string]taskFunc{"a": func(context.Context, TaskInput) (map[string]any, error) {
+			time.Sleep(3 * time.Second)
+			return nil, nil
+		}})
+
+	ctx := context.Background()
+	id := "ajs-test-" + uuid.NewString()
+	h, err := c.ScheduleClient().Create(ctx, client.ScheduleOptions{
+		ID:   id,
+		Spec: client.ScheduleSpec{CronExpressions: []string{"0 0 1 1 *"}},
+		Action: &client.ScheduleWorkflowAction{
+			ID: id, Workflow: runs.WorkflowName, TaskQueue: queue,
+			Args: []any{runs.WorkflowInput{NamespaceID: p.ns.String(), JobVersionID: p.version.String(), Trigger: runs.TriggerSchedule}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("create schedule: %v", err)
+	}
+	t.Cleanup(func() { _ = h.Delete(context.Background()) })
+	if err := h.Trigger(ctx, client.ScheduleTriggerOptions{}); err != nil {
+		t.Fatalf("trigger: %v", err)
+	}
+
+	var run db.ListRunsRow
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		rows, err := p.q.ListRuns(ctx, db.ListRunsParams{
+			NamespaceID: p.ns, Statuses: []string{}, Triggers: []string{runs.TriggerSchedule}, RowLimit: 10,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) == 1 {
+			run = rows[0]
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("scheduled run not recorded (%d rows)", len(rows))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	wr := c.GetWorkflow(ctx, run.WorkflowID, "")
+	var res RunResult
+	if err := wr.Get(ctx, &res); err != nil {
+		t.Fatalf("workflow: %v", err)
+	}
+	desc, err := c.DescribeWorkflow(ctx, run.WorkflowID, wr.GetRunID())
+	if err != nil {
+		t.Fatalf("describe: %v", err)
+	}
+	scheduled, ok := desc.TypedSearchAttributes.GetTime(scheduledStartKey)
+	if !ok {
+		t.Fatal("no TemporalScheduledStartTime on the scheduled workflow")
+	}
+	r := p.run(t, run.ID)
+	// Postgres keeps microseconds.
+	want := scheduled.Add(time.Second).Truncate(time.Microsecond)
+	if r.Status != runs.StatusSucceeded || !r.LateAt.Valid || !r.LateAt.Time.Equal(want) {
+		t.Fatalf("run %s late at %v, want succeeded and late at %v", r.Status, r.LateAt, want)
+	}
 }
