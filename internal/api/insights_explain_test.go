@@ -377,14 +377,14 @@ func TestInsightsQueryPlans(t *testing.T) {
 			if scans := seqScans(root, "runs", "task_runs", "job_events", "event_waits"); len(scans) > 0 {
 				t.Errorf("Seq Scan on %v\n%s", scans, pretty)
 			}
-			for table, max := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
+			for table, maxRows := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
 				n := rowsExamined(root, table)
-				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, max)
-				if least := map[string]float64{"runs": tc.minRuns, "event_waits": tc.minEventWaits}[table]; n < least {
-					t.Errorf("plan examined %v rows of %s, want at least %v (the case is vacuous)\n%s", n, table, least, pretty)
+				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, maxRows)
+				if minRows := map[string]float64{"runs": tc.minRuns, "event_waits": tc.minEventWaits}[table]; n < minRows {
+					t.Errorf("plan examined %v rows of %s, want at least %v (the case is vacuous)\n%s", n, table, minRows, pretty)
 				}
-				if n > max {
-					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, max, pretty)
+				if n > maxRows {
+					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, maxRows, pretty)
 				}
 			}
 		})
