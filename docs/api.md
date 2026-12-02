@@ -127,7 +127,9 @@ webhook and every event webhook; then the job's Temporal Schedule is
 deleted. If Temporal is down, the delete still succeeds with
 `schedule_sync_pending` and the reconciler removes the schedule later. A
 schedule trigger that still fires before then is refused: the run is
-recorded `failed` ("the job was deleted") and no task runs. After a delete:
+recorded `failed` ("the job was deleted") and no task runs. Like any failed
+run, it queues a `run_failed` alert when the namespace's notification
+settings select one. After a delete:
 
 - `GetJob`, `ListJobVersions`, `GetJobVersion`, `StartRun`, `SendEvent`,
   `ListRuns` with that `job_name`, the schedule calls and the webhook

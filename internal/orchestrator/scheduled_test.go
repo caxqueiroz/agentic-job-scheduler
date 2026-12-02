@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -103,6 +104,7 @@ func TestDevServerStaleScheduledTrigger(t *testing.T) {
 			return map[string]any{"n": 1}, nil
 		}})
 	ctx := context.Background()
+	p.alertSettings(t, p.ns, []string{"run_failed"}, nil)
 	if _, err := p.q.MarkJobDeleted(ctx, db.MarkJobDeletedParams{NamespaceID: p.ns, ID: p.job}); err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +150,11 @@ func TestDevServerStaleScheduledTrigger(t *testing.T) {
 	}
 	if rows := p.taskRows(t, run.ID); len(rows) != 0 || calls.Load() != 0 {
 		t.Fatalf("a task ran for a deleted job: rows %v, calls %d", rows, calls.Load())
+	}
+	// Like any failed run, the refused run queues its run_failed alert
+	// (docs/api.md, DeleteJob).
+	if got, want := p.alertRows(t, p.ns), []string{"run_failed:" + run.ID.String() + "/pending"}; !slices.Equal(got, want) {
+		t.Fatalf("alerts = %v, want %v", got, want)
 	}
 }
 

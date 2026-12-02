@@ -322,7 +322,8 @@ modules: `ajs worker my_jobs.digest my_jobs.research`. See
 
 To retire a job, call `JobService.DeleteJob` (scope `admin`). It removes
 the job's Temporal Schedule and all its webhooks (run and event webhooks);
-a schedule trigger that still fires afterwards runs nothing. Runs already
+a schedule trigger that still fires afterwards runs no task (the run is
+recorded failed, which can raise a `run_failed` alert). Runs already
 started go on and every run stays readable. A later deploy of the same name
 starts a new job, whose version numbers continue after the deleted job's;
 `ajs deploy --paused` creates its schedule paused. See
