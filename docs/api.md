@@ -137,9 +137,12 @@ settings select one. After a delete:
   `ListWebhooks` and the Jobs list (`InsightsService.ListJobSummaries`)
   leave the job out.
 - Runs already started are not cancelled: they go on to the end. Cancel
-  them first with `CancelRun` if they should stop. Every run of the job
-  stays readable with `GetRun`, an unfiltered `ListRuns`, `ListTaskLogs`
-  and `ExplainFailure`; `RetryRun` of one answers `failed_precondition`.
+  them first with `CancelRun` if they should stop. A run waiting for an
+  event can no longer get one, not even from a later job of the same name,
+  so its task fails with `EventNotReceived` at the wait's timeout. Every
+  run of the job stays readable with `GetRun`, an unfiltered `ListRuns`,
+  `ListTaskLogs` and `ExplainFailure`; `RetryRun` of one answers
+  `failed_precondition`.
 - The name is free. A later deploy of the same name creates a new job with
   a new schedule ID. Its version numbers continue after the deleted job's,
   so a job name and a version number always mean one spec: looking up an
