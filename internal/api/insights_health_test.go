@@ -50,7 +50,7 @@ func withTemporal(f *fakeTemporal) func(*api.Deps) {
 	}
 }
 
-func getHealth(t *testing.T, h *harness, c clients) *ajsv1.GetSystemHealthResponse {
+func getHealth(t *testing.T, _ *harness, c clients) *ajsv1.GetSystemHealthResponse {
 	t.Helper()
 	resp, err := c.insights.GetSystemHealth(context.Background(), connect.NewRequest(&ajsv1.GetSystemHealthRequest{}))
 	if err != nil {

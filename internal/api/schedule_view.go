@@ -68,10 +68,10 @@ func (h *handlers) loadCalendarData(ctx context.Context, nsID, calID uuid.UUID) 
 	return &data
 }
 
-// upcomingRuns is the schedule's upcoming run times (at most max) within
+// upcomingRuns is the schedule's upcoming run times (at most limit) within
 // the next 400 days.
-func (h *handlers) upcomingRuns(w schedules.Wanted, max int) ([]time.Time, error) {
+func (h *handlers) upcomingRuns(w schedules.Wanted, limit int) ([]time.Time, error) {
 	now := h.now()
-	times, _, err := schedules.RunTimes(w, now, now.Add(nextRunWindow), max)
+	times, _, err := schedules.RunTimes(w, now, now.Add(nextRunWindow), limit)
 	return times, err
 }

@@ -88,7 +88,7 @@ type queryRower interface {
 // explainAnalyze executes the query the tap last saw under EXPLAIN (ANALYZE,
 // BUFFERS) on pool (or a transaction) and returns the plan root and its
 // pretty text.
-func explainAnalyze(t *testing.T, ctx context.Context, pool queryRower, tap *sqlTap) (planNode, string) {
+func explainAnalyze(ctx context.Context, t *testing.T, pool queryRower, tap *sqlTap) (planNode, string) {
 	t.Helper()
 	q, args := tap.last()
 	var raw []byte
@@ -122,7 +122,7 @@ func seqScans(n planNode, tables ...string) []string {
 
 // explain runs the query the tap last saw under EXPLAIN (ANALYZE) and returns
 // the plan root, the pretty plan text and the elapsed time.
-func explain(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tap *sqlTap) (planNode, string, time.Duration) {
+func explain(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tap *sqlTap) (planNode, string, time.Duration) {
 	t.Helper()
 	q, args := tap.last()
 	start := time.Now()
@@ -373,18 +373,18 @@ func TestInsightsQueryPlans(t *testing.T) {
 			if err := tc.run(); err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			root, pretty := explainAnalyze(t, ctx, pool, tap)
+			root, pretty := explainAnalyze(ctx, t, pool, tap)
 			if scans := seqScans(root, "runs", "task_runs", "job_events", "event_waits"); len(scans) > 0 {
 				t.Errorf("Seq Scan on %v\n%s", scans, pretty)
 			}
-			for table, max := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
+			for table, maxRows := range map[string]float64{"runs": tc.maxRuns, "task_runs": tc.maxTaskRuns, "job_events": tc.maxJobEvents, "event_waits": tc.maxEventWaits} {
 				n := rowsExamined(root, table)
-				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, max)
-				if min := map[string]float64{"runs": tc.minRuns, "event_waits": tc.minEventWaits}[table]; n < min {
-					t.Errorf("plan examined %v rows of %s, want at least %v (the case is vacuous)\n%s", n, table, min, pretty)
+				t.Logf("%s: examined %v rows of %s (limit %v)", tc.name, n, table, maxRows)
+				if minRows := map[string]float64{"runs": tc.minRuns, "event_waits": tc.minEventWaits}[table]; n < minRows {
+					t.Errorf("plan examined %v rows of %s, want at least %v (the case is vacuous)\n%s", n, table, minRows, pretty)
 				}
-				if n > max {
-					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, max, pretty)
+				if n > maxRows {
+					t.Errorf("plan examined %v rows of %s, want at most %v\n%s", n, table, maxRows, pretty)
 				}
 			}
 		})
@@ -457,7 +457,7 @@ func TestInsightsQueryPlans(t *testing.T) {
 					t.Fatalf("claimed a run of namespace %s", r.NamespaceID)
 				}
 			}
-			root, pretty := explainAnalyze(t, ctx, tx, tap)
+			root, pretty := explainAnalyze(ctx, t, tx, tap)
 			if scans := seqScans(root, "runs", "run_failure_classes"); len(scans) > 0 {
 				t.Errorf("Seq Scan on %v\n%s", scans, pretty)
 			}
@@ -488,7 +488,7 @@ func TestInsightsQueryPlans(t *testing.T) {
 			if err := listWaiting(ctx, q, nsA, now, flags.approval, flags.event); err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			root, pretty := explainAnalyze(t, ctx, pool, tap)
+			root, pretty := explainAnalyze(ctx, t, pool, tap)
 			if n := rowsExamined(root, "runs"); n >= 100 {
 				t.Errorf("plan examined %v rows of runs, want under 100\n%s", n, pretty)
 			}
@@ -499,7 +499,7 @@ func TestInsightsQueryPlans(t *testing.T) {
 			if err := tc.run(); err != nil {
 				t.Fatalf("run: %v", err)
 			}
-			root, pretty, _ := explain(t, ctx, pool, tap)
+			root, pretty, _ := explain(ctx, t, pool, tap)
 			if tc.selected {
 				if scans := seqScans(root, "runs", "task_runs"); len(scans) > 0 {
 					t.Errorf("Seq Scan on %v\n%s", scans, pretty)
