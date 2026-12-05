@@ -2,8 +2,8 @@
 // @generated from file ajs/v1/auth.proto (package ajs.v1, syntax proto3)
 /* eslint-disable */
 
-import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
-import { fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
+import type { GenEnum, GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
+import { enumDesc, fileDesc, messageDesc, serviceDesc } from "@bufbuild/protobuf/codegenv2";
 import type { Scope } from "./token_pb";
 import { file_ajs_v1_token } from "./token_pb";
 import type { Message } from "@bufbuild/protobuf";
@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file ajs/v1/auth.proto.
  */
 export const file_ajs_v1_auth: GenFile = /*@__PURE__*/
-  fileDesc("ChFhanMvdjEvYXV0aC5wcm90bxIGYWpzLnYxIg8KDVdob0FtSVJlcXVlc3QiaAoOV2hvQW1JUmVzcG9uc2USEQoJbmFtZXNwYWNlGAEgASgJEh0KBnNjb3BlcxgCIAMoDjINLmFqcy52MS5TY29wZRIQCgh0b2tlbl9pZBgDIAEoCRISCgp0b2tlbl9uYW1lGAQgASgJMkgKC0F1dGhTZXJ2aWNlEjkKBldob0FtSRIVLmFqcy52MS5XaG9BbUlSZXF1ZXN0GhYuYWpzLnYxLldob0FtSVJlc3BvbnNlIgBCPlo8Z2l0aHViLmNvbS9jYXhxdWVpcm96L2FnZW50aWMtam9iLXNjaGVkdWxlci9nZW4vYWpzL3YxO2Fqc3YxYgZwcm90bzM", [file_ajs_v1_token]);
+  fileDesc("ChFhanMvdjEvYXV0aC5wcm90bxIGYWpzLnYxIg8KDVdob0FtSVJlcXVlc3Qi1gEKDldob0FtSVJlc3BvbnNlEhEKCW5hbWVzcGFjZRgBIAEoCRIdCgZzY29wZXMYAiADKA4yDS5hanMudjEuU2NvcGUSEAoIdG9rZW5faWQYAyABKAkSEgoKdG9rZW5fbmFtZRgEIAEoCRInCgthdXRoX21ldGhvZBgFIAEoDjISLmFqcy52MS5BdXRoTWV0aG9kEg8KB3VzZXJfaWQYBiABKAkSFAoMZGlzcGxheV9uYW1lGAcgASgJEhwKFGF2YWlsYWJsZV9uYW1lc3BhY2VzGAggAygJIisKFlN3aXRjaE5hbWVzcGFjZVJlcXVlc3QSEQoJbmFtZXNwYWNlGAEgASgJIksKF1N3aXRjaE5hbWVzcGFjZVJlc3BvbnNlEhEKCW5hbWVzcGFjZRgBIAEoCRIdCgZzY29wZXMYAiADKA4yDS5hanMudjEuU2NvcGUqVQoKQXV0aE1ldGhvZBIbChdBVVRIX01FVEhPRF9VTlNQRUNJRklFRBAAEhUKEUFVVEhfTUVUSE9EX1RPS0VOEAESEwoPQVVUSF9NRVRIT0RfU1NPEAIyngEKC0F1dGhTZXJ2aWNlEjkKBldob0FtSRIVLmFqcy52MS5XaG9BbUlSZXF1ZXN0GhYuYWpzLnYxLldob0FtSVJlc3BvbnNlIgASVAoPU3dpdGNoTmFtZXNwYWNlEh4uYWpzLnYxLlN3aXRjaE5hbWVzcGFjZVJlcXVlc3QaHy5hanMudjEuU3dpdGNoTmFtZXNwYWNlUmVzcG9uc2UiAEI+WjxnaXRodWIuY29tL2NheHF1ZWlyb3ovYWdlbnRpYy1qb2Itc2NoZWR1bGVyL2dlbi9hanMvdjE7YWpzdjFiBnByb3RvMw", [file_ajs_v1_token]);
 
 /**
  * @generated from message ajs.v1.WhoAmIRequest
@@ -32,32 +32,60 @@ export const WhoAmIRequestSchema: GenMessage<WhoAmIRequest> = /*@__PURE__*/
  */
 export type WhoAmIResponse = Message<"ajs.v1.WhoAmIResponse"> & {
   /**
-   * Name of the namespace the token belongs to.
+   * Active namespace name (empty for an SSO user with no namespace access yet).
    *
    * @generated from field: string namespace = 1;
    */
   namespace: string;
 
   /**
-   * Scopes the token carries. ADMIN implies every other scope.
+   * Effective scopes in the active namespace. ADMIN implies every other scope.
    *
    * @generated from field: repeated ajs.v1.Scope scopes = 2;
    */
   scopes: Scope[];
 
   /**
-   * ID of the token (never the secret).
+   * ID of the API token (empty for SSO sessions; never the secret).
    *
    * @generated from field: string token_id = 3;
    */
   tokenId: string;
 
   /**
-   * Name of the token (never the secret).
+   * Name of the API token (empty for SSO sessions; never the secret).
    *
    * @generated from field: string token_name = 4;
    */
   tokenName: string;
+
+  /**
+   * How the caller authenticated.
+   *
+   * @generated from field: ajs.v1.AuthMethod auth_method = 5;
+   */
+  authMethod: AuthMethod;
+
+  /**
+   * ID of the authenticated SSO user (empty for API tokens).
+   *
+   * @generated from field: string user_id = 6;
+   */
+  userId: string;
+
+  /**
+   * Display name of the authenticated SSO user (empty for API tokens).
+   *
+   * @generated from field: string display_name = 7;
+   */
+  displayName: string;
+
+  /**
+   * Namespaces the caller has read access to, sorted by name.
+   *
+   * @generated from field: repeated string available_namespaces = 8;
+   */
+  availableNamespaces: string[];
 };
 
 /**
@@ -68,14 +96,82 @@ export const WhoAmIResponseSchema: GenMessage<WhoAmIResponse> = /*@__PURE__*/
   messageDesc(file_ajs_v1_auth, 1);
 
 /**
- * AuthService describes the caller.
+ * @generated from message ajs.v1.SwitchNamespaceRequest
+ */
+export type SwitchNamespaceRequest = Message<"ajs.v1.SwitchNamespaceRequest"> & {
+  /**
+   * @generated from field: string namespace = 1;
+   */
+  namespace: string;
+};
+
+/**
+ * Describes the message ajs.v1.SwitchNamespaceRequest.
+ * Use `create(SwitchNamespaceRequestSchema)` to create a new message.
+ */
+export const SwitchNamespaceRequestSchema: GenMessage<SwitchNamespaceRequest> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_auth, 2);
+
+/**
+ * @generated from message ajs.v1.SwitchNamespaceResponse
+ */
+export type SwitchNamespaceResponse = Message<"ajs.v1.SwitchNamespaceResponse"> & {
+  /**
+   * @generated from field: string namespace = 1;
+   */
+  namespace: string;
+
+  /**
+   * @generated from field: repeated ajs.v1.Scope scopes = 2;
+   */
+  scopes: Scope[];
+};
+
+/**
+ * Describes the message ajs.v1.SwitchNamespaceResponse.
+ * Use `create(SwitchNamespaceResponseSchema)` to create a new message.
+ */
+export const SwitchNamespaceResponseSchema: GenMessage<SwitchNamespaceResponse> = /*@__PURE__*/
+  messageDesc(file_ajs_v1_auth, 3);
+
+/**
+ * AuthMethod identifies how the caller authenticated.
+ *
+ * @generated from enum ajs.v1.AuthMethod
+ */
+export enum AuthMethod {
+  /**
+   * @generated from enum value: AUTH_METHOD_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: AUTH_METHOD_TOKEN = 1;
+   */
+  TOKEN = 1,
+
+  /**
+   * @generated from enum value: AUTH_METHOD_SSO = 2;
+   */
+  SSO = 2,
+}
+
+/**
+ * Describes the enum ajs.v1.AuthMethod.
+ */
+export const AuthMethodSchema: GenEnum<AuthMethod> = /*@__PURE__*/
+  enumDesc(file_ajs_v1_auth, 0);
+
+/**
+ * AuthService describes the caller and manages active SSO namespace selection.
  *
  * @generated from service ajs.v1.AuthService
  */
 export const AuthService: GenService<{
   /**
-   * WhoAmI returns the namespace and scopes of the caller's token. The UI
-   * calls it to sign in. Requires scope read.
+   * WhoAmI returns the caller's active namespace, effective scopes, identity,
+   * and accessible namespaces. Works for both API tokens and SSO sessions
+   * (including SSO sessions that do not yet have access to any namespace).
    *
    * @generated from rpc ajs.v1.AuthService.WhoAmI
    */
@@ -83,6 +179,17 @@ export const AuthService: GenService<{
     methodKind: "unary";
     input: typeof WhoAmIRequestSchema;
     output: typeof WhoAmIResponseSchema;
+  },
+  /**
+   * SwitchNamespace changes the active namespace of an SSO session after
+   * verifying can_read in OpenFGA. Rejected for API tokens.
+   *
+   * @generated from rpc ajs.v1.AuthService.SwitchNamespace
+   */
+  switchNamespace: {
+    methodKind: "unary";
+    input: typeof SwitchNamespaceRequestSchema;
+    output: typeof SwitchNamespaceResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_ajs_v1_auth, 0);

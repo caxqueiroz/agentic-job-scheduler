@@ -67,7 +67,23 @@ import { Code, ConnectError, createRouterTransport, type Interceptor } from "@co
 import { vi } from "vitest";
 
 import { App } from "../App";
-import { AuthService, WhoAmIResponseSchema } from "../gen/ajs/v1/auth_pb";
+import {
+  AccessGrantSchema,
+  AccessService,
+  KnownUserSchema,
+  ListKnownUsersResponseSchema,
+  ListNamespaceAccessResponseSchema,
+  type AccessGrant,
+  type GrantNamespaceRoleRequest,
+  type KnownUser,
+  type RevokeNamespaceRoleRequest,
+} from "../gen/ajs/v1/access_pb";
+import {
+  AuthMethod,
+  AuthService,
+  SwitchNamespaceResponseSchema,
+  WhoAmIResponseSchema,
+} from "../gen/ajs/v1/auth_pb";
 import {
   CalendarSchema,
   CalendarService,
@@ -398,6 +414,21 @@ export type Backend = {
   tokenId: string;
   tokenName: string;
   scopes: Scope[];
+  // Optional SSO test mode: when set, WhoAmI succeeds without a Bearer token
+  // (simulating an HttpOnly session cookie) and returns AuthMethod.SSO.
+  ssoSession?: {
+    userId: string;
+    displayName: string;
+    availableNamespaces: string[];
+    scopesByNamespace?: Record<string, Scope[]>;
+  };
+  switchNamespace: ReturnType<typeof vi.fn<(ns: string) => void>>;
+  accessGrants: AccessGrant[];
+  knownUsers: KnownUser[];
+  accessError?: ConnectError;
+  listNamespaceAccess: ReturnType<typeof vi.fn<() => void>>;
+  grantNamespaceRole: ReturnType<typeof vi.fn<(req: GrantNamespaceRoleRequest) => void>>;
+  revokeNamespaceRole: ReturnType<typeof vi.fn<(req: RevokeNamespaceRoleRequest) => void>>;
   // Answers of InsightsService. Each can be set before or during a test.
   health: MessageInitShape<typeof GetSystemHealthResponseSchema>;
   jobSummaries: JobSummary[];
@@ -553,6 +584,12 @@ export function backend(over: Partial<Backend> = {}): Backend {
     getRunStats: vi.fn(),
     listSchedules: vi.fn(),
     scopes: [Scope.READ, Scope.RUN],
+    switchNamespace: vi.fn(),
+    accessGrants: [],
+    knownUsers: [],
+    listNamespaceAccess: vi.fn(),
+    grantNamespaceRole: vi.fn(),
+    revokeNamespaceRole: vi.fn(),
     calendars: [],
     schedules: {},
     jobs: [job("digest")],
@@ -710,6 +747,9 @@ export function transportFor(b: Backend) {
         const authed = (header: Headers) => {
           const h = header.get("Authorization") ?? "";
           b.authHeaders.push(h);
+          if (b.ssoSession && h === "") {
+            return;
+          }
           if (h !== `Bearer ${validToken}`) {
             throw new ConnectError("unknown token", Code.Unauthenticated);
           }
@@ -717,7 +757,90 @@ export function transportFor(b: Backend) {
         router.service(AuthService, {
           whoAmI(_req, ctx) {
             authed(ctx.requestHeader);
-            return create(WhoAmIResponseSchema, { namespace: b.namespace, scopes: b.scopes, tokenId: b.tokenId, tokenName: b.tokenName });
+            if (b.ssoSession) {
+              return create(WhoAmIResponseSchema, {
+                namespace: b.namespace,
+                scopes: b.scopes,
+                authMethod: AuthMethod.SSO,
+                userId: b.ssoSession.userId,
+                displayName: b.ssoSession.displayName,
+                availableNamespaces: b.ssoSession.availableNamespaces,
+              });
+            }
+            return create(WhoAmIResponseSchema, {
+              namespace: b.namespace,
+              scopes: b.scopes,
+              tokenId: b.tokenId,
+              tokenName: b.tokenName,
+              authMethod: AuthMethod.TOKEN,
+              availableNamespaces: b.namespace ? [b.namespace] : [],
+            });
+          },
+          switchNamespace(req, ctx) {
+            authed(ctx.requestHeader);
+            b.switchNamespace(req.namespace);
+            if (!b.ssoSession) {
+              throw new ConnectError("only SSO sessions can switch namespaces", Code.FailedPrecondition);
+            }
+            if (!b.ssoSession.availableNamespaces.includes(req.namespace)) {
+              throw new ConnectError("no access to namespace", Code.PermissionDenied);
+            }
+            b.namespace = req.namespace;
+            if (b.ssoSession.scopesByNamespace?.[req.namespace]) {
+              b.scopes = b.ssoSession.scopesByNamespace[req.namespace];
+            }
+            return create(SwitchNamespaceResponseSchema, { namespace: b.namespace, scopes: b.scopes });
+          },
+        });
+        router.service(AccessService, {
+          listNamespaceAccess(_req, ctx) {
+            authed(ctx.requestHeader);
+            b.listNamespaceAccess();
+            if (b.accessError) throw b.accessError;
+            needScope(b, Scope.ADMIN);
+            return create(ListNamespaceAccessResponseSchema, { namespace: b.namespace, grants: b.accessGrants });
+          },
+          listKnownUsers(_req, ctx) {
+            authed(ctx.requestHeader);
+            if (b.accessError) throw b.accessError;
+            needScope(b, Scope.ADMIN);
+            return create(ListKnownUsersResponseSchema, { users: b.knownUsers });
+          },
+          grantNamespaceRole(req, ctx) {
+            authed(ctx.requestHeader);
+            b.grantNamespaceRole(req);
+            if (b.accessError) throw b.accessError;
+            needScope(b, Scope.ADMIN);
+            const u = b.knownUsers.find((x) => x.id === req.subjectId);
+            const g = create(AccessGrantSchema, {
+              subjectKind: req.subjectKind,
+              subjectId: req.subjectId,
+              displayName: u?.displayName ?? req.subjectId,
+              email: u?.email ?? "",
+              role: req.role,
+            });
+            b.accessGrants = [
+              ...b.accessGrants.filter(
+                (x) => !(x.subjectKind === g.subjectKind && x.subjectId === g.subjectId && x.role === g.role),
+              ),
+              g,
+            ];
+            return { grant: g };
+          },
+          revokeNamespaceRole(req, ctx) {
+            authed(ctx.requestHeader);
+            b.revokeNamespaceRole(req);
+            if (b.accessError) throw b.accessError;
+            needScope(b, Scope.ADMIN);
+            b.accessGrants = b.accessGrants.filter(
+              (x) => !(x.subjectKind === req.subjectKind && x.subjectId === req.subjectId && x.role === req.role),
+            );
+            return {};
+          },
+          disableUser(req, ctx) {
+            authed(ctx.requestHeader);
+            needScope(b, Scope.ADMIN);
+            return { user: create(KnownUserSchema, { id: req.userId }) };
           },
         });
         router.service(InsightsService, {

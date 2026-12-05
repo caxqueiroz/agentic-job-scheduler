@@ -8,6 +8,9 @@ const adminSpies = (b: Backend) => [
   b.listTokens,
   b.createToken,
   b.revokeToken,
+  b.listNamespaceAccess,
+  b.grantNamespaceRole,
+  b.revokeNamespaceRole,
   b.getNotificationSettings,
   b.setSlackWebhook,
   b.deleteSlackWebhook,
@@ -27,12 +30,14 @@ describe("AdminPage", () => {
     const links = within(tabs).getAllByRole("link");
     expect(links.map((a) => a.textContent)).toEqual([
       "Tokens",
+      "Access",
       "Webhooks",
       "Slack",
       "About",
     ]);
     expect(links.map((a) => a.getAttribute("href"))).toEqual([
       "/admin/tokens",
+      "/admin/access",
       "/admin/webhooks",
       "/admin/slack",
       "/admin/about",
@@ -71,7 +76,7 @@ describe("AdminPage", () => {
     expect(within(crumbs).getByText("About")).toBeInTheDocument();
   });
 
-  it.each(["tokens", "webhooks", "slack", "about"])(
+  it.each(["tokens", "access", "webhooks", "slack", "about"])(
     "gates /admin/%s for a read-only token and makes no admin call",
     async (tab) => {
       const b = backend({ scopes: [Scope.READ] });

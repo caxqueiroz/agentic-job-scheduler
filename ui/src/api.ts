@@ -1,6 +1,7 @@
 import { Code, ConnectError, createClient, type Client, type Interceptor, type Transport } from "@connectrpc/connect";
 import { createConnectTransport } from "@connectrpc/connect-web";
 
+import { AccessService } from "./gen/ajs/v1/access_pb";
 import { AuthService } from "./gen/ajs/v1/auth_pb";
 import { CalendarService } from "./gen/ajs/v1/calendar_pb";
 import { InsightsService } from "./gen/ajs/v1/insights_pb";
@@ -13,6 +14,7 @@ import { WebhookService } from "./gen/ajs/v1/webhook_pb";
 import { WorkerService } from "./gen/ajs/v1/worker_pb";
 
 export type Clients = {
+  access: Client<typeof AccessService>;
   auth: Client<typeof AuthService>;
   calendars: Client<typeof CalendarService>;
   insights: Client<typeof InsightsService>;
@@ -27,6 +29,7 @@ export type Clients = {
 
 export function makeClients(transport: Transport): Clients {
   return {
+    access: createClient(AccessService, transport),
     auth: createClient(AuthService, transport),
     calendars: createClient(CalendarService, transport),
     insights: createClient(InsightsService, transport),
@@ -40,8 +43,8 @@ export function makeClients(transport: Transport): Clients {
   };
 }
 
-// bearer adds the token to every call and reports rejected tokens, so the app
-// can send the user back to sign-in.
+// bearer adds the token to every call (when present) and reports rejected
+// credentials so the app can return to sign-in.
 export function bearer(getToken: () => string | null, onUnauthenticated: () => void): Interceptor {
   return (next) => async (req) => {
     const token = getToken();
@@ -60,9 +63,51 @@ export function bearer(getToken: () => string | null, onUnauthenticated: () => v
 }
 
 // webTransport talks to the API on the UI's own origin: nginx (and the Vite
-// dev server) proxy /ajs.v1.* to the API, so no CORS is needed.
+// dev server) proxy /ajs.v1.* to the API, so no CORS is needed and HttpOnly
+// SSO cookies are sent automatically on same-origin calls.
 export function webTransport(interceptor: Interceptor): Transport {
   return createConnectTransport({ baseUrl: window.location.origin, interceptors: [interceptor] });
+}
+
+export type AuthProviderInfo = {
+  id: string;
+  name: string;
+};
+
+export type AuthProviders = {
+  providers: AuthProviderInfo[];
+  tokenLogin: boolean;
+};
+
+// fetchAuthProviders queries GET /auth/providers for enabled SSO IdPs. When
+// unreachable (e.g. unit tests without an HTTP server), falls back to token login.
+export async function fetchAuthProviders(): Promise<AuthProviders> {
+  try {
+    const res = await fetch("/auth/providers", { credentials: "same-origin" });
+    if (!res.ok) {
+      return { providers: [], tokenLogin: true };
+    }
+    const data = (await res.json()) as { providers?: AuthProviderInfo[]; token_login?: boolean };
+    return {
+      providers: Array.isArray(data.providers) ? data.providers : [],
+      tokenLogin: data.token_login ?? true,
+    };
+  } catch {
+    return { providers: [], tokenLogin: true };
+  }
+}
+
+// logoutSSO revokes the browser's HttpOnly SSO session cookie on the API.
+export async function logoutSSO(): Promise<void> {
+  try {
+    await fetch("/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "X-AJS-CSRF": "1" },
+    });
+  } catch {
+    // Best effort: local state is always cleared.
+  }
 }
 
 // hasScope reports whether scopes grant want. Admin grants every scope.

@@ -9,6 +9,7 @@ import { PageHeader } from "../../ui/PageHeader";
 import { NotFound } from "../../ui/States";
 import { useSession } from "../../useSession";
 import { AboutTab } from "./AboutTab";
+import { AccessTab } from "./AccessTab";
 import { SlackTab } from "./SlackTab";
 import { TokensTab } from "./TokensTab";
 import { WebhooksTab } from "./WebhooksTab";
@@ -17,6 +18,7 @@ import { WebhooksTab } from "./WebhooksTab";
 // eslint-disable-next-line react-refresh/only-export-components
 export const adminTabs = [
   { key: "tokens", label: "Tokens" },
+  { key: "access", label: "Access" },
   { key: "webhooks", label: "Webhooks" },
   { key: "slack", label: "Slack" },
   { key: "about", label: "About" },
@@ -26,6 +28,7 @@ type AdminTab = (typeof adminTabs)[number]["key"];
 
 const tabBodies: Record<AdminTab, ComponentType> = {
   tokens: TokensTab,
+  access: AccessTab,
   webhooks: WebhooksTab,
   slack: SlackTab,
   about: AboutTab,

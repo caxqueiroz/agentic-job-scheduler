@@ -1,6 +1,7 @@
 import { Badge, Box, Flex, Menu, Portal, Text } from "@chakra-ui/react";
 import { LuCheck, LuLogOut, LuMonitor, LuMoon, LuSun, LuUser } from "react-icons/lu";
 
+import { AuthMethod } from "../gen/ajs/v1/auth_pb";
 import { Scope } from "../gen/ajs/v1/token_pb";
 import { useColorMode, type ColorMode } from "../colorMode";
 import { useSession } from "../useSession";
@@ -20,16 +21,21 @@ const scopeNames: Record<Scope, string> = {
 };
 
 // UserMenu is the User item pinned to the bottom of the rail. It opens a menu
-// with the namespace, the token's name and scopes, the theme, and Sign out.
+// with the namespace (and switcher for multi-namespace SSO users), the caller's
+// name and effective scopes, the theme, and Sign out.
 export function UserMenu() {
-  const { session, signOut } = useSession();
+  const { session, signOut, switchNamespace } = useSession();
   const { mode, setMode } = useColorMode();
+  const isSSO = session?.authMethod === AuthMethod.SSO;
+  const canSwitch = isSSO && (session?.availableNamespaces.length ?? 0) > 1;
   return (
     <Menu.Root
       positioning={{ placement: "right-end" }}
       onSelect={(d) => {
         if (d.value === "sign-out") {
           signOut();
+        } else if (d.value.startsWith("ns-")) {
+          void switchNamespace(d.value.slice(3));
         } else {
           setMode(d.value.replace("theme-", "") as ColorMode);
         }
@@ -63,10 +69,10 @@ export function UserMenu() {
                   {session.namespace}
                 </Text>
                 <Text color="fg.muted" fontSize="11px" mt="2">
-                  Token
+                  {isSSO ? "Signed in" : "Token"}
                 </Text>
-                <Text truncate>{session.tokenName}</Text>
-                <Flex gap="1" wrap="wrap" mt="2" role="group" aria-label="Token scopes">
+                <Text truncate>{isSSO ? session.displayName : session.tokenName}</Text>
+                <Flex gap="1" wrap="wrap" mt="2" role="group" aria-label={isSSO ? "Permissions" : "Token scopes"}>
                   {session.scopes.map((s) => (
                     <Badge key={s} size="sm" variant="subtle">
                       {scopeNames[s] ?? "unknown"}
@@ -74,6 +80,24 @@ export function UserMenu() {
                   ))}
                 </Flex>
               </Box>
+            )}
+            {canSwitch && session && (
+              <>
+                <Menu.Separator />
+                <Menu.ItemGroup>
+                  <Menu.ItemGroupLabel>Switch namespace</Menu.ItemGroupLabel>
+                  {session.availableNamespaces.map((ns) => (
+                    <Menu.Item key={ns} value={`ns-${ns}`}>
+                      {ns}
+                      {ns === session.namespace && (
+                        <Box as="span" ml="auto" aria-hidden display="inline-flex">
+                          <LuCheck />
+                        </Box>
+                      )}
+                    </Menu.Item>
+                  ))}
+                </Menu.ItemGroup>
+              </>
             )}
             <Menu.Separator />
             {modes.map((m) => (

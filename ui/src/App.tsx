@@ -1,9 +1,9 @@
-import { Button, Field, Flex, Heading, Input, Stack, Text } from "@chakra-ui/react";
+import { Button, Field, Flex, Heading, Input, Separator, Stack, Text } from "@chakra-ui/react";
 import type { Interceptor, Transport } from "@connectrpc/connect";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 
-import { webTransport } from "./api";
+import { fetchAuthProviders, webTransport, type AuthProviders } from "./api";
 import { lazyPage } from "./chunkReload";
 import { AppShell } from "./shell/AppShell";
 import { SessionProvider } from "./session";
@@ -45,7 +45,13 @@ export function App({ makeTransport = webTransport }: Props) {
         if (!ready) {
           return <Text color="fg.muted" textAlign="center" p="8">Loading…</Text>;
         }
-        return session ? <Shell /> : <SignIn />;
+        if (!session) {
+          return <SignIn />;
+        }
+        if (session.namespace === "") {
+          return <NoAccess />;
+        }
+        return <Shell />;
       }}
     </SessionProvider>
   );
@@ -106,11 +112,45 @@ function JobRedirect({ pane }: { pane?: "grid" | "graph" }) {
   return <Navigate to={{ pathname: `/jobs/${encodeURIComponent(name)}/overview`, search: query ? `?${query}` : "" }} replace />;
 }
 
+const ssoErrorMessages: Record<string, string> = {
+  domain_not_allowed: "Your Google Workspace domain is not allowed to sign in here.",
+  email_not_verified: "Your email address must be verified before signing in.",
+  account_disabled: "This account has been disabled. Contact a namespace admin.",
+  account_conflict: "This email is already linked to another account. Contact a namespace admin.",
+  provider_denied: "Sign-in was cancelled at the identity provider.",
+  invalid_state: "Your sign-in session expired. Please try again.",
+  invalid_callback: "Invalid sign-in response. Please try again.",
+  auth_failed: "Single sign-on failed. Please try again.",
+};
+
 function SignIn() {
   const { signIn } = useSession();
+  const { pathname, search } = useLocation();
   const [token, setToken] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const code = new URLSearchParams(search).get("auth_error");
+    return code ? (ssoErrorMessages[code] ?? ssoErrorMessages.auth_failed) : null;
+  });
   const [busy, setBusy] = useState(false);
+  const [authProviders, setAuthProviders] = useState<AuthProviders>({ providers: [], tokenLogin: true });
+
+  useEffect(() => {
+    let active = true;
+    void fetchAuthProviders().then((p) => {
+      if (active) setAuthProviders(p);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const nextTarget = (() => {
+    const params = new URLSearchParams(search);
+    params.delete("auth_error");
+    const q = params.toString();
+    return q ? `${pathname}?${q}` : pathname;
+  })();
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -126,31 +166,80 @@ function SignIn() {
         <Heading as="h1" size="xl">
           Agentic Job Scheduler
         </Heading>
-        <Stack as="form" gap="4" onSubmit={(e: FormEvent) => void submit(e)} p="6" borderWidth="1px" rounded="lg" bg="bg.panel">
-          <Field.Root required>
-            <Field.Label>
-              API token
-              <Input
-                type="password"
-                autoComplete="off"
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-                placeholder="ajs_…"
-              />
-            </Field.Label>
-          </Field.Root>
-          <Text color="fg.muted" fontSize="sm">
-            The token needs scope read. It is kept in this tab only.
-          </Text>
+        <Stack gap="4" p="6" borderWidth="1px" rounded="lg" bg="bg.panel">
+          {authProviders.providers.length > 0 && (
+            <Stack gap="2">
+              {authProviders.providers.map((p) => (
+                <Button
+                  key={p.id}
+                  asChild
+                  variant="solid"
+                  w="full"
+                >
+                  <a href={`/auth/login/${encodeURIComponent(p.id)}?next=${encodeURIComponent(nextTarget)}`}>
+                    Sign in with {p.name}
+                  </a>
+                </Button>
+              ))}
+            </Stack>
+          )}
+          {authProviders.providers.length > 0 && authProviders.tokenLogin && (
+            <Flex align="center" gap="3">
+              <Separator flex="1" />
+              <Text color="fg.muted" fontSize="xs">
+                or
+              </Text>
+              <Separator flex="1" />
+            </Flex>
+          )}
+          {authProviders.tokenLogin && (
+            <Stack as="form" gap="4" onSubmit={(e: FormEvent) => void submit(e)}>
+              <Field.Root required>
+                <Field.Label>
+                  API token
+                  <Input
+                    type="password"
+                    autoComplete="off"
+                    value={token}
+                    onChange={(e) => setToken(e.target.value)}
+                    placeholder="ajs_…"
+                  />
+                </Field.Label>
+              </Field.Root>
+              <Text color="fg.muted" fontSize="sm">
+                The token needs scope read. It is kept in this tab only.
+              </Text>
+              <Button type="submit" variant={authProviders.providers.length > 0 ? "outline" : "solid"} disabled={busy || token.trim() === ""}>
+                Sign in
+              </Button>
+            </Stack>
+          )}
           {error && (
             <Text role="alert" color="fg.error" fontSize="sm">
               {error}
             </Text>
           )}
-          <Button type="submit" disabled={busy || token.trim() === ""}>
-            Sign in
-          </Button>
         </Stack>
+      </Stack>
+    </Flex>
+  );
+}
+
+function NoAccess() {
+  const { session, signOut } = useSession();
+  return (
+    <Flex as="main" minH="100vh" align="center" justify="center" p="4" bg="bg">
+      <Stack gap="4" w="full" maxW="md" p="6" borderWidth="1px" rounded="lg" bg="bg.panel">
+        <Heading as="h1" size="lg">
+          No namespace access
+        </Heading>
+        <Text color="fg.muted" fontSize="sm">
+          Signed in as {session?.displayName || "your account"}, but you do not currently have permission on any namespace.
+          Ask a namespace admin to grant you a role in OpenFGA.
+        </Text>
+        <Button onClick={signOut} variant="outline" alignSelf="flex-start">
+          Sign out
+        </Button>
       </Stack>
     </Flex>
   );

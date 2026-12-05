@@ -2,7 +2,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Interceptor, Transport } from "@connectrpc/connect";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { bearer, errorMessage, makeClients, tokenStore } from "./api";
+import { bearer, errorMessage, logoutSSO, makeClients, tokenStore } from "./api";
+import { AuthMethod } from "./gen/ajs/v1/auth_pb";
 import { SessionContext, type Session } from "./useSession";
 
 type Props = {
@@ -10,14 +11,16 @@ type Props = {
   children: (state: { ready: boolean; session: Session | null }) => ReactNode;
 };
 
-// SessionProvider holds the API token and the caller's namespace. A stored
-// token is checked with WhoAmI on load; a rejected token signs the user out.
+// SessionProvider holds either an API token or an HttpOnly SSO session. On
+// mount it always probes WhoAmI so an active SSO cookie session is picked up
+// automatically; a rejected credential returns the user to sign-in.
 export function SessionProvider({ makeTransport, children }: Props) {
   const [session, setSession] = useState<Session | null>(null);
   const [epoch, setEpoch] = useState(0);
   const queryClient = useQueryClient();
-  const [ready, setReady] = useState(() => tokenStore.get() === null);
+  const [ready, setReady] = useState(false);
   const signOutRef = useRef<() => void>(() => {});
+  const authMethodRef = useRef<AuthMethod>(AuthMethod.UNSPECIFIED);
 
   const clients = useMemo(
     () => makeClients(makeTransport(bearer(tokenStore.get, () => signOutRef.current()))),
@@ -25,9 +28,14 @@ export function SessionProvider({ makeTransport, children }: Props) {
   );
 
   const signOut = useCallback(() => {
+    const wasSSO = authMethodRef.current === AuthMethod.SSO;
+    authMethodRef.current = AuthMethod.UNSPECIFIED;
     tokenStore.clear();
+    if (wasSSO) {
+      void logoutSSO();
+    }
     // Drop every cached and in-flight query, so the next sign-in cannot reuse
-    // an answer fetched with this token.
+    // an answer fetched with this session.
     void queryClient.cancelQueries();
     queryClient.clear();
     setSession(null);
@@ -41,16 +49,27 @@ export function SessionProvider({ makeTransport, children }: Props) {
     const res = await clients.auth.whoAmI({});
     void queryClient.cancelQueries();
     queryClient.clear();
+    const method = res.authMethod === AuthMethod.UNSPECIFIED ? AuthMethod.TOKEN : res.authMethod;
+    authMethodRef.current = method;
     setEpoch((n) => n + 1);
-    setSession({ namespace: res.namespace, tokenId: res.tokenId, tokenName: res.tokenName, scopes: res.scopes });
+    setSession({
+      namespace: res.namespace,
+      tokenId: res.tokenId,
+      tokenName: res.tokenName,
+      scopes: res.scopes,
+      authMethod: method,
+      userId: res.userId,
+      displayName: res.displayName,
+      availableNamespaces: res.availableNamespaces.length > 0 ? res.availableNamespaces : res.namespace ? [res.namespace] : [],
+    });
   }, [clients, queryClient]);
 
   useEffect(() => {
-    if (tokenStore.get() === null) {
-      return;
-    }
     whoAmI()
-      .catch(() => tokenStore.clear())
+      .catch(() => {
+        tokenStore.clear();
+        setSession(null);
+      })
       .finally(() => setReady(true));
   }, [whoAmI]);
 
@@ -68,6 +87,33 @@ export function SessionProvider({ makeTransport, children }: Props) {
     [whoAmI],
   );
 
-  const value = useMemo(() => ({ clients, session, epoch, signIn, signOut }), [clients, session, epoch, signIn, signOut]);
+  const switchNamespace = useCallback(
+    async (namespace: string): Promise<string | null> => {
+      try {
+        const res = await clients.auth.switchNamespace({ namespace });
+        void queryClient.cancelQueries();
+        queryClient.clear();
+        setEpoch((n) => n + 1);
+        setSession((prev) =>
+          prev
+            ? {
+                ...prev,
+                namespace: res.namespace,
+                scopes: res.scopes,
+              }
+            : prev,
+        );
+        return null;
+      } catch (err) {
+        return errorMessage(err);
+      }
+    },
+    [clients, queryClient],
+  );
+
+  const value = useMemo(
+    () => ({ clients, session, epoch, signIn, signOut, switchNamespace }),
+    [clients, session, epoch, signIn, signOut, switchNamespace],
+  );
   return <SessionContext.Provider value={value}>{children({ ready, session })}</SessionContext.Provider>;
 }
