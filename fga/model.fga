@@ -1,0 +1,33 @@
+model
+  schema 1.1
+
+type user
+
+type group
+  relations
+    define member: [user, group#member]
+
+type namespace
+  relations
+    define admin: [user, group#member]
+    define approver: [user, group#member]
+    define runner: [user, group#member]
+    define viewer: [user, group#member]
+
+    define can_admin: admin
+    define can_approve: approver or admin
+    define can_run: runner or admin
+    define can_read: viewer or runner or approver or admin
+
+type job
+  relations
+    define namespace: [namespace]
+    define admin: [user, group#member] or admin from namespace
+    define approver: [user, group#member] or approver from namespace
+    define runner: [user, group#member] or runner from namespace
+    define viewer: [user, group#member] or viewer from namespace
+
+    define can_admin: admin
+    define can_approve: approver or admin
+    define can_run: runner or admin
+    define can_read: viewer or runner or approver or admin

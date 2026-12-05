@@ -1,0 +1,90 @@
+name: ajs-authorization-model
+model_file: ./model.fga
+
+tuples:
+  - user: user:alice
+    relation: admin
+    object: namespace:ns-a
+  - user: user:bob
+    relation: approver
+    object: namespace:ns-a
+  - user: user:carol
+    relation: runner
+    object: namespace:ns-a
+  - user: user:dave
+    relation: viewer
+    object: namespace:ns-a
+  - user: user:erin
+    relation: member
+    object: group:ops
+  - user: group:ops#member
+    relation: runner
+    object: namespace:ns-b
+  - user: namespace:ns-a
+    relation: namespace
+    object: job:job-1
+
+tests:
+  - name: namespace role hierarchy
+    check:
+      - user: user:alice
+        object: namespace:ns-a
+        assertions:
+          can_admin: true
+          can_approve: true
+          can_run: true
+          can_read: true
+      - user: user:bob
+        object: namespace:ns-a
+        assertions:
+          can_admin: false
+          can_approve: true
+          can_run: false
+          can_read: true
+      - user: user:carol
+        object: namespace:ns-a
+        assertions:
+          can_admin: false
+          can_approve: false
+          can_run: true
+          can_read: true
+      - user: user:dave
+        object: namespace:ns-a
+        assertions:
+          can_admin: false
+          can_approve: false
+          can_run: false
+          can_read: true
+
+  - name: cross-namespace isolation
+    check:
+      - user: user:alice
+        object: namespace:ns-b
+        assertions:
+          can_admin: false
+          can_read: false
+
+  - name: group inheritance
+    check:
+      - user: user:erin
+        object: namespace:ns-b
+        assertions:
+          can_run: true
+          can_read: true
+          can_approve: false
+          can_admin: false
+
+  - name: job inherits namespace permissions
+    check:
+      - user: user:dave
+        object: job:job-1
+        assertions:
+          can_read: true
+          can_run: false
+      - user: user:alice
+        object: job:job-1
+        assertions:
+          can_admin: true
+          can_approve: true
+          can_run: true
+          can_read: true

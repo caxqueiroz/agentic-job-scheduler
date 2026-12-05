@@ -57,6 +57,12 @@ services:
       temporal:
         condition: service_started
 
+  openfga:
+    image: openfga/openfga:v1.8.9
+    command: ["run", "--datastore-engine=memory"]
+    ports:
+      - "127.0.0.1:8083:8080"
+
   api:
     <<: *go-service
     build:
@@ -73,6 +79,16 @@ services:
       TEMPORAL_TASK_QUEUE: ajs-orchestrator
       # Run alerts link to the UI's local address.
       AJS_UI_URL: http://localhost:3000
+      # OpenFGA permissions store (local dev auto-syncs fga/model.json).
+      AJS_FGA_URL: http://openfga:8080
+      AJS_FGA_AUTO_SYNC: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      temporal:
+        condition: service_started
+      openfga:
+        condition: service_started
     ports:
       - "127.0.0.1:8080:8080"
       - "127.0.0.1:9090:9090"

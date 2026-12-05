@@ -13,6 +13,9 @@ services:
   temporal-ui:
     ports: !override
       - "127.0.0.1::8080"
+  openfga:
+    ports: !override
+      - "127.0.0.1::8080"
   api:
     environment:
       # A test key (base64 of 32 bytes of 0x01), not a secret: it seals the
