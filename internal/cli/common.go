@@ -186,6 +186,7 @@ type clients struct {
 
 	calendars     ajsv1connect.CalendarServiceClient
 	notifications ajsv1connect.NotificationServiceClient
+	access        ajsv1connect.AccessServiceClient
 }
 
 // apiURL resolves the API URL: --api, $AJS_API_URL, the stored login, then
@@ -231,6 +232,7 @@ func newClients(env Env, url, token string) *clients {
 
 		calendars:     ajsv1connect.NewCalendarServiceClient(env.HTTP, url, opt),
 		notifications: ajsv1connect.NewNotificationServiceClient(env.HTTP, url, opt),
+		access:        ajsv1connect.NewAccessServiceClient(env.HTTP, url, opt),
 	}
 }
 

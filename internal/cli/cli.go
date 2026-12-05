@@ -33,6 +33,8 @@ commands:
   explain RUN      explain why a run failed
   calendar         manage business calendars (see: ajs calendar help)
   notifications    manage Slack alerts (see: ajs notifications help)
+  access           manage OpenFGA namespace roles (see: ajs access help)
+  fga sync         sync the embedded OpenFGA authorization model
   token create     mint an API token (see: ajs token create -h)
   version          print the ajs version
   help             show this help
@@ -127,6 +129,7 @@ var commands = map[string]command{
 	"explain":       explainCmd,
 	"calendar":      calendarCmd,
 	"notifications": notificationsCmd,
+	"access":        accessCmd,
 }
 
 // RunContext is RunEnv with a context; cancelling it stops waits and
@@ -145,6 +148,8 @@ func RunContext(ctx context.Context, args []string, stdout, stderr io.Writer, lo
 	case "help", "-h", "--help":
 		_, _ = fmt.Fprint(stdout, usage)
 		return exitOK
+	case "fga":
+		return fgaCmd(ctx, args[1:], stdout, stderr, env)
 	case "token":
 		if len(args) < 2 || args[1] != "create" {
 			_, _ = fmt.Fprint(stderr, "usage: ajs token create [flags]\n")
