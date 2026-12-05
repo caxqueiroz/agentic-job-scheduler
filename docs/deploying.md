@@ -234,3 +234,60 @@ loop intervals and red when it is older than 10. A replica that dies leaves
 its rows behind; rows older than 1 day are pruned. A component with no row
 yet shows as unknown ("no pass yet"), and the Slack sender shows as off when
 `AJS_SECRET_KEY` is not set.
+
+## Single sign-on (Google OIDC) and OpenFGA
+
+Browser users can sign in with Google Workspace while permissions are evaluated
+live against OpenFGA (`fga/model.fga`). API tokens (`ajs_...`) stay unchanged
+for the CLI, MCP server, Python workers and automation.
+
+### 1. OpenFGA
+
+Run OpenFGA on a private network with a dedicated Postgres database and
+preshared token authentication (`--authn-method=preshared`):
+
+```bash
+openfga migrate --datastore-engine postgres --datastore-uri "$OPENFGA_DATABASE_URL"
+openfga run --datastore-engine postgres --datastore-uri "$OPENFGA_DATABASE_URL" \
+  --authn-method preshared --authn-preshared-keys "$AJS_FGA_API_TOKEN"
+```
+
+Sync the embedded authorization model once per release (prints `store_id` and
+`model_id` to pin in production):
+
+```bash
+AJS_FGA_URL=http://openfga:8080 AJS_FGA_API_TOKEN=... ajs fga sync
+```
+
+### 2. Google Cloud OAuth 2.0 client
+
+Create an **Internal** (Google Workspace) Web Application OAuth client in
+Google Cloud Console with:
+
+- **Authorized redirect URI:** `https://<your-ui-host>/auth/callback/google`
+- **Scopes:** `openid`, `email`, `profile`
+
+### 3. API environment variables
+
+| Variable | Required | Default | Meaning |
+|----------|----------|---------|---------|
+| `AJS_FGA_URL` | Yes | *(off)* | Internal OpenFGA HTTP API URL |
+| `AJS_FGA_API_TOKEN` | Prod | *(empty)* | Bearer token for OpenFGA preshared auth |
+| `AJS_FGA_STORE_ID` | Prod | *(auto if sync)* | OpenFGA store ID |
+| `AJS_FGA_MODEL_ID` | Prod | *(auto if sync)* | Pinned OpenFGA authorization model ID |
+| `AJS_FGA_AUTO_SYNC` | Local | `false` | Create store and sync `fga/model.json` at startup |
+| `AJS_SECRET_KEY` | Yes | *(none)* | Base64 of 32 bytes; seals the OIDC state cookie (and Slack webhooks) |
+| `AJS_UI_URL` | Yes | *(none)* | External UI origin (`https://...` enables `Secure` + `__Host-` cookies) |
+| `AJS_OIDC_GOOGLE_CLIENT_ID` | Yes | *(off)* | Google OAuth client ID |
+| `AJS_OIDC_GOOGLE_CLIENT_SECRET` | Yes | *(off)* | Google OAuth client secret |
+| `AJS_OIDC_GOOGLE_ALLOWED_DOMAINS` | Yes | *(none)* | Comma-separated Google Workspace `hd` allowlist (e.g. `example.test`) |
+| `AJS_SSO_DEFAULT_NAMESPACE` | No | `default` | Namespace where first-time allowed-domain users get `viewer` |
+| `AJS_SSO_ADMIN_EMAILS` | No | *(empty)* | Bootstrap admin emails granted `admin` on first sign-in (remove after bootstrap) |
+| `AJS_SESSION_TTL` | No | `8h` | Browser session idle lifetime |
+| `AJS_SESSION_MAX_AGE` | No | `24h` | Browser session absolute maximum lifetime |
+| `AJS_TOKEN_LOGIN_ENABLED` | No | `true` | Show the API token sign-in form alongside SSO in the UI |
+
+On a user's first verified sign-in from an allowed Google Workspace domain, the
+API writes `(user:<id>, viewer, namespace:<default>)` in OpenFGA and sets
+`users.provisioned_at`. Subsequent sign-ins never re-grant roles revoked by an
+admin. Manage roles from **Admin → Access** in the UI or `ajs access`.
