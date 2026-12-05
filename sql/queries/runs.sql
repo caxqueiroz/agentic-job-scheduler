@@ -311,14 +311,16 @@ WHERE namespace_id = @namespace_id AND run_id = @run_id;
 -- Records an approval step. Only a waiting approval changes, so the first
 -- outcome the workflow recorded is kept and repeated writes are harmless.
 INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at,
-                       decided_by_token_id, decided_by_name, decided_at, comment, request_id)
+                       decided_by_token_id, decided_by_user_id, decided_by_name, decided_at, comment, request_id)
 SELECT r.namespace_id, r.id, @task_id, @message, @status, @on_timeout, sqlc.narg(expires_at)::timestamptz,
-       @requested_at, sqlc.narg(decided_by_token_id)::uuid, sqlc.narg(decided_by_name)::text,
-       sqlc.narg(decided_at)::timestamptz, sqlc.narg(comment)::text, sqlc.narg(request_id)::text
+       @requested_at, sqlc.narg(decided_by_token_id)::uuid, sqlc.narg(decided_by_user_id)::uuid,
+       sqlc.narg(decided_by_name)::text, sqlc.narg(decided_at)::timestamptz,
+       sqlc.narg(comment)::text, sqlc.narg(request_id)::text
 FROM runs r WHERE r.namespace_id = @namespace_id AND r.id = @run_id
 ON CONFLICT (run_id, task_id) DO UPDATE SET
     status = EXCLUDED.status,
     decided_by_token_id = EXCLUDED.decided_by_token_id,
+    decided_by_user_id = EXCLUDED.decided_by_user_id,
     decided_by_name = EXCLUDED.decided_by_name,
     decided_at = EXCLUDED.decided_at,
     comment = EXCLUDED.comment,

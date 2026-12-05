@@ -35,13 +35,20 @@ const (
 const (
 	// AuthServiceWhoAmIProcedure is the fully-qualified name of the AuthService's WhoAmI RPC.
 	AuthServiceWhoAmIProcedure = "/ajs.v1.AuthService/WhoAmI"
+	// AuthServiceSwitchNamespaceProcedure is the fully-qualified name of the AuthService's
+	// SwitchNamespace RPC.
+	AuthServiceSwitchNamespaceProcedure = "/ajs.v1.AuthService/SwitchNamespace"
 )
 
 // AuthServiceClient is a client for the ajs.v1.AuthService service.
 type AuthServiceClient interface {
-	// WhoAmI returns the namespace and scopes of the caller's token. The UI
-	// calls it to sign in. Requires scope read.
+	// WhoAmI returns the caller's active namespace, effective scopes, identity,
+	// and accessible namespaces. Works for both API tokens and SSO sessions
+	// (including SSO sessions that do not yet have access to any namespace).
 	WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error)
+	// SwitchNamespace changes the active namespace of an SSO session after
+	// verifying can_read in OpenFGA. Rejected for API tokens.
+	SwitchNamespace(context.Context, *connect.Request[v1.SwitchNamespaceRequest]) (*connect.Response[v1.SwitchNamespaceResponse], error)
 }
 
 // NewAuthServiceClient constructs a client for the ajs.v1.AuthService service. By default, it uses
@@ -61,12 +68,19 @@ func NewAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(authServiceMethods.ByName("WhoAmI")),
 			connect.WithClientOptions(opts...),
 		),
+		switchNamespace: connect.NewClient[v1.SwitchNamespaceRequest, v1.SwitchNamespaceResponse](
+			httpClient,
+			baseURL+AuthServiceSwitchNamespaceProcedure,
+			connect.WithSchema(authServiceMethods.ByName("SwitchNamespace")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // authServiceClient implements AuthServiceClient.
 type authServiceClient struct {
-	whoAmI *connect.Client[v1.WhoAmIRequest, v1.WhoAmIResponse]
+	whoAmI          *connect.Client[v1.WhoAmIRequest, v1.WhoAmIResponse]
+	switchNamespace *connect.Client[v1.SwitchNamespaceRequest, v1.SwitchNamespaceResponse]
 }
 
 // WhoAmI calls ajs.v1.AuthService.WhoAmI.
@@ -74,11 +88,20 @@ func (c *authServiceClient) WhoAmI(ctx context.Context, req *connect.Request[v1.
 	return c.whoAmI.CallUnary(ctx, req)
 }
 
+// SwitchNamespace calls ajs.v1.AuthService.SwitchNamespace.
+func (c *authServiceClient) SwitchNamespace(ctx context.Context, req *connect.Request[v1.SwitchNamespaceRequest]) (*connect.Response[v1.SwitchNamespaceResponse], error) {
+	return c.switchNamespace.CallUnary(ctx, req)
+}
+
 // AuthServiceHandler is an implementation of the ajs.v1.AuthService service.
 type AuthServiceHandler interface {
-	// WhoAmI returns the namespace and scopes of the caller's token. The UI
-	// calls it to sign in. Requires scope read.
+	// WhoAmI returns the caller's active namespace, effective scopes, identity,
+	// and accessible namespaces. Works for both API tokens and SSO sessions
+	// (including SSO sessions that do not yet have access to any namespace).
 	WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error)
+	// SwitchNamespace changes the active namespace of an SSO session after
+	// verifying can_read in OpenFGA. Rejected for API tokens.
+	SwitchNamespace(context.Context, *connect.Request[v1.SwitchNamespaceRequest]) (*connect.Response[v1.SwitchNamespaceResponse], error)
 }
 
 // NewAuthServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -94,10 +117,18 @@ func NewAuthServiceHandler(svc AuthServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(authServiceMethods.ByName("WhoAmI")),
 		connect.WithHandlerOptions(opts...),
 	)
+	authServiceSwitchNamespaceHandler := connect.NewUnaryHandler(
+		AuthServiceSwitchNamespaceProcedure,
+		svc.SwitchNamespace,
+		connect.WithSchema(authServiceMethods.ByName("SwitchNamespace")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/ajs.v1.AuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AuthServiceWhoAmIProcedure:
 			authServiceWhoAmIHandler.ServeHTTP(w, r)
+		case AuthServiceSwitchNamespaceProcedure:
+			authServiceSwitchNamespaceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -109,4 +140,8 @@ type UnimplementedAuthServiceHandler struct{}
 
 func (UnimplementedAuthServiceHandler) WhoAmI(context.Context, *connect.Request[v1.WhoAmIRequest]) (*connect.Response[v1.WhoAmIResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.AuthService.WhoAmI is not implemented"))
+}
+
+func (UnimplementedAuthServiceHandler) SwitchNamespace(context.Context, *connect.Request[v1.SwitchNamespaceRequest]) (*connect.Response[v1.SwitchNamespaceResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("ajs.v1.AuthService.SwitchNamespace is not implemented"))
 }

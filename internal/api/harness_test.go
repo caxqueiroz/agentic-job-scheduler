@@ -225,6 +225,7 @@ func (b bearer) WrapStreamingHandler(next connect.StreamingHandlerFunc) connect.
 }
 
 type clients struct {
+	access        ajsv1connect.AccessServiceClient
 	auth          ajsv1connect.AuthServiceClient
 	calendars     ajsv1connect.CalendarServiceClient
 	health        ajsv1connect.HealthServiceClient
@@ -242,6 +243,7 @@ func (h *harness) clients(token string, opts ...connect.ClientOption) clients {
 	opts = append(opts, connect.WithInterceptors(bearer(token)))
 	c, u := h.srv.Client(), h.srv.URL
 	return clients{
+		access:        ajsv1connect.NewAccessServiceClient(c, u, opts...),
 		auth:          ajsv1connect.NewAuthServiceClient(c, u, opts...),
 		calendars:     ajsv1connect.NewCalendarServiceClient(c, u, opts...),
 		health:        ajsv1connect.NewHealthServiceClient(c, u, opts...),

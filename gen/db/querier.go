@@ -53,9 +53,14 @@ type Querier interface {
 	// Finished runs created since from, by outcome, per job.
 	CountRunOutcomesForJobs(ctx context.Context, arg CountRunOutcomesForJobsParams) ([]CountRunOutcomesForJobsRow, error)
 	CreateToken(ctx context.Context, arg CreateTokenParams) (ApiToken, error)
+	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
+	CreateUserIdentity(ctx context.Context, arg CreateUserIdentityParams) error
+	CreateUserSession(ctx context.Context, arg CreateUserSessionParams) (UserSession, error)
 	DeleteCalendar(ctx context.Context, arg DeleteCalendarParams) (int64, error)
 	DeleteCalendarHolidaysInRange(ctx context.Context, arg DeleteCalendarHolidaysInRangeParams) error
+	DeleteExpiredUserSessions(ctx context.Context) error
 	DeleteNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (int64, error)
+	DisableUser(ctx context.Context, id uuid.UUID) (User, error)
 	// Alerts still waiting to be sent are never sent once the settings are gone.
 	DropPendingNotifications(ctx context.Context, namespaceID uuid.UUID) (int64, error)
 	// Queues a calendar_coverage_ending alert; the dedupe key holds the
@@ -105,6 +110,7 @@ type Querier interface {
 	GetJobVersion(ctx context.Context, arg GetJobVersionParams) (JobVersion, error)
 	GetJobVersionByID(ctx context.Context, arg GetJobVersionByIDParams) (JobVersion, error)
 	GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, error)
+	GetNamespaceByName(ctx context.Context, name string) (Namespace, error)
 	GetNotificationSettings(ctx context.Context, namespaceID uuid.UUID) (NotificationSetting, error)
 	GetRun(ctx context.Context, arg GetRunParams) (GetRunRow, error)
 	// What a run alert says, read at send time: never inputs, outputs or error
@@ -138,6 +144,10 @@ type Querier interface {
 	// Authentication lookup. This is the one query not filtered by namespace:
 	// it is how the caller's namespace is found.
 	GetTokenByHash(ctx context.Context, tokenHash []byte) (GetTokenByHashRow, error)
+	GetUserByID(ctx context.Context, id uuid.UUID) (User, error)
+	GetUserByIdentity(ctx context.Context, arg GetUserByIdentityParams) (User, error)
+	GetUserSessionByHash(ctx context.Context, sessionHash []byte) (GetUserSessionByHashRow, error)
+	GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]User, error)
 	// Looks a webhook up by the namespace name and id from its URL. A webhook of
 	// another namespace is never found.
 	GetWebhookForDelivery(ctx context.Context, arg GetWebhookForDeliveryParams) (GetWebhookForDeliveryRow, error)
@@ -199,6 +209,7 @@ type Querier interface {
 	// Every live (not deleted) schedule of the namespace, paused ones included,
 	// with its job's name and the scheduled version number.
 	ListNamespaceSchedules(ctx context.Context, namespaceID uuid.UUID) ([]ListNamespaceSchedulesRow, error)
+	ListNamespacesByIDs(ctx context.Context, ids []uuid.UUID) ([]Namespace, error)
 	// Namespaces with alerts due by @now. The sender then claims one namespace
 	// at a time.
 	ListNotificationNamespaces(ctx context.Context, now time.Time) ([]uuid.UUID, error)
@@ -230,6 +241,7 @@ type Querier interface {
 	// Never tried or least recently failed first, so every unsynced schedule
 	// gets its turn however many keep failing.
 	ListUnsyncedSchedules(ctx context.Context, arg ListUnsyncedSchedulesParams) ([]uuid.UUID, error)
+	ListUsersByQuery(ctx context.Context, arg ListUsersByQueryParams) ([]User, error)
 	// ListRuns for the waiting filters. It starts from the runs that wait (the
 	// small side, through approvals_namespace_status_idx and event_waits_waiting_idx)
 	// and not from the newest runs. With both flags set, a run waiting for either
@@ -258,6 +270,7 @@ type Querier interface {
 	MarkRunStarted(ctx context.Context, arg MarkRunStartedParams) (string, error)
 	// Leaves updated_at alone: the check window counts from the delete.
 	MarkScheduleTombstoneChecked(ctx context.Context, arg MarkScheduleTombstoneCheckedParams) error
+	MarkUserProvisioned(ctx context.Context, id uuid.UUID) error
 	// Writes the run's terminal status. A run that is already terminal keeps
 	// its status, so a repeated write never changes the outcome. Returns the
 	// row only for the write that ended the run, so it is counted once.
@@ -282,8 +295,10 @@ type Querier interface {
 	// Schedules a claimed alert's next attempt, under the same check as
 	// FinishNotification.
 	RetryNotification(ctx context.Context, arg RetryNotificationParams) (int64, error)
+	RevokeAllUserSessions(ctx context.Context, userID uuid.UUID) error
 	RevokeJobWebhooks(ctx context.Context, arg RevokeJobWebhooksParams) (int64, error)
 	RevokeToken(ctx context.Context, arg RevokeTokenParams) (ApiToken, error)
+	RevokeUserSessionByHash(ctx context.Context, sessionHash []byte) error
 	SetCalendarHolidaysThrough(ctx context.Context, arg SetCalendarHolidaysThroughParams) (Calendar, error)
 	SetJobLatestVersion(ctx context.Context, arg SetJobLatestVersionParams) error
 	SetSchedulePaused(ctx context.Context, arg SetSchedulePausedParams) (JobSchedule, error)
@@ -299,9 +314,13 @@ type Querier interface {
 	TouchJobWebhook(ctx context.Context, arg TouchJobWebhookParams) error
 	// Records use at most once a minute per token.
 	TouchToken(ctx context.Context, arg TouchTokenParams) error
+	TouchUserSession(ctx context.Context, arg TouchUserSessionParams) error
 	// The reconciler's lock: a job another replica is syncing is skipped.
 	TryLockSchedule(ctx context.Context, arg TryLockScheduleParams) (JobSchedule, error)
 	UpdateCalendarWeekend(ctx context.Context, arg UpdateCalendarWeekendParams) (Calendar, error)
+	UpdateUserIdentityEmail(ctx context.Context, arg UpdateUserIdentityEmailParams) error
+	UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (User, error)
+	UpdateUserSessionNamespace(ctx context.Context, arg UpdateUserSessionNamespaceParams) (int64, error)
 	// Records an approval step. Only a waiting approval changes, so the first
 	// outcome the workflow recorded is kept and repeated writes are harmless.
 	UpsertApproval(ctx context.Context, arg UpsertApprovalParams) error

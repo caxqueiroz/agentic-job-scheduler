@@ -36,6 +36,17 @@ func (q *Queries) GetNamespace(ctx context.Context, id uuid.UUID) (Namespace, er
 	return i, err
 }
 
+const getNamespaceByName = `-- name: GetNamespaceByName :one
+SELECT id, name, created_at FROM namespaces WHERE name = $1
+`
+
+func (q *Queries) GetNamespaceByName(ctx context.Context, name string) (Namespace, error) {
+	row := q.db.QueryRow(ctx, getNamespaceByName, name)
+	var i Namespace
+	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	return i, err
+}
+
 const listNamespaceIDs = `-- name: ListNamespaceIDs :many
 SELECT id FROM namespaces ORDER BY id
 `
@@ -54,6 +65,32 @@ func (q *Queries) ListNamespaceIDs(ctx context.Context) ([]uuid.UUID, error) {
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamespacesByIDs = `-- name: ListNamespacesByIDs :many
+SELECT id, name, created_at FROM namespaces
+WHERE id = ANY($1::uuid[])
+ORDER BY name
+`
+
+func (q *Queries) ListNamespacesByIDs(ctx context.Context, ids []uuid.UUID) ([]Namespace, error) {
+	rows, err := q.db.Query(ctx, listNamespacesByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Namespace{}
+	for rows.Next() {
+		var i Namespace
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

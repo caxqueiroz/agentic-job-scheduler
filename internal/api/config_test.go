@@ -116,3 +116,56 @@ func TestConfigFailureClassifierInterval(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigSSOAndFGA(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://example.test/ajs")
+	validKey := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{9}, 32))
+
+	t.Run("complete google sso config", func(t *testing.T) {
+		t.Setenv("AJS_SECRET_KEY", validKey)
+		t.Setenv("AJS_UI_URL", "https://ajs.example.test/")
+		t.Setenv("AJS_FGA_URL", "http://openfga:8080/")
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_ID", "cid")
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_SECRET", "csec")
+		t.Setenv("AJS_OIDC_GOOGLE_ALLOWED_DOMAINS", "Example.Test, sub.example.test ")
+		t.Setenv("AJS_SSO_ADMIN_EMAILS", "Admin@Example.Test")
+		cfg, err := api.ConfigFromEnv()
+		if err != nil {
+			t.Fatalf("ConfigFromEnv: %v", err)
+		}
+		if cfg.FGAURL != "http://openfga:8080" || len(cfg.GoogleAllowedDomains) != 2 || cfg.GoogleAllowedDomains[0] != "example.test" {
+			t.Fatalf("unexpected cfg: %+v", cfg)
+		}
+		if len(cfg.SSOAdminEmails) != 1 || cfg.SSOAdminEmails[0] != "admin@example.test" {
+			t.Fatalf("admin emails = %v", cfg.SSOAdminEmails)
+		}
+	})
+
+	t.Run("partial google sso rejected", func(t *testing.T) {
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_ID", "cid")
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_SECRET", "")
+		if _, err := api.ConfigFromEnv(); err == nil {
+			t.Fatal("expected error when secret missing")
+		}
+	})
+
+	t.Run("missing allowed domains rejected", func(t *testing.T) {
+		t.Setenv("AJS_SECRET_KEY", validKey)
+		t.Setenv("AJS_UI_URL", "https://ajs.example.test")
+		t.Setenv("AJS_FGA_URL", "http://openfga:8080")
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_ID", "cid")
+		t.Setenv("AJS_OIDC_GOOGLE_CLIENT_SECRET", "csec")
+		t.Setenv("AJS_OIDC_GOOGLE_ALLOWED_DOMAINS", "")
+		if _, err := api.ConfigFromEnv(); err == nil || !strings.Contains(err.Error(), "AJS_OIDC_GOOGLE_ALLOWED_DOMAINS") {
+			t.Fatalf("err = %v, want AJS_OIDC_GOOGLE_ALLOWED_DOMAINS error", err)
+		}
+	})
+
+	t.Run("session max age shorter than ttl rejected", func(t *testing.T) {
+		t.Setenv("AJS_SESSION_TTL", "12h")
+		t.Setenv("AJS_SESSION_MAX_AGE", "4h")
+		if _, err := api.ConfigFromEnv(); err == nil {
+			t.Fatal("expected error when max age < ttl")
+		}
+	})
+}

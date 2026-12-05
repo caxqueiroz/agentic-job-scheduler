@@ -53,9 +53,16 @@ func (s *RunServer) decide(ctx context.Context, runIDText, taskID, comment, deci
 	if len(comment) > maxCommentBytes {
 		return "", invalidArgument("comment is longer than %d bytes", maxCommentBytes)
 	}
-	tok, err := s.q.GetToken(ctx, db.GetTokenParams{NamespaceID: p.NamespaceID, ID: p.TokenID})
-	if err != nil {
-		return "", s.internalError(ctx, "look up the caller's token failed", err)
+	decider := runs.Decider{Name: p.ActorName()}
+	if p.IsSession() {
+		decider.UserID = p.UserID.String()
+	} else {
+		tok, err := s.q.GetToken(ctx, db.GetTokenParams{NamespaceID: p.NamespaceID, ID: p.TokenID})
+		if err != nil {
+			return "", s.internalError(ctx, "look up the caller's token failed", err)
+		}
+		decider.TokenID = p.TokenID.String()
+		decider.Name = tok.Name
 	}
 	reqID, err := uuid.NewV7()
 	if err != nil {
@@ -63,7 +70,7 @@ func (s *RunServer) decide(ctx context.Context, runIDText, taskID, comment, deci
 	}
 	sig := runs.ApprovalSignal{
 		RequestID: reqID.String(), TaskID: taskID, Decision: decision, Comment: comment,
-		DecidedBy:   runs.Decider{TokenID: p.TokenID.String(), Name: tok.Name},
+		DecidedBy:   decider,
 		SubmittedAt: time.Now().UTC(),
 	}
 	switch err := s.runs.SubmitDecision(ctx, p.NamespaceID, runID, sig); {
@@ -78,7 +85,7 @@ func (s *RunServer) decide(ctx context.Context, runIDText, taskID, comment, deci
 	}
 	s.logger.InfoContext(ctx, "approval decision submitted", "namespace_id", p.NamespaceID.String(),
 		"run_id", runID.String(), "task_id", taskID, "decision", decision, "request_id", sig.RequestID,
-		"token_id", p.TokenID.String())
+		"actor_id", p.ActorID().String())
 	return sig.RequestID, nil
 }
 

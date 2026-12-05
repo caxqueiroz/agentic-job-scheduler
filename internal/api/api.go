@@ -59,6 +59,19 @@ type Deps struct {
 	Temporal TemporalHealth
 	// OrchestratorTaskQueue is the queue the orchestrator polls.
 	OrchestratorTaskQueue string
+	// Authorizer checks and manages OpenFGA permissions for SSO sessions.
+	// Nil disables SSO authorization and AccessService.
+	Authorizer auth.Authorizer
+	// Sessions resolves HttpOnly browser session cookies. When nil and
+	// Authorizer is non-nil, a Postgres-backed SessionStore is created.
+	Sessions auth.SessionStore
+	// SessionTTL and SessionMaxAge bound browser SSO session lifetimes.
+	SessionTTL    time.Duration
+	SessionMaxAge time.Duration
+	// SecureCookies uses __Host- cookie names and the Secure attribute.
+	SecureCookies bool
+	// AuthRoutes, when non-nil, mounts HTTP SSO routes (/auth/*) on mux.
+	AuthRoutes func(mux *http.ServeMux)
 }
 
 // Register mounts every API service on mux. Each call passes through, from
@@ -93,11 +106,16 @@ func newHandlers(d Deps) (*handlers, error) {
 			return nil, err
 		}
 	}
+	sessions := d.Sessions
+	if sessions == nil && d.Authorizer != nil {
+		sessions = NewSessionStore(q, d.SessionTTL, d.SessionMaxAge, now)
+	}
 	return &handlers{
 		pool: d.Pool, q: q, runs: d.Runs, logger: d.Logger, schemas: newSchemaCache(1024),
 		logs: logs, taskQueueOverride: d.TaskQueueOverride, schedules: d.Schedules, summaries: d.Summaries, now: now,
 		secretKey: d.SecretKey, slack: d.Slack, notifyMetrics: notifyMetrics,
 		temporal: d.Temporal, orchestratorQueue: d.OrchestratorTaskQueue,
+		authorizer: d.Authorizer, sessions: sessions, secureCookies: d.SecureCookies, authRoutes: d.AuthRoutes,
 	}, nil
 }
 
@@ -108,11 +126,18 @@ func (h *handlers) register(mux *http.ServeMux) error {
 		return fmt.Errorf("create otel interceptor: %w", err)
 	}
 	authI := auth.NewInterceptor(tokens.NewStore(h.q), Scopes, h.logger)
+	if h.sessions != nil {
+		authI.WithSSO(h.sessions, h.authorizer, h.secureCookies,
+			ajsv1connect.AuthServiceWhoAmIProcedure,
+			ajsv1connect.AuthServiceSwitchNamespaceProcedure,
+		)
+	}
 	opts := connect.WithInterceptors(otelI, telemetry.NewLoggingInterceptor(h.logger), authI)
 
 	for _, svc := range []func() (string, http.Handler){
 		func() (string, http.Handler) { return ajsv1connect.NewHealthServiceHandler(HealthServer{}, opts) },
-		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(AuthServer{}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewAuthServiceHandler(&AuthServer{h}, opts) },
+		func() (string, http.Handler) { return ajsv1connect.NewAccessServiceHandler(&AccessServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewCalendarServiceHandler(&CalendarServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewInsightsServiceHandler(&InsightsServer{h}, opts) },
 		func() (string, http.Handler) { return ajsv1connect.NewJobServiceHandler(&JobServer{h}, opts) },
@@ -142,6 +167,9 @@ func (h *handlers) register(mux *http.ServeMux) error {
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/{webhook_id}", webhookAlias(ingest))
 	mux.Handle("POST "+WebhookPathPrefix+"{namespace}/events/{webhook_id}", eventWebhookAlias(ingest))
 	h.logger.Info("registered service", "path", path, "alias", WebhookPathPrefix+"{namespace}/{webhook_id}")
+	if h.authRoutes != nil {
+		h.authRoutes(mux)
+	}
 	return nil
 }
 
@@ -167,6 +195,10 @@ type handlers struct {
 	// temporal may be nil.
 	temporal          TemporalHealth
 	orchestratorQueue string
+	authorizer        auth.Authorizer
+	sessions          auth.SessionStore
+	secureCookies     bool
+	authRoutes        func(mux *http.ServeMux)
 }
 
 // principal returns the caller. The auth interceptor guarantees it is set;

@@ -41,9 +41,16 @@ func (l *LoggingInterceptor) log(ctx context.Context, slot *auth.Slot, procedure
 		slog.Int64("duration_ms", time.Since(start).Milliseconds()),
 	}
 	if p, ok := slot.Principal(); ok {
-		attrs = append(attrs,
-			slog.String("namespace_id", p.NamespaceID.String()),
-			slog.String("token_id", p.TokenID.String()))
+		if p.NamespaceID != (auth.Principal{}).NamespaceID {
+			attrs = append(attrs, slog.String("namespace_id", p.NamespaceID.String()))
+		}
+		if p.IsSession() {
+			attrs = append(attrs,
+				slog.String("user_id", p.UserID.String()),
+				slog.String("session_id", p.SessionID.String()))
+		} else {
+			attrs = append(attrs, slog.String("token_id", p.TokenID.String()))
+		}
 	}
 	if sc := trace.SpanContextFromContext(ctx); sc.HasTraceID() {
 		attrs = append(attrs, slog.String("trace_id", sc.TraceID().String()))

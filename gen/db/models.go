@@ -36,6 +36,7 @@ type Approval struct {
 	DecidedAt        pgtype.Timestamptz
 	Comment          pgtype.Text
 	RequestID        pgtype.Text
+	DecidedByUserID  *uuid.UUID
 }
 
 type Calendar struct {
@@ -94,6 +95,7 @@ type JobEvent struct {
 	Body          []byte
 	Source        string
 	SentByTokenID *uuid.UUID
+	SentByUserID  *uuid.UUID
 }
 
 type JobSchedule struct {
@@ -251,4 +253,34 @@ type TaskRun struct {
 	ErrorType       pgtype.Text
 	Inputs          []byte
 	ReusedFromRunID *uuid.UUID
+}
+
+type User struct {
+	ID            uuid.UUID
+	Email         string
+	DisplayName   string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+	ProvisionedAt pgtype.Timestamptz
+	DisabledAt    pgtype.Timestamptz
+}
+
+type UserIdentity struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Provider  string
+	Subject   string
+	Email     string
+	CreatedAt time.Time
+}
+
+type UserSession struct {
+	ID          uuid.UUID
+	UserID      uuid.UUID
+	NamespaceID *uuid.UUID
+	SessionHash []byte
+	CreatedAt   time.Time
+	LastUsedAt  time.Time
+	ExpiresAt   time.Time
+	RevokedAt   pgtype.Timestamptz
 }

@@ -14,6 +14,7 @@ import (
 )
 
 var files = []protoreflect.FileDescriptor{
+	ajsv1.File_ajs_v1_access_proto,
 	ajsv1.File_ajs_v1_auth_proto,
 	ajsv1.File_ajs_v1_calendar_proto,
 	ajsv1.File_ajs_v1_health_proto,
@@ -108,6 +109,30 @@ var calls = map[string]call{
 	},
 	"/ajs.v1.AuthService/WhoAmI": func(ctx context.Context, c clients) error {
 		_, err := c.auth.WhoAmI(ctx, connect.NewRequest(&ajsv1.WhoAmIRequest{}))
+		return err
+	},
+	"/ajs.v1.AuthService/SwitchNamespace": func(ctx context.Context, c clients) error {
+		_, err := c.auth.SwitchNamespace(ctx, connect.NewRequest(&ajsv1.SwitchNamespaceRequest{Namespace: "none"}))
+		return err
+	},
+	"/ajs.v1.AccessService/ListNamespaceAccess": func(ctx context.Context, c clients) error {
+		_, err := c.access.ListNamespaceAccess(ctx, connect.NewRequest(&ajsv1.ListNamespaceAccessRequest{}))
+		return err
+	},
+	"/ajs.v1.AccessService/ListKnownUsers": func(ctx context.Context, c clients) error {
+		_, err := c.access.ListKnownUsers(ctx, connect.NewRequest(&ajsv1.ListKnownUsersRequest{}))
+		return err
+	},
+	"/ajs.v1.AccessService/GrantNamespaceRole": func(ctx context.Context, c clients) error {
+		_, err := c.access.GrantNamespaceRole(ctx, connect.NewRequest(&ajsv1.GrantNamespaceRoleRequest{}))
+		return err
+	},
+	"/ajs.v1.AccessService/RevokeNamespaceRole": func(ctx context.Context, c clients) error {
+		_, err := c.access.RevokeNamespaceRole(ctx, connect.NewRequest(&ajsv1.RevokeNamespaceRoleRequest{}))
+		return err
+	},
+	"/ajs.v1.AccessService/DisableUser": func(ctx context.Context, c clients) error {
+		_, err := c.access.DisableUser(ctx, connect.NewRequest(&ajsv1.DisableUserRequest{}))
 		return err
 	},
 	"/ajs.v1.JobService/DeployJobVersion": func(ctx context.Context, c clients) error {

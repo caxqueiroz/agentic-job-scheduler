@@ -9,8 +9,15 @@ import (
 // not listed is denied. WebhookIngestService is not here: it does not take
 // API tokens (see webhookAuth).
 var Scopes = map[string]auth.Scope{
-	ajsv1connect.HealthServiceCheckProcedure: auth.ScopeRead,
-	ajsv1connect.AuthServiceWhoAmIProcedure:  auth.ScopeRead,
+	ajsv1connect.HealthServiceCheckProcedure:         auth.ScopeRead,
+	ajsv1connect.AuthServiceWhoAmIProcedure:          auth.ScopeRead,
+	ajsv1connect.AuthServiceSwitchNamespaceProcedure: auth.ScopeRead,
+
+	ajsv1connect.AccessServiceListNamespaceAccessProcedure: auth.ScopeAdmin,
+	ajsv1connect.AccessServiceListKnownUsersProcedure:      auth.ScopeAdmin,
+	ajsv1connect.AccessServiceGrantNamespaceRoleProcedure:  auth.ScopeAdmin,
+	ajsv1connect.AccessServiceRevokeNamespaceRoleProcedure: auth.ScopeAdmin,
+	ajsv1connect.AccessServiceDisableUserProcedure:         auth.ScopeAdmin,
 
 	ajsv1connect.CalendarServiceListCalendarsProcedure:  auth.ScopeRead,
 	ajsv1connect.CalendarServiceGetCalendarProcedure:    auth.ScopeRead,

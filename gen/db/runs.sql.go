@@ -151,7 +151,7 @@ func (q *Queries) FinishScheduledRun(ctx context.Context, arg FinishScheduledRun
 }
 
 const getApproval = `-- name: GetApproval :one
-SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id FROM approvals
+SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id, decided_by_user_id FROM approvals
 WHERE namespace_id = $1 AND run_id = $2 AND task_id = $3
 `
 
@@ -178,6 +178,7 @@ func (q *Queries) GetApproval(ctx context.Context, arg GetApprovalParams) (Appro
 		&i.DecidedAt,
 		&i.Comment,
 		&i.RequestID,
+		&i.DecidedByUserID,
 	)
 	return i, err
 }
@@ -494,7 +495,7 @@ func (q *Queries) InsertScheduledRun(ctx context.Context, arg InsertScheduledRun
 }
 
 const listApprovals = `-- name: ListApprovals :many
-SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id FROM approvals
+SELECT namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at, decided_by_token_id, decided_by_name, decided_at, comment, request_id, decided_by_user_id FROM approvals
 WHERE namespace_id = $1 AND run_id = $2
 ORDER BY requested_at, task_id
 `
@@ -527,6 +528,7 @@ func (q *Queries) ListApprovals(ctx context.Context, arg ListApprovalsParams) ([
 			&i.DecidedAt,
 			&i.Comment,
 			&i.RequestID,
+			&i.DecidedByUserID,
 		); err != nil {
 			return nil, err
 		}
@@ -1085,14 +1087,16 @@ func (q *Queries) RequestRunCancel(ctx context.Context, arg RequestRunCancelPara
 
 const upsertApproval = `-- name: UpsertApproval :exec
 INSERT INTO approvals (namespace_id, run_id, task_id, message, status, on_timeout, expires_at, requested_at,
-                       decided_by_token_id, decided_by_name, decided_at, comment, request_id)
+                       decided_by_token_id, decided_by_user_id, decided_by_name, decided_at, comment, request_id)
 SELECT r.namespace_id, r.id, $1, $2, $3, $4, $5::timestamptz,
-       $6, $7::uuid, $8::text,
-       $9::timestamptz, $10::text, $11::text
-FROM runs r WHERE r.namespace_id = $12 AND r.id = $13
+       $6, $7::uuid, $8::uuid,
+       $9::text, $10::timestamptz,
+       $11::text, $12::text
+FROM runs r WHERE r.namespace_id = $13 AND r.id = $14
 ON CONFLICT (run_id, task_id) DO UPDATE SET
     status = EXCLUDED.status,
     decided_by_token_id = EXCLUDED.decided_by_token_id,
+    decided_by_user_id = EXCLUDED.decided_by_user_id,
     decided_by_name = EXCLUDED.decided_by_name,
     decided_at = EXCLUDED.decided_at,
     comment = EXCLUDED.comment,
@@ -1109,6 +1113,7 @@ type UpsertApprovalParams struct {
 	ExpiresAt        pgtype.Timestamptz
 	RequestedAt      time.Time
 	DecidedByTokenID *uuid.UUID
+	DecidedByUserID  *uuid.UUID
 	DecidedByName    pgtype.Text
 	DecidedAt        pgtype.Timestamptz
 	Comment          pgtype.Text
@@ -1128,6 +1133,7 @@ func (q *Queries) UpsertApproval(ctx context.Context, arg UpsertApprovalParams) 
 		arg.ExpiresAt,
 		arg.RequestedAt,
 		arg.DecidedByTokenID,
+		arg.DecidedByUserID,
 		arg.DecidedByName,
 		arg.DecidedAt,
 		arg.Comment,

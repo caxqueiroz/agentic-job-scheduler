@@ -1,6 +1,6 @@
 -- name: InsertJobEvent :one
-INSERT INTO job_events (namespace_id, job_id, name, body, source, sent_by_token_id)
-VALUES (@namespace_id, @job_id, @name, @body::jsonb, @source, sqlc.narg(sent_by_token_id)::uuid)
+INSERT INTO job_events (namespace_id, job_id, name, body, source, sent_by_token_id, sent_by_user_id)
+VALUES (@namespace_id, @job_id, @name, @body::jsonb, @source, sqlc.narg(sent_by_token_id)::uuid, sqlc.narg(sent_by_user_id)::uuid)
 RETURNING id, received_at;
 
 -- name: FindJobEvent :one

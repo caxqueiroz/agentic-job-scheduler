@@ -63,6 +63,9 @@ func (a *Activities) IndexApproval(ctx context.Context, u ApprovalUpdate) error 
 	if id, err := uuid.Parse(u.DecidedBy.TokenID); err == nil {
 		p.DecidedByTokenID = &id
 	}
+	if id, err := uuid.Parse(u.DecidedBy.UserID); err == nil {
+		p.DecidedByUserID = &id
+	}
 	if err := a.Index.UpsertApproval(ctx, p); err != nil {
 		return fmt.Errorf("index approval: %w", err)
 	}

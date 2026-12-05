@@ -1,0 +1,104 @@
+syntax = "proto3";
+
+package ajs.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
+
+// AccessService manages OpenFGA role grants in the caller's active namespace
+// and lets admins offboard users. Every method requires scope admin.
+service AccessService {
+  // ListNamespaceAccess returns the OpenFGA role grants in the caller's
+  // active namespace.
+  rpc ListNamespaceAccess(ListNamespaceAccessRequest) returns (ListNamespaceAccessResponse) {}
+  // ListKnownUsers searches active SSO users so an admin can pick a user to
+  // grant a role to.
+  rpc ListKnownUsers(ListKnownUsersRequest) returns (ListKnownUsersResponse) {}
+  // GrantNamespaceRole writes an OpenFGA role tuple in the caller's active
+  // namespace.
+  rpc GrantNamespaceRole(GrantNamespaceRoleRequest) returns (GrantNamespaceRoleResponse) {}
+  // RevokeNamespaceRole deletes an OpenFGA role tuple in the caller's active
+  // namespace.
+  rpc RevokeNamespaceRole(RevokeNamespaceRoleRequest) returns (RevokeNamespaceRoleResponse) {}
+  // DisableUser disables an SSO user and revokes all of their active sessions.
+  rpc DisableUser(DisableUserRequest) returns (DisableUserResponse) {}
+}
+
+// NamespaceRole is a role granted directly on a namespace in OpenFGA.
+enum NamespaceRole {
+  NAMESPACE_ROLE_UNSPECIFIED = 0;
+  NAMESPACE_ROLE_VIEWER = 1;
+  NAMESPACE_ROLE_RUNNER = 2;
+  NAMESPACE_ROLE_APPROVER = 3;
+  NAMESPACE_ROLE_ADMIN = 4;
+}
+
+// SubjectKind distinguishes user grants from group grants.
+enum SubjectKind {
+  SUBJECT_KIND_UNSPECIFIED = 0;
+  SUBJECT_KIND_USER = 1;
+  SUBJECT_KIND_GROUP = 2;
+}
+
+// AccessGrant is one OpenFGA role grant on the caller's active namespace.
+message AccessGrant {
+  SubjectKind subject_kind = 1;
+  // User UUID for SUBJECT_KIND_USER, or group slug for SUBJECT_KIND_GROUP.
+  string subject_id = 2;
+  string display_name = 3;
+  string email = 4;
+  NamespaceRole role = 5;
+  bool disabled = 6;
+}
+
+// KnownUser describes a signed-in SSO user.
+message KnownUser {
+  string id = 1;
+  string display_name = 2;
+  string email = 3;
+  google.protobuf.Timestamp created_at = 4;
+  google.protobuf.Timestamp disabled_at = 5;
+}
+
+message ListNamespaceAccessRequest {}
+
+message ListNamespaceAccessResponse {
+  string namespace = 1;
+  repeated AccessGrant grants = 2;
+}
+
+message ListKnownUsersRequest {
+  string query = 1;
+  int32 limit = 2;
+}
+
+message ListKnownUsersResponse {
+  repeated KnownUser users = 1;
+}
+
+message GrantNamespaceRoleRequest {
+  SubjectKind subject_kind = 1;
+  string subject_id = 2;
+  NamespaceRole role = 3;
+}
+
+message GrantNamespaceRoleResponse {
+  AccessGrant grant = 1;
+}
+
+message RevokeNamespaceRoleRequest {
+  SubjectKind subject_kind = 1;
+  string subject_id = 2;
+  NamespaceRole role = 3;
+}
+
+message RevokeNamespaceRoleResponse {}
+
+message DisableUserRequest {
+  string user_id = 1;
+}
+
+message DisableUserResponse {
+  KnownUser user = 1;
+}

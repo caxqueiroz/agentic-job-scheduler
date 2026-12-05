@@ -14,7 +14,7 @@ import (
 )
 
 const findJobEvent = `-- name: FindJobEvent :one
-SELECT e.id, e.namespace_id, e.job_id, e.name, e.received_at, e.body, e.source, e.sent_by_token_id FROM job_events e
+SELECT e.id, e.namespace_id, e.job_id, e.name, e.received_at, e.body, e.source, e.sent_by_token_id, e.sent_by_user_id FROM job_events e
 JOIN runs r ON r.namespace_id = e.namespace_id AND r.job_id = e.job_id
 WHERE e.namespace_id = $1 AND r.id = $2 AND e.name = $3 AND e.received_at >= $4
 ORDER BY e.received_at DESC, e.id DESC
@@ -47,13 +47,14 @@ func (q *Queries) FindJobEvent(ctx context.Context, arg FindJobEventParams) (Job
 		&i.Body,
 		&i.Source,
 		&i.SentByTokenID,
+		&i.SentByUserID,
 	)
 	return i, err
 }
 
 const insertJobEvent = `-- name: InsertJobEvent :one
-INSERT INTO job_events (namespace_id, job_id, name, body, source, sent_by_token_id)
-VALUES ($1, $2, $3, $4::jsonb, $5, $6::uuid)
+INSERT INTO job_events (namespace_id, job_id, name, body, source, sent_by_token_id, sent_by_user_id)
+VALUES ($1, $2, $3, $4::jsonb, $5, $6::uuid, $7::uuid)
 RETURNING id, received_at
 `
 
@@ -64,6 +65,7 @@ type InsertJobEventParams struct {
 	Body          []byte
 	Source        string
 	SentByTokenID *uuid.UUID
+	SentByUserID  *uuid.UUID
 }
 
 type InsertJobEventRow struct {
@@ -79,6 +81,7 @@ func (q *Queries) InsertJobEvent(ctx context.Context, arg InsertJobEventParams) 
 		arg.Body,
 		arg.Source,
 		arg.SentByTokenID,
+		arg.SentByUserID,
 	)
 	var i InsertJobEventRow
 	err := row.Scan(&i.ID, &i.ReceivedAt)

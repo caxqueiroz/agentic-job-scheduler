@@ -39,8 +39,15 @@ func (s *RunServer) SendEvent(ctx context.Context, req *connect.Request[ajsv1.Se
 			return nil, invalidArgument("event body is not valid JSON")
 		}
 	}
-	tokenID := p.TokenID
-	got, err := s.runs.DeliverEvent(ctx, p.NamespaceID, j.ID, m.GetName(), body, "api", &tokenID)
+	var tokenID, userID *uuid.UUID
+	if p.IsSession() {
+		id := p.UserID
+		userID = &id
+	} else {
+		id := p.TokenID
+		tokenID = &id
+	}
+	got, err := s.runs.DeliverEventWithActor(ctx, p.NamespaceID, j.ID, m.GetName(), body, "api", tokenID, userID)
 	if err != nil {
 		return nil, s.eventDeliveryError(ctx, got, err)
 	}

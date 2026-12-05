@@ -39,10 +39,11 @@ var (
 	ErrApprovalNotWaiting = errors.New("approval is not waiting for a decision")
 )
 
-// Decider identifies who decided: an API token's id and name, never the
-// token itself.
+// Decider identifies who decided: an API token or SSO user's id and name,
+// never a secret.
 type Decider struct {
-	TokenID string `json:"token_id"`
+	TokenID string `json:"token_id,omitempty"`
+	UserID  string `json:"user_id,omitempty"`
 	Name    string `json:"name"`
 }
 

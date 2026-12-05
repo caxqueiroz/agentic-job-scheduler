@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Scope is a permission carried by a token.
+// Scope is a permission carried by a token or required by a procedure.
 type Scope string
 
 // Scopes a token can carry. Admin implies every other scope.
@@ -19,7 +19,7 @@ const (
 	ScopeAdmin   Scope = "admin"
 )
 
-// AllScopes lists every valid scope.
+// AllScopes lists every valid assignable token scope.
 var AllScopes = []Scope{ScopeRead, ScopeRun, ScopeApprove, ScopeAdmin}
 
 // ParseScope validates a scope name.
@@ -31,13 +31,48 @@ func ParseScope(s string) (Scope, error) {
 	return sc, nil
 }
 
+// PrincipalKind distinguishes API token callers from browser SSO sessions.
+type PrincipalKind string
+
+const (
+	// KindToken is an API token caller (Authorization: Bearer ajs_...).
+	KindToken PrincipalKind = "token"
+	// KindSession is a human browser SSO session (HttpOnly cookie + OpenFGA).
+	KindSession PrincipalKind = "session"
+)
+
 // Principal is the authenticated caller.
 type Principal struct {
+	Kind          PrincipalKind
 	TokenID       uuid.UUID
 	TokenName     string
+	UserID        uuid.UUID
+	SessionID     uuid.UUID
+	DisplayName   string
 	NamespaceID   uuid.UUID
 	NamespaceName string
 	Scopes        []Scope
+}
+
+// IsSession reports whether the principal authenticated via an SSO session.
+func (p Principal) IsSession() bool {
+	return p.Kind == KindSession
+}
+
+// ActorName returns the human-readable caller name (token name or user display name).
+func (p Principal) ActorName() string {
+	if p.IsSession() {
+		return p.DisplayName
+	}
+	return p.TokenName
+}
+
+// ActorID returns the caller's UUID (UserID for sessions, TokenID for tokens).
+func (p Principal) ActorID() uuid.UUID {
+	if p.IsSession() {
+		return p.UserID
+	}
+	return p.TokenID
 }
 
 // Has reports whether the principal holds scope s. Admin holds every scope.

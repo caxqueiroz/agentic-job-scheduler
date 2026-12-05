@@ -6,22 +6,50 @@ import "ajs/v1/token.proto";
 
 option go_package = "github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1";
 
-// AuthService describes the caller.
+// AuthService describes the caller and manages active SSO namespace selection.
 service AuthService {
-  // WhoAmI returns the namespace and scopes of the caller's token. The UI
-  // calls it to sign in. Requires scope read.
+  // WhoAmI returns the caller's active namespace, effective scopes, identity,
+  // and accessible namespaces. Works for both API tokens and SSO sessions
+  // (including SSO sessions that do not yet have access to any namespace).
   rpc WhoAmI(WhoAmIRequest) returns (WhoAmIResponse) {}
+  // SwitchNamespace changes the active namespace of an SSO session after
+  // verifying can_read in OpenFGA. Rejected for API tokens.
+  rpc SwitchNamespace(SwitchNamespaceRequest) returns (SwitchNamespaceResponse) {}
+}
+
+// AuthMethod identifies how the caller authenticated.
+enum AuthMethod {
+  AUTH_METHOD_UNSPECIFIED = 0;
+  AUTH_METHOD_TOKEN = 1;
+  AUTH_METHOD_SSO = 2;
 }
 
 message WhoAmIRequest {}
 
 message WhoAmIResponse {
-  // Name of the namespace the token belongs to.
+  // Active namespace name (empty for an SSO user with no namespace access yet).
   string namespace = 1;
-  // Scopes the token carries. ADMIN implies every other scope.
+  // Effective scopes in the active namespace. ADMIN implies every other scope.
   repeated Scope scopes = 2;
-  // ID of the token (never the secret).
+  // ID of the API token (empty for SSO sessions; never the secret).
   string token_id = 3;
-  // Name of the token (never the secret).
+  // Name of the API token (empty for SSO sessions; never the secret).
   string token_name = 4;
+  // How the caller authenticated.
+  AuthMethod auth_method = 5;
+  // ID of the authenticated SSO user (empty for API tokens).
+  string user_id = 6;
+  // Display name of the authenticated SSO user (empty for API tokens).
+  string display_name = 7;
+  // Namespaces the caller has read access to, sorted by name.
+  repeated string available_namespaces = 8;
+}
+
+message SwitchNamespaceRequest {
+  string namespace = 1;
+}
+
+message SwitchNamespaceResponse {
+  string namespace = 1;
+  repeated Scope scopes = 2;
 }

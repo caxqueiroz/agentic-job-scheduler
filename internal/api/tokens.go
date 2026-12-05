@@ -43,7 +43,7 @@ func (s *TokenServer) CreateToken(ctx context.Context, req *connect.Request[ajsv
 		return nil, s.internalError(ctx, "create token failed", err)
 	}
 	s.logger.InfoContext(ctx, "token created", "namespace_id", p.NamespaceID.String(),
-		"token_id", tok.ID.String(), "scopes", tok.Scopes, "created_by", p.TokenID.String())
+		"token_id", tok.ID.String(), "scopes", tok.Scopes, "created_by", p.ActorID().String())
 	return connect.NewResponse(&ajsv1.CreateTokenResponse{
 		Token: tokenToProto(tok), Secret: secret, Namespace: p.NamespaceName,
 	}), nil
@@ -99,6 +99,6 @@ func (s *TokenServer) RevokeToken(ctx context.Context, req *connect.Request[ajsv
 		return nil, s.internalError(ctx, "revoke token failed", err)
 	}
 	s.logger.InfoContext(ctx, "token revoked", "namespace_id", p.NamespaceID.String(),
-		"token_id", tok.ID.String(), "revoked_by", p.TokenID.String())
+		"token_id", tok.ID.String(), "revoked_by", p.ActorID().String())
 	return connect.NewResponse(&ajsv1.RevokeTokenResponse{Token: tokenToProto(tok)}), nil
 }

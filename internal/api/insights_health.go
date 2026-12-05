@@ -51,6 +51,9 @@ func (s *InsightsServer) GetSystemHealth(ctx context.Context, _ *connect.Request
 		{Component: "api", State: ajsv1.HealthState_HEALTH_STATE_OK, Detail: version.Version},
 		pg, tmp, orch,
 	}
+	if s.authorizer != nil {
+		comps = append(comps, s.checkOpenFGA(ctx))
+	}
 	comps = append(comps, loops...)
 	return connect.NewResponse(&ajsv1.GetSystemHealthResponse{
 		ApiVersion: version.Version,
@@ -67,6 +70,20 @@ func (s *InsightsServer) checkPostgres(ctx context.Context) *ajsv1.ComponentHeal
 	start := time.Now()
 	if err := s.pool.Ping(ctx); err != nil {
 		s.logger.WarnContext(ctx, "health: postgres ping failed", "error", err)
+		c.State, c.Detail = ajsv1.HealthState_HEALTH_STATE_DOWN, "unreachable"
+		return c
+	}
+	c.State, c.Latency = ajsv1.HealthState_HEALTH_STATE_OK, durationpb.New(time.Since(start))
+	return c
+}
+
+func (s *InsightsServer) checkOpenFGA(ctx context.Context) *ajsv1.ComponentHealth {
+	c := &ajsv1.ComponentHealth{Component: "openfga"}
+	ctx, cancel := context.WithTimeout(ctx, pingTimeout)
+	defer cancel()
+	start := time.Now()
+	if err := s.authorizer.Ping(ctx); err != nil {
+		s.logger.WarnContext(ctx, "health: openfga ping failed", "error", err)
 		c.State, c.Detail = ajsv1.HealthState_HEALTH_STATE_DOWN, "unreachable"
 		return c
 	}

@@ -103,6 +103,11 @@ func (l *TemporalLauncher) SignalEvent(ctx context.Context, workflowID string, s
 // ErrNotFound, every other wait is still signalled and the DeliveredEvent is
 // returned with an *EventNotDeliveredError (ErrEventNotDelivered). The body is never logged.
 func (s *Service) DeliverEvent(ctx context.Context, nsID, jobID uuid.UUID, name string, body json.RawMessage, source string, tokenID *uuid.UUID) (DeliveredEvent, error) {
+	return s.DeliverEventWithActor(ctx, nsID, jobID, name, body, source, tokenID, nil)
+}
+
+// DeliverEventWithActor is DeliverEvent recording either a token ID or an SSO user ID.
+func (s *Service) DeliverEventWithActor(ctx context.Context, nsID, jobID uuid.UUID, name string, body json.RawMessage, source string, tokenID, userID *uuid.UUID) (DeliveredEvent, error) {
 	if len(body) == 0 {
 		body = json.RawMessage("null")
 	}
@@ -110,7 +115,8 @@ func (s *Service) DeliverEvent(ctx context.Context, nsID, jobID uuid.UUID, name 
 		return DeliveredEvent{}, ErrEventTooLarge
 	}
 	ev, err := s.events.InsertJobEvent(ctx, db.InsertJobEventParams{
-		NamespaceID: nsID, JobID: jobID, Name: name, Body: body, Source: source, SentByTokenID: tokenID,
+		NamespaceID: nsID, JobID: jobID, Name: name, Body: body, Source: source,
+		SentByTokenID: tokenID, SentByUserID: userID,
 	})
 	if err != nil {
 		return DeliveredEvent{}, fmt.Errorf("store event: %w", err)

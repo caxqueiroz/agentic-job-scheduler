@@ -21,6 +21,56 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// AuthMethod identifies how the caller authenticated.
+type AuthMethod int32
+
+const (
+	AuthMethod_AUTH_METHOD_UNSPECIFIED AuthMethod = 0
+	AuthMethod_AUTH_METHOD_TOKEN       AuthMethod = 1
+	AuthMethod_AUTH_METHOD_SSO         AuthMethod = 2
+)
+
+// Enum value maps for AuthMethod.
+var (
+	AuthMethod_name = map[int32]string{
+		0: "AUTH_METHOD_UNSPECIFIED",
+		1: "AUTH_METHOD_TOKEN",
+		2: "AUTH_METHOD_SSO",
+	}
+	AuthMethod_value = map[string]int32{
+		"AUTH_METHOD_UNSPECIFIED": 0,
+		"AUTH_METHOD_TOKEN":       1,
+		"AUTH_METHOD_SSO":         2,
+	}
+)
+
+func (x AuthMethod) Enum() *AuthMethod {
+	p := new(AuthMethod)
+	*p = x
+	return p
+}
+
+func (x AuthMethod) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (AuthMethod) Descriptor() protoreflect.EnumDescriptor {
+	return file_ajs_v1_auth_proto_enumTypes[0].Descriptor()
+}
+
+func (AuthMethod) Type() protoreflect.EnumType {
+	return &file_ajs_v1_auth_proto_enumTypes[0]
+}
+
+func (x AuthMethod) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use AuthMethod.Descriptor instead.
+func (AuthMethod) EnumDescriptor() ([]byte, []int) {
+	return file_ajs_v1_auth_proto_rawDescGZIP(), []int{0}
+}
+
 type WhoAmIRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -59,16 +109,24 @@ func (*WhoAmIRequest) Descriptor() ([]byte, []int) {
 
 type WhoAmIResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Name of the namespace the token belongs to.
+	// Active namespace name (empty for an SSO user with no namespace access yet).
 	Namespace string `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	// Scopes the token carries. ADMIN implies every other scope.
+	// Effective scopes in the active namespace. ADMIN implies every other scope.
 	Scopes []Scope `protobuf:"varint,2,rep,packed,name=scopes,proto3,enum=ajs.v1.Scope" json:"scopes,omitempty"`
-	// ID of the token (never the secret).
+	// ID of the API token (empty for SSO sessions; never the secret).
 	TokenId string `protobuf:"bytes,3,opt,name=token_id,json=tokenId,proto3" json:"token_id,omitempty"`
-	// Name of the token (never the secret).
-	TokenName     string `protobuf:"bytes,4,opt,name=token_name,json=tokenName,proto3" json:"token_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Name of the API token (empty for SSO sessions; never the secret).
+	TokenName string `protobuf:"bytes,4,opt,name=token_name,json=tokenName,proto3" json:"token_name,omitempty"`
+	// How the caller authenticated.
+	AuthMethod AuthMethod `protobuf:"varint,5,opt,name=auth_method,json=authMethod,proto3,enum=ajs.v1.AuthMethod" json:"auth_method,omitempty"`
+	// ID of the authenticated SSO user (empty for API tokens).
+	UserId string `protobuf:"bytes,6,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	// Display name of the authenticated SSO user (empty for API tokens).
+	DisplayName string `protobuf:"bytes,7,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	// Namespaces the caller has read access to, sorted by name.
+	AvailableNamespaces []string `protobuf:"bytes,8,rep,name=available_namespaces,json=availableNamespaces,proto3" json:"available_namespaces,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *WhoAmIResponse) Reset() {
@@ -129,20 +187,160 @@ func (x *WhoAmIResponse) GetTokenName() string {
 	return ""
 }
 
+func (x *WhoAmIResponse) GetAuthMethod() AuthMethod {
+	if x != nil {
+		return x.AuthMethod
+	}
+	return AuthMethod_AUTH_METHOD_UNSPECIFIED
+}
+
+func (x *WhoAmIResponse) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *WhoAmIResponse) GetDisplayName() string {
+	if x != nil {
+		return x.DisplayName
+	}
+	return ""
+}
+
+func (x *WhoAmIResponse) GetAvailableNamespaces() []string {
+	if x != nil {
+		return x.AvailableNamespaces
+	}
+	return nil
+}
+
+type SwitchNamespaceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SwitchNamespaceRequest) Reset() {
+	*x = SwitchNamespaceRequest{}
+	mi := &file_ajs_v1_auth_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SwitchNamespaceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SwitchNamespaceRequest) ProtoMessage() {}
+
+func (x *SwitchNamespaceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_auth_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SwitchNamespaceRequest.ProtoReflect.Descriptor instead.
+func (*SwitchNamespaceRequest) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_auth_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *SwitchNamespaceRequest) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+type SwitchNamespaceResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Namespace     string                 `protobuf:"bytes,1,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Scopes        []Scope                `protobuf:"varint,2,rep,packed,name=scopes,proto3,enum=ajs.v1.Scope" json:"scopes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SwitchNamespaceResponse) Reset() {
+	*x = SwitchNamespaceResponse{}
+	mi := &file_ajs_v1_auth_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SwitchNamespaceResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SwitchNamespaceResponse) ProtoMessage() {}
+
+func (x *SwitchNamespaceResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ajs_v1_auth_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SwitchNamespaceResponse.ProtoReflect.Descriptor instead.
+func (*SwitchNamespaceResponse) Descriptor() ([]byte, []int) {
+	return file_ajs_v1_auth_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *SwitchNamespaceResponse) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *SwitchNamespaceResponse) GetScopes() []Scope {
+	if x != nil {
+		return x.Scopes
+	}
+	return nil
+}
+
 var File_ajs_v1_auth_proto protoreflect.FileDescriptor
 
 const file_ajs_v1_auth_proto_rawDesc = "" +
 	"\n" +
 	"\x11ajs/v1/auth.proto\x12\x06ajs.v1\x1a\x12ajs/v1/token.proto\"\x0f\n" +
-	"\rWhoAmIRequest\"\x8f\x01\n" +
+	"\rWhoAmIRequest\"\xb3\x02\n" +
 	"\x0eWhoAmIResponse\x12\x1c\n" +
 	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12%\n" +
 	"\x06scopes\x18\x02 \x03(\x0e2\r.ajs.v1.ScopeR\x06scopes\x12\x19\n" +
 	"\btoken_id\x18\x03 \x01(\tR\atokenId\x12\x1d\n" +
 	"\n" +
-	"token_name\x18\x04 \x01(\tR\ttokenName2H\n" +
+	"token_name\x18\x04 \x01(\tR\ttokenName\x123\n" +
+	"\vauth_method\x18\x05 \x01(\x0e2\x12.ajs.v1.AuthMethodR\n" +
+	"authMethod\x12\x17\n" +
+	"\auser_id\x18\x06 \x01(\tR\x06userId\x12!\n" +
+	"\fdisplay_name\x18\a \x01(\tR\vdisplayName\x121\n" +
+	"\x14available_namespaces\x18\b \x03(\tR\x13availableNamespaces\"6\n" +
+	"\x16SwitchNamespaceRequest\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\"^\n" +
+	"\x17SwitchNamespaceResponse\x12\x1c\n" +
+	"\tnamespace\x18\x01 \x01(\tR\tnamespace\x12%\n" +
+	"\x06scopes\x18\x02 \x03(\x0e2\r.ajs.v1.ScopeR\x06scopes*U\n" +
+	"\n" +
+	"AuthMethod\x12\x1b\n" +
+	"\x17AUTH_METHOD_UNSPECIFIED\x10\x00\x12\x15\n" +
+	"\x11AUTH_METHOD_TOKEN\x10\x01\x12\x13\n" +
+	"\x0fAUTH_METHOD_SSO\x10\x022\x9e\x01\n" +
 	"\vAuthService\x129\n" +
-	"\x06WhoAmI\x12\x15.ajs.v1.WhoAmIRequest\x1a\x16.ajs.v1.WhoAmIResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
+	"\x06WhoAmI\x12\x15.ajs.v1.WhoAmIRequest\x1a\x16.ajs.v1.WhoAmIResponse\"\x00\x12T\n" +
+	"\x0fSwitchNamespace\x12\x1e.ajs.v1.SwitchNamespaceRequest\x1a\x1f.ajs.v1.SwitchNamespaceResponse\"\x00B>Z<github.com/caxqueiroz/agentic-job-scheduler/gen/ajs/v1;ajsv1b\x06proto3"
 
 var (
 	file_ajs_v1_auth_proto_rawDescOnce sync.Once
@@ -156,21 +354,29 @@ func file_ajs_v1_auth_proto_rawDescGZIP() []byte {
 	return file_ajs_v1_auth_proto_rawDescData
 }
 
-var file_ajs_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_ajs_v1_auth_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_ajs_v1_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_ajs_v1_auth_proto_goTypes = []any{
-	(*WhoAmIRequest)(nil),  // 0: ajs.v1.WhoAmIRequest
-	(*WhoAmIResponse)(nil), // 1: ajs.v1.WhoAmIResponse
-	(Scope)(0),             // 2: ajs.v1.Scope
+	(AuthMethod)(0),                 // 0: ajs.v1.AuthMethod
+	(*WhoAmIRequest)(nil),           // 1: ajs.v1.WhoAmIRequest
+	(*WhoAmIResponse)(nil),          // 2: ajs.v1.WhoAmIResponse
+	(*SwitchNamespaceRequest)(nil),  // 3: ajs.v1.SwitchNamespaceRequest
+	(*SwitchNamespaceResponse)(nil), // 4: ajs.v1.SwitchNamespaceResponse
+	(Scope)(0),                      // 5: ajs.v1.Scope
 }
 var file_ajs_v1_auth_proto_depIdxs = []int32{
-	2, // 0: ajs.v1.WhoAmIResponse.scopes:type_name -> ajs.v1.Scope
-	0, // 1: ajs.v1.AuthService.WhoAmI:input_type -> ajs.v1.WhoAmIRequest
-	1, // 2: ajs.v1.AuthService.WhoAmI:output_type -> ajs.v1.WhoAmIResponse
-	2, // [2:3] is the sub-list for method output_type
-	1, // [1:2] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	5, // 0: ajs.v1.WhoAmIResponse.scopes:type_name -> ajs.v1.Scope
+	0, // 1: ajs.v1.WhoAmIResponse.auth_method:type_name -> ajs.v1.AuthMethod
+	5, // 2: ajs.v1.SwitchNamespaceResponse.scopes:type_name -> ajs.v1.Scope
+	1, // 3: ajs.v1.AuthService.WhoAmI:input_type -> ajs.v1.WhoAmIRequest
+	3, // 4: ajs.v1.AuthService.SwitchNamespace:input_type -> ajs.v1.SwitchNamespaceRequest
+	2, // 5: ajs.v1.AuthService.WhoAmI:output_type -> ajs.v1.WhoAmIResponse
+	4, // 6: ajs.v1.AuthService.SwitchNamespace:output_type -> ajs.v1.SwitchNamespaceResponse
+	5, // [5:7] is the sub-list for method output_type
+	3, // [3:5] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_ajs_v1_auth_proto_init() }
@@ -184,13 +390,14 @@ func file_ajs_v1_auth_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ajs_v1_auth_proto_rawDesc), len(file_ajs_v1_auth_proto_rawDesc)),
-			NumEnums:      0,
-			NumMessages:   2,
+			NumEnums:      1,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_ajs_v1_auth_proto_goTypes,
 		DependencyIndexes: file_ajs_v1_auth_proto_depIdxs,
+		EnumInfos:         file_ajs_v1_auth_proto_enumTypes,
 		MessageInfos:      file_ajs_v1_auth_proto_msgTypes,
 	}.Build()
 	File_ajs_v1_auth_proto = out.File
