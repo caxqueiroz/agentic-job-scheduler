@@ -239,7 +239,9 @@ yet shows as unknown ("no pass yet"), and the Slack sender shows as off when
 
 Browser users can sign in with Google Workspace while permissions are evaluated
 live against OpenFGA (`fga/model.fga`). API tokens (`ajs_...`) stay unchanged
-for the CLI, MCP server, Python workers and automation.
+for the CLI, MCP server, Python workers and automation. For a complete
+step-by-step operations guide in Brazilian Portuguese, see
+[docs/google-workspace-sso-setup.pt-BR.md](google-workspace-sso-setup.pt-BR.md).
 
 ### 1. OpenFGA
 

@@ -17,7 +17,7 @@ Read [`SPEC.md`](SPEC.md) for what we build and in what order, and
 | `cmd/mcp` | MCP server for agents (see [docs/mcp.md](docs/mcp.md)) |
 | `cmd/ajs` | `ajs` command line (see [docs/cli.md](docs/cli.md)) |
 | `examples/` | Example jobs, synthetic data only (see [examples/README.md](examples/README.md)) |
-| `docs/` | Guides: [writing jobs](docs/writing-jobs.md), [running locally](docs/running-locally.md), [deploying](docs/deploying.md), and the [API](docs/api.md), [CLI](docs/cli.md), [MCP](docs/mcp.md) and [orchestrator](docs/orchestrator.md) references |
+| `docs/` | Guides: [writing jobs](docs/writing-jobs.md), [running locally](docs/running-locally.md), [deploying](docs/deploying.md), [Guia SSO Google Workspace + OpenFGA (pt-BR)](docs/google-workspace-sso-setup.pt-BR.md), and the [API](docs/api.md), [CLI](docs/cli.md), [MCP](docs/mcp.md) and [orchestrator](docs/orchestrator.md) references |
 | `internal/` | Go packages shared by the binaries |
 | `proto/ajs/v1` | API definitions (`buf.yaml`, `buf.gen.yaml` at the root) |
 | `gen/` | Generated code. Do not edit it; run `make generate` |
