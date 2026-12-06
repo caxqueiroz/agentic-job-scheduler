@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/caxqueiroz/agentic-job-scheduler/gen/db"
+	"github.com/caxqueiroz/agentic-job-scheduler/internal/auth"
 )
 
 // ErrEmailConflict is returned when a new (provider, subject) attempts to sign
@@ -34,6 +35,19 @@ type NamespaceRecord struct {
 	Name string
 }
 
+// SessionRecord is an active browser SSO session resolved from persistence.
+type SessionRecord struct {
+	ID            uuid.UUID
+	UserID        uuid.UUID
+	Email         string
+	DisplayName   string
+	NamespaceID   *uuid.UUID
+	NamespaceName string
+	CreatedAt     time.Time
+	LastUsedAt    time.Time
+	ExpiresAt     time.Time
+}
+
 // Store is the persistence contract required by SSO HTTP handlers.
 type Store interface {
 	UpsertSSOUser(ctx context.Context, id Identity) (UserRecord, error)
@@ -41,6 +55,9 @@ type Store interface {
 	EnsureNamespace(ctx context.Context, name string) (NamespaceRecord, error)
 	ListNamespacesByIDs(ctx context.Context, ids []uuid.UUID) ([]NamespaceRecord, error)
 	CreateSession(ctx context.Context, userID uuid.UUID, namespaceID *uuid.UUID, hash []byte, expiresAt time.Time) error
+	LookupSession(ctx context.Context, hash []byte, now time.Time, maxAge time.Duration) (SessionRecord, error)
+	TouchSession(ctx context.Context, sessionID uuid.UUID, newExpiresAt time.Time) error
+	UpdateSessionNamespace(ctx context.Context, sessionID, userID uuid.UUID, namespaceID *uuid.UUID) error
 	RevokeSessionByHash(ctx context.Context, hash []byte) error
 }
 
@@ -157,6 +174,61 @@ func (s *PGStore) CreateSession(ctx context.Context, userID uuid.UUID, namespace
 	})
 	if err != nil {
 		return fmt.Errorf("create user session: %w", err)
+	}
+	return nil
+}
+
+// LookupSession resolves an active, non-expired, non-revoked browser session
+// for an enabled user and enforces the absolute session maxAge bound.
+func (s *PGStore) LookupSession(ctx context.Context, hash []byte, now time.Time, maxAge time.Duration) (SessionRecord, error) {
+	row, err := s.q.GetUserSessionByHash(ctx, hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return SessionRecord{}, auth.ErrSessionNotFound
+	}
+	if err != nil {
+		return SessionRecord{}, fmt.Errorf("look up user session: %w", err)
+	}
+	if row.RevokedAt.Valid || row.DisabledAt.Valid {
+		return SessionRecord{}, auth.ErrSessionNotFound
+	}
+	if !row.ExpiresAt.After(now) {
+		return SessionRecord{}, auth.ErrSessionNotFound
+	}
+	if maxAge > 0 && !row.CreatedAt.Add(maxAge).After(now) {
+		return SessionRecord{}, auth.ErrSessionNotFound
+	}
+	return SessionRecord{
+		ID:            row.ID,
+		UserID:        row.UserID,
+		Email:         row.Email,
+		DisplayName:   row.DisplayName,
+		NamespaceID:   row.NamespaceID,
+		NamespaceName: row.NamespaceName,
+		CreatedAt:     row.CreatedAt,
+		LastUsedAt:    row.LastUsedAt,
+		ExpiresAt:     row.ExpiresAt,
+	}, nil
+}
+
+// TouchSession records activity and slides the idle expiry forward.
+func (s *PGStore) TouchSession(ctx context.Context, sessionID uuid.UUID, newExpiresAt time.Time) error {
+	if err := s.q.TouchUserSession(ctx, db.TouchUserSessionParams{
+		ID:           sessionID,
+		NewExpiresAt: newExpiresAt,
+	}); err != nil {
+		return fmt.Errorf("touch user session: %w", err)
+	}
+	return nil
+}
+
+// UpdateSessionNamespace updates the active namespace stored on a session.
+func (s *PGStore) UpdateSessionNamespace(ctx context.Context, sessionID, userID uuid.UUID, namespaceID *uuid.UUID) error {
+	if _, err := s.q.UpdateUserSessionNamespace(ctx, db.UpdateUserSessionNamespaceParams{
+		ID:          sessionID,
+		UserID:      userID,
+		NamespaceID: namespaceID,
+	}); err != nil {
+		return fmt.Errorf("update user session namespace: %w", err)
 	}
 	return nil
 }

@@ -60,7 +60,7 @@ func (q *Queries) DeleteExpiredUserSessions(ctx context.Context) error {
 
 const getUserSessionByHash = `-- name: GetUserSessionByHash :one
 SELECT s.id, s.user_id, s.namespace_id, s.created_at, s.last_used_at, s.expires_at, s.revoked_at,
-       u.display_name, u.disabled_at,
+       u.email, u.display_name, u.disabled_at,
        COALESCE(n.name, '')::text AS namespace_name
 FROM user_sessions s
 JOIN users u ON u.id = s.user_id
@@ -76,6 +76,7 @@ type GetUserSessionByHashRow struct {
 	LastUsedAt    time.Time
 	ExpiresAt     time.Time
 	RevokedAt     pgtype.Timestamptz
+	Email         string
 	DisplayName   string
 	DisabledAt    pgtype.Timestamptz
 	NamespaceName string
@@ -92,6 +93,7 @@ func (q *Queries) GetUserSessionByHash(ctx context.Context, sessionHash []byte) 
 		&i.LastUsedAt,
 		&i.ExpiresAt,
 		&i.RevokedAt,
+		&i.Email,
 		&i.DisplayName,
 		&i.DisabledAt,
 		&i.NamespaceName,

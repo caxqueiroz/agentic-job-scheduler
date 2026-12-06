@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
@@ -127,12 +128,16 @@ func (i *Interceptor) authorizeToken(ctx context.Context, procedure string, scop
 }
 
 func (i *Interceptor) authorizeSession(ctx context.Context, procedure string, scope Scope, httpMethod string, headers http.Header, rawCookie string) (context.Context, error) {
-	// Cookie-authenticated Connect calls require POST and a non-simple header
-	// (Connect-Protocol-Version is set automatically by Connect-Web).
+	// Cookie-authenticated Connect calls require POST, reject cross-site
+	// browser requests, and require a non-simple header (Connect-Protocol-Version
+	// is set automatically by Connect-Web).
 	if httpMethod != "" && httpMethod != http.MethodPost {
 		return ctx, connect.NewError(connect.CodePermissionDenied, errCSRFCheckFailed)
 	}
-	if headers.Get("Connect-Protocol-Version") == "" && headers.Get("X-AJS-CSRF") != "1" {
+	if strings.EqualFold(strings.TrimSpace(headers.Get("Sec-Fetch-Site")), "cross-site") {
+		return ctx, connect.NewError(connect.CodePermissionDenied, errCSRFCheckFailed)
+	}
+	if strings.TrimSpace(headers.Get("Connect-Protocol-Version")) == "" && headers.Get(CSRFHeader) != "1" {
 		return ctx, connect.NewError(connect.CodePermissionDenied, errCSRFCheckFailed)
 	}
 

@@ -382,6 +382,7 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		DefaultNamespace: cfg.SSODefaultNamespace,
 		AdminEmails:      cfg.SSOAdminEmails,
 		SessionTTL:       cfg.SessionTTL,
+		SessionMaxAge:    cfg.SessionMaxAge,
 		SecureCookies:    secureCookies,
 		TokenLogin:       cfg.TokenLoginEnabled,
 		Logger:           logger.With("component", "sso"),
@@ -444,6 +445,25 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		defer close(classifierDone)
 		classifier.Run(ctx)
 	}()
+	sessionCleanupDone := make(chan struct{})
+	go func() {
+		defer close(sessionCleanupDone)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		q := db.New(pool)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				sweepCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				if err := q.DeleteExpiredUserSessions(sweepCtx); err != nil && ctx.Err() == nil {
+					logger.Warn("session cleanup failed", "error", err)
+				}
+				cancel()
+			}
+		}
+	}()
 	logger.Info("api ready", "temporal_address", cfg.TemporalAddress, "task_queue", cfg.TaskQueue,
 		"metrics_addr", metricsAddr, "traces_exported", tel.TracesExported)
 
@@ -452,6 +472,8 @@ func Setup(ctx context.Context, mux *http.ServeMux, logger *slog.Logger) (func()
 		<-scheduleReconcilerDone
 		<-senderDone
 		<-classifierDone
+		<-sessionCleanupDone
+		ssoHandler.Close()
 		stopMetrics()
 		tc.Close()
 		pool.Close()

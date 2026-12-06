@@ -126,6 +126,9 @@ func NewOIDCProvider(cfg OIDCConfig) (*OIDCProvider, error) {
 			domains = append(domains, d)
 		}
 	}
+	if cfg.RequireHD && len(domains) == 0 {
+		return nil, errors.New("at least one allowed hosted domain is required")
+	}
 	hc := cfg.HTTPClient
 	if hc == nil {
 		hc = &http.Client{Timeout: defaultOIDCTimeout}
@@ -153,6 +156,13 @@ func (p *OIDCProvider) ID() string { return p.id }
 
 // DisplayName returns the human-readable provider label (e.g. "Google").
 func (p *OIDCProvider) DisplayName() string { return p.displayName }
+
+// Close releases idle HTTP connections opened by the provider.
+func (p *OIDCProvider) Close() {
+	if p.http != nil {
+		p.http.CloseIdleConnections()
+	}
+}
 
 // AuthCodeURL constructs the OIDC authorization redirect URL with PKCE S256
 // and nonce.
@@ -313,6 +323,11 @@ func (p *OIDCProvider) VerifyIDToken(ctx context.Context, rawJWT, expectedNonce 
 	hd := strings.ToLower(strings.TrimSpace(claims.HD))
 	if p.requireHD || len(p.allowedDomains) > 0 {
 		if hd == "" || !slices.Contains(p.allowedDomains, hd) {
+			return Identity{}, ErrDomainNotAllowed
+		}
+		// Defense in depth: ensure the email's domain also belongs to the allowlist.
+		_, emailDomain, ok := strings.Cut(email, "@")
+		if !ok || !slices.Contains(p.allowedDomains, emailDomain) {
 			return Identity{}, ErrDomainNotAllowed
 		}
 	}

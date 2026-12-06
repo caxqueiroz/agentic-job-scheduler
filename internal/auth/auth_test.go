@@ -287,6 +287,12 @@ func TestAuthorizeSessionAndOpenFGA(t *testing.T) {
 		return h
 	}
 
+	withCrossSite := func(val string) http.Header {
+		h := withCookie(val, true)
+		h.Set("Sec-Fetch-Site", "cross-site")
+		return h
+	}
+
 	tests := []struct {
 		name   string
 		proc   string
@@ -297,6 +303,7 @@ func TestAuthorizeSessionAndOpenFGA(t *testing.T) {
 		{"allowed via openfga", "/svc/Read", http.MethodPost, withCookie(sessSecret, true), 0},
 		{"denied via openfga", "/svc/Run", http.MethodPost, withCookie(sessSecret, true), connect.CodePermissionDenied},
 		{"missing csrf header", "/svc/Read", http.MethodPost, withCookie(sessSecret, false), connect.CodePermissionDenied},
+		{"cross-site sec-fetch-site rejected", "/svc/Read", http.MethodPost, withCrossSite(sessSecret), connect.CodePermissionDenied},
 		{"non-post rejected", "/svc/Read", http.MethodGet, withCookie(sessSecret, true), connect.CodePermissionDenied},
 		{"auth_only allowed with no namespace", "/svc/WhoAmI", http.MethodPost, withCookie(noNsSecret, true), 0},
 		{"read denied with no namespace", "/svc/Read", http.MethodPost, withCookie(noNsSecret, true), connect.CodePermissionDenied},

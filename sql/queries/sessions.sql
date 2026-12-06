@@ -5,7 +5,7 @@ RETURNING *;
 
 -- name: GetUserSessionByHash :one
 SELECT s.id, s.user_id, s.namespace_id, s.created_at, s.last_used_at, s.expires_at, s.revoked_at,
-       u.display_name, u.disabled_at,
+       u.email, u.display_name, u.disabled_at,
        COALESCE(n.name, '')::text AS namespace_name
 FROM user_sessions s
 JOIN users u ON u.id = s.user_id

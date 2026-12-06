@@ -134,9 +134,13 @@ type memStore struct {
 }
 
 type storedSession struct {
-	userID  uuid.UUID
-	nsID    *uuid.UUID
-	revoked bool
+	id         uuid.UUID
+	userID     uuid.UUID
+	nsID       *uuid.UUID
+	createdAt  time.Time
+	lastUsedAt time.Time
+	expiresAt  time.Time
+	revoked    bool
 }
 
 func newMemStore() *memStore {
@@ -204,10 +208,86 @@ func (m *memStore) ListNamespacesByIDs(_ context.Context, ids []uuid.UUID) ([]ss
 	return out, nil
 }
 
-func (m *memStore) CreateSession(_ context.Context, userID uuid.UUID, nsID *uuid.UUID, hash []byte, _ time.Time) error {
+func (m *memStore) CreateSession(_ context.Context, userID uuid.UUID, nsID *uuid.UUID, hash []byte, expiresAt time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.sessions[string(hash)] = storedSession{userID: userID, nsID: nsID}
+	now := time.Now()
+	m.sessions[string(hash)] = storedSession{
+		id:         uuid.New(),
+		userID:     userID,
+		nsID:       nsID,
+		createdAt:  now,
+		lastUsedAt: now,
+		expiresAt:  expiresAt,
+	}
+	return nil
+}
+
+func (m *memStore) LookupSession(_ context.Context, hash []byte, now time.Time, maxAge time.Duration) (sso.SessionRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[string(hash)]
+	if !ok || s.revoked {
+		return sso.SessionRecord{}, auth.ErrSessionNotFound
+	}
+	u, ok := m.usersByID[s.userID]
+	if !ok || u.Disabled {
+		return sso.SessionRecord{}, auth.ErrSessionNotFound
+	}
+	if !s.expiresAt.After(now) {
+		return sso.SessionRecord{}, auth.ErrSessionNotFound
+	}
+	if maxAge > 0 && !s.createdAt.Add(maxAge).After(now) {
+		return sso.SessionRecord{}, auth.ErrSessionNotFound
+	}
+	var nsName string
+	if s.nsID != nil {
+		for _, ns := range m.namespaces {
+			if ns.ID == *s.nsID {
+				nsName = ns.Name
+				break
+			}
+		}
+	}
+	return sso.SessionRecord{
+		ID:            s.id,
+		UserID:        s.userID,
+		Email:         u.Email,
+		DisplayName:   u.DisplayName,
+		NamespaceID:   s.nsID,
+		NamespaceName: nsName,
+		CreatedAt:     s.createdAt,
+		LastUsedAt:    s.lastUsedAt,
+		ExpiresAt:     s.expiresAt,
+	}, nil
+}
+
+func (m *memStore) TouchSession(_ context.Context, sessionID uuid.UUID, newExpiresAt time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, s := range m.sessions {
+		if s.id == sessionID && !s.revoked {
+			s.lastUsedAt = time.Now()
+			if newExpiresAt.After(s.expiresAt) {
+				s.expiresAt = newExpiresAt
+			}
+			m.sessions[k] = s
+			return nil
+		}
+	}
+	return nil
+}
+
+func (m *memStore) UpdateSessionNamespace(_ context.Context, sessionID, userID uuid.UUID, namespaceID *uuid.UUID) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, s := range m.sessions {
+		if s.id == sessionID && s.userID == userID && !s.revoked {
+			s.nsID = namespaceID
+			m.sessions[k] = s
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -427,6 +507,11 @@ func TestSSOSecurityRejections(t *testing.T) {
 			wantError: "domain_not_allowed",
 		},
 		{
+			name:      "mismatched email domain with allowed hd",
+			mutate:    func(c map[string]any, _ *fakeIDP, _ *string) { c["email"] = "user@outsider.test" },
+			wantError: "domain_not_allowed",
+		},
+		{
 			name:      "missing hosted domain (consumer gmail)",
 			mutate:    func(c map[string]any, _ *fakeIDP, _ *string) { delete(c, "hd") },
 			wantError: "domain_not_allowed",
@@ -542,6 +627,17 @@ func TestSSOLogoutAndSanitizeNext(t *testing.T) {
 		t.Fatalf("logout without CSRF = %d, want 403", recNoCSRF.Code)
 	}
 
+	// Cross-site Sec-Fetch-Site is rejected even with CSRF header.
+	reqCrossSite := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/auth/logout", nil)
+	reqCrossSite.Header.Set("X-AJS-CSRF", "1")
+	reqCrossSite.Header.Set("Sec-Fetch-Site", "cross-site")
+	reqCrossSite.AddCookie(&http.Cookie{Name: "ajs_session", Value: secret})
+	recCrossSite := httptest.NewRecorder()
+	mux.ServeHTTP(recCrossSite, reqCrossSite)
+	if recCrossSite.Code != http.StatusForbidden {
+		t.Fatalf("logout cross-site = %d, want 403", recCrossSite.Code)
+	}
+
 	// Valid CSRF header revokes session and clears cookie.
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/auth/logout", nil)
 	req.Header.Set("X-AJS-CSRF", "1")
@@ -567,5 +663,98 @@ func TestSSOLogoutAndSanitizeNext(t *testing.T) {
 		if got := sso.SanitizeNext(tc.in); got != tc.want {
 			t.Errorf("SanitizeNext(%q) = %q, want %q", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestOIDCProviderRequiresAllowedDomainsWhenRequireHD(t *testing.T) {
+	_, err := sso.NewOIDCProvider(sso.OIDCConfig{
+		ID:           "google",
+		DisplayName:  "Google",
+		IssuerURL:    "https://idp.example.test",
+		ClientID:     "cid",
+		ClientSecret: "csec",
+		RedirectURL:  "https://ajs.example.test/auth/callback/google",
+		RequireHD:    true,
+	})
+	if err == nil {
+		t.Fatal("expected error when RequireHD is true without AllowedDomains")
+	}
+}
+
+func TestSSOAuthMe(t *testing.T) {
+	mux, idp, _, authorizer := newTestSSO(t, true)
+
+	// Unauthenticated call returns 401 with no-store headers.
+	unauthRec := httptest.NewRecorder()
+	mux.ServeHTTP(unauthRec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/me", nil))
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated /auth/me = %d, want 401", unauthRec.Code)
+	}
+	if got := unauthRec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+
+	// Sign in as bootstrap admin so all scopes are granted.
+	sc, st, nonce := startLogin(t, mux, idp, "/auth/me")
+	now := time.Now()
+	idp.nextClaims = map[string]any{
+		"iss": idp.issuer, "aud": "client-123", "sub": "sub-me-admin",
+		"email": "admin@example.test", "email_verified": true, "name": "Admin User",
+		"hd": "example.test", "nonce": nonce,
+		"iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix(),
+	}
+	cbReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/callback/google?code=me&state="+url.QueryEscape(st), nil)
+	cbReq.AddCookie(sc)
+	cbRec := httptest.NewRecorder()
+	mux.ServeHTTP(cbRec, cbReq)
+	var sessCookie *http.Cookie
+	for _, c := range cbRec.Result().Cookies() {
+		if c.Name == "__Host-ajs_session" {
+			sessCookie = c
+		}
+	}
+	if sessCookie == nil {
+		t.Fatal("missing session cookie after callback")
+	}
+
+	// Authenticated /auth/me returns identity, namespace, and scopes.
+	meReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/me", nil)
+	meReq.AddCookie(sessCookie)
+	meRec := httptest.NewRecorder()
+	mux.ServeHTTP(meRec, meReq)
+	if meRec.Code != http.StatusOK {
+		t.Fatalf("/auth/me = %d %s", meRec.Code, meRec.Body.String())
+	}
+	var payload struct {
+		Authenticated       bool     `json:"authenticated"`
+		Provider            string   `json:"provider"`
+		UserID              string   `json:"user_id"`
+		Email               string   `json:"email"`
+		Name                string   `json:"name"`
+		DisplayName         string   `json:"display_name"`
+		HostedDomain        string   `json:"hosted_domain"`
+		ExpiresAt           string   `json:"expires_at"`
+		Namespace           string   `json:"namespace"`
+		AvailableNamespaces []string `json:"available_namespaces"`
+		Scopes              []string `json:"scopes"`
+	}
+	if err := json.Unmarshal(meRec.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode /auth/me: %v", err)
+	}
+	if !payload.Authenticated || payload.Provider != "google" || payload.Email != "admin@example.test" ||
+		payload.DisplayName != "Admin User" || payload.HostedDomain != "example.test" ||
+		payload.Namespace != "default" || !slices.Contains(payload.Scopes, "admin") ||
+		!slices.Contains(payload.AvailableNamespaces, "default") || payload.ExpiresAt == "" {
+		t.Fatalf("unexpected /auth/me payload: %+v", payload)
+	}
+
+	// OpenFGA outage fails closed with 503.
+	authorizer.SetError(errors.New("fga unreachable"))
+	meFailReq := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/auth/me", nil)
+	meFailReq.AddCookie(sessCookie)
+	meFailRec := httptest.NewRecorder()
+	mux.ServeHTTP(meFailRec, meFailReq)
+	if meFailRec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("/auth/me during FGA outage = %d, want 503", meFailRec.Code)
 	}
 }

@@ -18,6 +18,11 @@ import (
 	"github.com/caxqueiroz/agentic-job-scheduler/internal/secretbox"
 )
 
+const (
+	defaultSessionTTL    = 8 * time.Hour
+	defaultSessionMaxAge = 24 * time.Hour
+)
+
 // HandlerConfig configures the /auth/* HTTP handlers.
 type HandlerConfig struct {
 	Providers        []*OIDCProvider
@@ -27,6 +32,7 @@ type HandlerConfig struct {
 	DefaultNamespace string
 	AdminEmails      []string
 	SessionTTL       time.Duration
+	SessionMaxAge    time.Duration
 	SecureCookies    bool
 	TokenLogin       bool
 	Logger           *slog.Logger
@@ -34,7 +40,7 @@ type HandlerConfig struct {
 }
 
 // Handler serves /auth/providers, /auth/login/{provider},
-// /auth/callback/{provider}, and /auth/logout.
+// /auth/callback/{provider}, /auth/me, and /auth/logout.
 type Handler struct {
 	providers        map[string]*OIDCProvider
 	providerList     []providerInfo
@@ -44,6 +50,7 @@ type Handler struct {
 	defaultNamespace string
 	adminEmails      []string
 	sessionTTL       time.Duration
+	sessionMaxAge    time.Duration
 	secureCookies    bool
 	tokenLogin       bool
 	logger           *slog.Logger
@@ -76,7 +83,11 @@ func NewHandler(cfg HandlerConfig) *Handler {
 	}
 	ttl := cfg.SessionTTL
 	if ttl <= 0 {
-		ttl = 8 * time.Hour
+		ttl = defaultSessionTTL
+	}
+	maxAge := cfg.SessionMaxAge
+	if maxAge <= 0 {
+		maxAge = defaultSessionMaxAge
 	}
 	logger := cfg.Logger
 	if logger == nil {
@@ -95,6 +106,7 @@ func NewHandler(cfg HandlerConfig) *Handler {
 		defaultNamespace: defNS,
 		adminEmails:      admins,
 		sessionTTL:       ttl,
+		sessionMaxAge:    maxAge,
 		secureCookies:    cfg.SecureCookies,
 		tokenLogin:       cfg.TokenLogin,
 		logger:           logger,
@@ -107,7 +119,15 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/providers", h.handleProviders)
 	mux.HandleFunc("GET /auth/login/{provider}", h.handleLogin)
 	mux.HandleFunc("GET /auth/callback/{provider}", h.handleCallback)
+	mux.HandleFunc("GET /auth/me", h.handleMe)
 	mux.HandleFunc("POST /auth/logout", h.handleLogout)
+}
+
+// Close releases resources held by configured SSO providers.
+func (h *Handler) Close() {
+	for _, p := range h.providers {
+		p.Close()
+	}
 }
 
 func setAuthSecurityHeaders(w http.ResponseWriter) {
@@ -306,10 +326,161 @@ func (h *Handler) handleCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, SanitizeNext(st.Next), http.StatusSeeOther)
 }
 
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	setAuthSecurityHeaders(w)
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func writeErrorJSON(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func passesCSRFHeader(r *http.Request) bool {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")), "cross-site") {
+		return false
+	}
+	return r.Header.Get(auth.CSRFHeader) == "1"
+}
+
+func (h *Handler) handleMe(w http.ResponseWriter, r *http.Request) {
+	if h.store == nil {
+		writeErrorJSON(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	sessCookieName := auth.SessionCookieName(h.secureCookies)
+	raw, ok := auth.ExtractSessionCookie(r.Header.Get("Cookie"), sessCookieName)
+	if !ok {
+		writeErrorJSON(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	parsed, err := auth.ParseSessionToken(raw)
+	if err != nil {
+		writeErrorJSON(w, http.StatusUnauthorized, "invalid session")
+		return
+	}
+	now := h.now()
+	sess, err := h.store.LookupSession(r.Context(), auth.HashSession(parsed), now, h.sessionMaxAge)
+	if errors.Is(err, auth.ErrSessionNotFound) {
+		writeErrorJSON(w, http.StatusUnauthorized, "session expired")
+		return
+	}
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "auth me: session lookup failed", "error", err)
+		writeErrorJSON(w, http.StatusServiceUnavailable, "session service unavailable")
+		return
+	}
+	if now.Sub(sess.LastUsedAt) >= time.Minute {
+		_ = h.store.TouchSession(r.Context(), sess.ID, now.Add(h.sessionTTL))
+	}
+	if h.authorizer == nil {
+		writeErrorJSON(w, http.StatusServiceUnavailable, "permission service unavailable")
+		return
+	}
+
+	avail, err := h.listAccessibleNamespaces(r.Context(), sess.UserID)
+	if err != nil {
+		h.logger.ErrorContext(r.Context(), "auth me: list namespaces failed", "user_id", sess.UserID.String(), "error", err)
+		writeErrorJSON(w, http.StatusServiceUnavailable, "permission service unavailable")
+		return
+	}
+	availNames := make([]string, 0, len(avail))
+	for _, n := range avail {
+		availNames = append(availNames, n.Name)
+	}
+
+	var (
+		activeID   uuid.UUID
+		activeName string
+	)
+	if sess.NamespaceID != nil && slices.Contains(availNames, sess.NamespaceName) {
+		activeID = *sess.NamespaceID
+		activeName = sess.NamespaceName
+	} else if len(avail) > 0 {
+		activeID = avail[0].ID
+		activeName = avail[0].Name
+		nsCopy := activeID
+		if err := h.store.UpdateSessionNamespace(r.Context(), sess.ID, sess.UserID, &nsCopy); err != nil {
+			h.logger.WarnContext(r.Context(), "auth me: update session namespace failed", "session_id", sess.ID.String(), "error", err)
+		}
+	}
+
+	scopes := []string{}
+	if activeID != uuid.Nil {
+		sub := auth.UserSubject(sess.UserID)
+		obj := auth.NamespaceObject(activeID)
+		checks := make([]auth.CheckRequest, len(auth.AllScopes))
+		for i, sc := range auth.AllScopes {
+			rel, _ := auth.ScopeRelation(sc)
+			checks[i] = auth.CheckRequest{Subject: sub, Relation: rel, Object: obj}
+		}
+		results, err := h.authorizer.BatchCheck(r.Context(), checks)
+		if err != nil {
+			h.logger.ErrorContext(r.Context(), "auth me: permission check failed", "user_id", sess.UserID.String(), "error", err)
+			writeErrorJSON(w, http.StatusServiceUnavailable, "permission service unavailable")
+			return
+		}
+		for i, allowed := range results {
+			if allowed {
+				scopes = append(scopes, string(auth.AllScopes[i]))
+			}
+		}
+	}
+
+	provider := "google"
+	if len(h.providerList) == 1 {
+		provider = h.providerList[0].ID
+	}
+	_, hostedDomain, _ := strings.Cut(strings.ToLower(sess.Email), "@")
+	writeJSON(w, http.StatusOK, struct {
+		Authenticated       bool     `json:"authenticated"`
+		Provider            string   `json:"provider"`
+		UserID              string   `json:"user_id"`
+		Email               string   `json:"email"`
+		Name                string   `json:"name"`
+		DisplayName         string   `json:"display_name"`
+		HostedDomain        string   `json:"hosted_domain,omitempty"`
+		ExpiresAt           string   `json:"expires_at"`
+		Namespace           string   `json:"namespace"`
+		AvailableNamespaces []string `json:"available_namespaces"`
+		Scopes              []string `json:"scopes"`
+	}{
+		Authenticated:       true,
+		Provider:            provider,
+		UserID:              sess.UserID.String(),
+		Email:               sess.Email,
+		Name:                sess.DisplayName,
+		DisplayName:         sess.DisplayName,
+		HostedDomain:        hostedDomain,
+		ExpiresAt:           sess.ExpiresAt.UTC().Format(time.RFC3339),
+		Namespace:           activeName,
+		AvailableNamespaces: availNames,
+		Scopes:              scopes,
+	})
+}
+
+func (h *Handler) listAccessibleNamespaces(ctx context.Context, userID uuid.UUID) ([]NamespaceRecord, error) {
+	objs, err := h.authorizer.ListObjects(ctx, auth.UserSubject(userID), "can_read", "namespace")
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(objs))
+	for _, obj := range objs {
+		if id, ok := auth.ParseNamespaceObject(obj); ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return h.store.ListNamespacesByIDs(ctx, ids)
+}
+
 func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	setAuthSecurityHeaders(w)
-	if r.Header.Get("X-AJS-CSRF") != "1" {
-		http.Error(w, "missing CSRF header", http.StatusForbidden)
+	if !passesCSRFHeader(r) {
+		writeErrorJSON(w, http.StatusForbidden, "missing CSRF header")
 		return
 	}
 	sessCookieName := auth.SessionCookieName(h.secureCookies)

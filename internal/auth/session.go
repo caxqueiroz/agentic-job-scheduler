@@ -11,8 +11,13 @@ import (
 	"strings"
 )
 
-// SessionPrefix starts every browser session cookie value.
-const SessionPrefix = "ajs_sess_"
+const (
+	// SessionPrefix starts every browser session cookie value.
+	SessionPrefix = "ajs_sess_"
+	// CSRFHeader is required on cookie-authenticated logout and accepted as
+	// CSRF proof on cookie-authenticated Connect-RPC calls.
+	CSRFHeader = "X-AJS-CSRF"
+)
 
 const sessionSecretBytes = 32
 
